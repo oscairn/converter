@@ -1,0 +1,190 @@
+"""One performance -> Oscairn Performance, a Sound per converted Part, SFZ for sample Parts, and
+its report."""
+import os
+import sys
+
+from . import anx, awm2, fmx, oscairn, pfm
+from .report import Block, DROPPED, TODO, Report, add
+
+TODO_LEVEL = "Part volume and pan wait for the measured volume and pan curves; the part plays at unity, centred"
+
+
+def ranges(lo, hi):
+    """A limit pair as ranges: a low limit above the high one means everything outside them."""
+    return [(lo, hi)] if lo <= hi else [(0, hi), (lo, 127)]
+
+
+class Plugins:
+    """Where the engines are installed on this machine (pathHint) and their versions."""
+
+    def __init__(self, paths=None):
+        self.paths = paths or {}
+
+    def hint(self, plugin_id):
+        """The installed build, or where a CLAP would usually be installed (Oscairn then tries
+        its plugin store, and opens a stand-in if the plugin is nowhere)."""
+        if plugin_id in self.paths:
+            return self.paths[plugin_id]
+        folder = os.path.expanduser("~/Library/Audio/Plug-Ins/CLAP") if sys.platform == "darwin" else os.path.expanduser("~/.clap")
+        return os.path.join(folder, PLUGIN_FILES[plugin_id])
+
+
+PLUGIN_FILES = {fmx.PLUGIN_ID: "oscairn-fm.clap", anx.PLUGIN_ID: "oscairn-analog.clap"}
+ENGINE_NAMES = {fmx.PLUGIN_ID: "Octet", anx.PLUGIN_ID: "Oscairn Analog"}
+
+
+def convert(data, source, waves, plugins, sfz_dir):
+    """Returns (report, performance (doc, node states) or None, [sound (doc, node states)])."""
+    perf = pfm.read(data)
+    c = perf["common"]
+    name = pfm.decode(c["name"], "common.name") or os.path.basename(source)
+    rep = Report(source, name)
+    perf_id = oscairn.stable_id("performance", source)
+    common = rep.items_section = {"converted": 0, "items": rep.items}
+
+    c1 = Block(common, "common.c1", c["c1"])
+    c2 = Block(common, "common.c2", c["c2"])
+    portamento_master = c1["Portamento Switch"]
+    tempo = c2["Tempo"]
+    c2.drop("Performance Volume", TODO_LEVEL)
+    for b in (c1, c2):
+        b.finish("not converted yet")
+    for key in ("ctrl", "arp", "reverb", "variation", "rotary", "meq", "mfx", "msq", "superknob", "ad", "usb", "sklane"):
+        Block(common, "common." + key, c[key]).finish(_why(key), whole=True)
+    for i, b in enumerate(c["ins"]):
+        Block(common, f"common.ins.{i}", b).finish("A/D input insertion effects are not converted yet", whole=True)
+    for b in c["skseq"]:
+        Block(common, "common.skseq", b).finish("Super Knob sequences are not converted yet", whole=True)
+    for i, s in enumerate(c["scenes"]):
+        Block(common, "common.scene1", s["s1"], f"common.scene[{i + 1}]").finish("scenes are not converted yet", whole=True)
+        Block(common, "common.scene2", s["s2"], f"common.scene[{i + 1}]").finish("scenes are not converted yet", whole=True)
+    for i, b in enumerate(c["ctrlbox"]):
+        Block(common, "common.ctrlbox", b, f"common.ctrlbox[{i + 1}]").finish("controller assignments are not converted yet", whole=True)
+    for i, lane in enumerate(c["lanes"]):
+        _lane(common, "common", lane, i)
+
+    nodes, wires, parts, states, sounds = [], [], [], {}, []
+    sfz_written = []
+    for index, p in enumerate(perf["parts"]):
+        engine = pfm.ENGINES.get(p["engine"], str(p["engine"]))
+        if p["engine"] == 255:
+            continue
+        pname = pfm.decode(p["name"], "part.name") or f"Part {index + 1}"
+        sec = rep.part(index, pname, engine)
+        pb = {k: Block(sec, "part." + k, p[k]) for k in ("p1", "p2", "p3", "lfo", "zone", "keyctrl", "arp")}
+        p1, p2, p3 = pb["p1"], pb["p2"], pb["p3"]
+        if not p1["Part Switch"]:
+            sec["target"] = "off"
+            add(sec, DROPPED, "part.p1", "Part Switch", "the part is switched off", 0)
+            _finish_part(sec, p, pb)
+            continue
+        mute = bool(p1["Mute Switch"])
+        zones = [oscairn.zone(k, v) for k in ranges(p2["Note Limit Low"], p2["Note Limit High"])
+                 for v in ranges(p2["Velocity Limit Low"], p2["Velocity Limit High"])]
+        add(sec, TODO, "part.p2", "Volume", TODO_LEVEL, p2["Volume"])
+        add(sec, TODO, "part.p2", "Pan", TODO_LEVEL, p2["Pan"])
+        if p["engine"] != 2:  # Octet holds Note Shift itself
+            shift = p3["Note Shift"] - 64
+            if shift:
+                zones = [{**z, "transpose": shift} for z in zones]
+        part_id = len(parts) + 1
+        key = f"node-{len(nodes) + 1}"
+        chain, origin = [], None
+        if p["engine"] == 2:
+            values = fmx.convert(p["fmx"], pb, sec, portamento_master)
+            state = fmx.snapshot(values, pname, pname)
+            ns = oscairn.NodeState(fmx.PLUGIN_ID, state)
+            plugin_id = fmx.PLUGIN_ID
+            # Octet holds these Part values itself (fmx.PART_P2/P3); the rest is Performance-level.
+        elif p["engine"] == 3:
+            state = anx.convert(p["anx"], pb, sec, portamento_master, pname)
+            ns = oscairn.NodeState(anx.PLUGIN_ID, state, pool=True, name=pname)
+            plugin_id = anx.PLUGIN_ID
+            for k in ("Velocity Sensitivity Depth", "Velocity Sensitivity Offset", "AEG Attack Time", "AEG Decay Time",
+                      "AEG Sustain Level", "AEG Release Time", "FEG Depth", "Filter Cutoff Frequency",
+                      "Filter Resonance/ Width"):
+                p2.drop(k, "Part offsets are not converted for Oscairn Analog yet")
+            p3.drop("Detune", "not converted for Oscairn Analog yet")
+            pb["lfo"].finish("the Part LFO is not converted for Oscairn Analog yet")
+        else:
+            plugin_id = None
+            groups = awm2.convert_elements(p["elements"], sec, waves) if p["engine"] == 0 else \
+                awm2.convert_drum(p["keys"], sec, waves)
+            regions = sum(len(r) for _, r in groups)
+            if sfz_dir is not None:
+                folder = os.path.join(sfz_dir, oscairn.folder_name(name, perf_id, ""))
+                os.makedirs(folder, exist_ok=True)
+                path = os.path.join(folder, f"Part {index + 1} {oscairn._UNSAFE.sub('_', pname).strip()}.sfz")
+                with open(path, "w", encoding="utf-8") as f:
+                    f.write(awm2.sfz_text(f"{name}, part {index + 1}: {pname}", groups))
+                sfz_written.append(path)
+                rep.outputs.append(path)
+            sec["target"] = f"sfz ({regions} regions)"
+            add(sec, TODO, "part", "engine", "no Oscairn sample engine plays it yet (the sfizz fork); the part is an empty placeholder")
+        if plugin_id:
+            sec["target"] = ENGINE_NAMES[plugin_id]
+            node_name, k = pname, 2
+            while any(x["name"] == node_name for x in nodes):  # node names are unique in a Performance
+                node_name, k = f"{pname} {k}", k + 1
+            n = oscairn.node(key, node_name, plugin_id, "0.1.0", plugins.hint(plugin_id))
+            nodes.append(n)
+            states[key] = ns
+            chain = [key]
+            wires.append(oscairn.wire("notes", part_id, "input", key, False))
+            wires.append(oscairn.wire("audio", part_id, key, "output", True))
+            sid = oscairn.stable_id("sound", source, str(index))
+            sinfo = oscairn.info(sid, pname, f"{name}, part {index + 1}", [engine])
+            sdoc = oscairn.sound_doc(sinfo, oscairn.node("node-1", pname, plugin_id, "0.1.0", plugins.hint(plugin_id)))
+            sounds.append((sdoc, {"node-1": ns}))
+            origin = {"sound": sid, "revision": sinfo["revision"], "name": pname, "modified": False}
+        parts.append(oscairn.part(part_id, pname if plugin_id else f"{pname} (sample part, not converted yet)",
+                                  chain, zones[:8], source=origin))
+        parts[-1]["mute"] = mute
+        _finish_part(sec, p, pb)
+
+    doc = oscairn.performance_doc(oscairn.info(perf_id, name, f"Converted from {os.path.basename(source)}"),
+                                  tempo, nodes, wires, parts)
+    return rep, (doc, states), sounds
+
+
+def _why(key):
+    return {"arp": "arpeggios are not converted yet", "msq": "motion sequences are not converted yet",
+            "superknob": "the Super Knob is not converted yet", "reverb": "effects are not converted yet",
+            "variation": "effects are not converted yet", "mfx": "effects are not converted yet",
+            "meq": "effects are not converted yet", "rotary": "effects are not converted yet"}.get(key, "not converted yet")
+
+
+def _lane(sec, prefix, lane, i):
+    Block(sec, prefix + ".lane1", lane["l1"], f"{prefix}.lane[{i + 1}]").finish("motion sequences are not converted yet", whole=True)
+    Block(sec, prefix + ".lane2", lane["l2"], f"{prefix}.lane[{i + 1}]").finish("motion sequences are not converted yet", whole=True)
+    for b in lane["seq"]:
+        Block(sec, prefix + ".laneseq", b, f"{prefix}.lane[{i + 1}]").finish("motion sequences are not converted yet", whole=True)
+
+
+# Part values with no effect on the sound of a standalone Performance (hardware MIDI routing,
+# panel grouping and categories), or that only matter through a feature reported as a whole
+# (side chains through insertion effects, knob values through controller assignments).
+NO_EFFECT = {
+    "p1": ("Part Mode", "Keyboard Control Switch", "Receive ", "Transmit ", "Slider Direction"),
+    "p2": ("Part Main Category", "Part Sub Category", "Assignable Knob", "MotionSeq View Lane",
+           "Pitch Control Group", "Arpeggio Group", "Note Range Group", "Element Count"),
+    "p3": ("Insertion-A Side Chain Part", "Insertion-B Side Chain Part"),
+    "zone": ("MIDI ", "Zone "),
+}
+
+
+def _finish_part(sec, p, pb):
+    for k, prefixes in NO_EFFECT.items():
+        for key in pb[k].values:
+            if key.startswith(prefixes):
+                pb[k].skip(key)
+    for k, b in pb.items():
+        b.finish(_why(k), whole=True) if k in ("arp", "keyctrl") else b.finish("not converted yet")
+    for i, b in enumerate(p["ins"]):
+        Block(sec, f"part.ins.{i}", b).finish("insertion effects are not converted yet", whole=True)
+    for i, b in enumerate(p["scenes"]):
+        Block(sec, "part.scene", b, f"part.scene[{i + 1}]").finish("scenes are not converted yet", whole=True)
+    for i, b in enumerate(p["ctrlbox"]):
+        Block(sec, "part.ctrlbox", b, f"part.ctrlbox[{i + 1}]").finish("controller assignments are not converted yet", whole=True)
+    for i, lane in enumerate(p["lanes"]):
+        _lane(sec, "part", lane, i)

@@ -1,0 +1,108 @@
+"""performance-converter: convert <inputs> --out <dir>
+
+Inputs are .pfm files, folders of them, or `factory` / `user` for the folders where the
+instrument's software installs its factory and user performances on this machine.
+"""
+import argparse
+import glob
+import json
+import os
+import sys
+import traceback
+
+from . import anx, fmx, oscairn, performance, report
+from .waves import Waves
+
+# Where the instrument's plugin keeps performances (macOS).
+FACTORY = "/Library/Audio/Plug-Ins/Components/Expanded Softsynth Plugin for MONTAGE M.component/Contents/Resources/contents/performance"
+USER = "/Library/Yamaha/Expanded Softsynth Plugin for MONTAGE M/contents/current/performance"
+
+PLUGIN_FILES = performance.PLUGIN_FILES
+CLAP_DIRS = ["~/Library/Audio/Plug-Ins/CLAP", "/Library/Audio/Plug-Ins/CLAP", "~/.clap", "/usr/lib/clap", "/usr/local/lib/clap"]
+
+
+def inputs(args):
+    files = []
+    for a in args:
+        path = {"factory": FACTORY, "user": USER}.get(a, a)
+        if os.path.isdir(path):
+            files += sorted(glob.glob(os.path.join(path, "*.pfm")))
+        elif os.path.isfile(path):
+            files.append(path)
+        else:
+            raise SystemExit(f"no such file or folder: {path}")
+    return files
+
+
+def find_plugins(extra):
+    found = {}
+    for d in [*extra, *CLAP_DIRS]:
+        d = os.path.expanduser(d)
+        for pid, f in PLUGIN_FILES.items():
+            if pid not in found and os.path.exists(os.path.join(d, f)):
+                found[pid] = os.path.join(d, f)
+    return found
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="performance-converter", description=__doc__.splitlines()[0])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    c = sub.add_parser("convert", help="convert performances")
+    c.add_argument("inputs", nargs="+", help=".pfm files, folders, `factory` or `user`")
+    c.add_argument("--out", required=True, help="output folder (created; never inside this repository)")
+    c.add_argument("--name", default="Converted Performances", help="the library's name")
+    c.add_argument("--waves", help="preset wave provider: a folder with one SFZ per waveform (see perfconv/waves.py)")
+    c.add_argument("--user-waves", help="user wave provider, the same layout")
+    c.add_argument("--wave-index", action="append", default=[], help="a wave index JSON (any Wave Select, libraries included)")
+    c.add_argument("--plugin-dir", action="append", default=[], help="a folder holding the engines' .clap files")
+    c.add_argument("--no-archive", action="store_true", help="write the library folder only")
+    c.add_argument("--limit", type=int, help="convert at most this many performances")
+    args = ap.parse_args(argv)
+
+    files = inputs(args.inputs)[:args.limit]
+    out = os.path.abspath(args.out)
+    os.makedirs(out, exist_ok=True)
+    staging = os.path.join(out, "library")
+    for top in ("Performances", "Sounds"):
+        os.makedirs(os.path.join(staging, top), exist_ok=True)
+    waves = Waves(args.waves, args.user_waves, args.wave_index)
+    plugins = performance.Plugins(find_plugins(args.plugin_dir))
+    reports, items = [], []
+    for n, f in enumerate(files, 1):
+        try:
+            with open(f, "rb") as fh:
+                data = fh.read()
+            rep, (doc, states), sounds = performance.convert(data, f, waves, plugins, os.path.join(out, "sfz"))
+            for sdoc, sstates in sounds:
+                folder = oscairn.folder_name(sdoc["info"]["name"], sdoc["info"]["id"], ".osound")
+                oscairn.write_item(os.path.join(staging, "Sounds", folder), sdoc, sstates, "sound.json")
+                items.append(("sound", sdoc["info"]["id"], sdoc["info"]["name"], "Sounds/" + folder))
+            folder = oscairn.folder_name(doc["info"]["name"], doc["info"]["id"], ".oscairn")
+            oscairn.write_item(os.path.join(staging, "Performances", folder), doc, states, "performance.json")
+            items.append(("performance", doc["info"]["id"], doc["info"]["name"], "Performances/" + folder))
+        except Exception as e:  # one bad file must not stop the run; it is reported
+            rep = report.Report(f, os.path.basename(f))
+            rep.error = f"{type(e).__name__}: {e}"
+            if os.environ.get("PERFCONV_TRACE"):
+                traceback.print_exc()
+        reports.append(rep)
+        if n % 250 == 0:
+            print(f"{n}/{len(files)}", file=sys.stderr)
+
+    if not args.no_archive:
+        lib_id = oscairn.stable_id("library", args.name)
+        path = os.path.join(out, oscairn._UNSAFE.sub("_", args.name) + ".olib")
+        oscairn.write_archive(path, lib_id, args.name, staging, items)
+        print(f"archive: {path}")
+    s = report.summary(reports)
+    with open(os.path.join(out, "report.json"), "w") as f:
+        json.dump({"summary": s, "performances": [r.to_json() for r in reports]}, f, indent=1, ensure_ascii=False)
+    text = report.summary_text(s)
+    with open(os.path.join(out, "summary.txt"), "w") as f:
+        f.write(text + "\n")
+    print(text)
+    return 1 if s["errors"] else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
