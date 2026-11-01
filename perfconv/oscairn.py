@@ -1,0 +1,165 @@
+"""Oscairn documents: Performances and Sounds (format 5) and library archives (format 2).
+
+Formats: oscairn/docs/performance-format.md and docs/library-archive.md (RFC 0021, RFC 0006).
+Documents are written compactly, as Oscairn writes them; `info.hash` is computed as Oscairn
+computes it: SHA-256 over the document without its info object, a newline, then each file
+under nodes/ as "<path> <sha256>\\n" in path order.
+"""
+import hashlib
+import json
+import os
+import re
+import shutil
+import zipfile
+
+PERFORMANCE_VERSION = 5
+LIBRARY_VERSION = 2
+
+
+def stable_id(*parts):
+    """A 16-hex-digit ID derived from where an item came from, so converting again keeps it."""
+    return hashlib.sha256("\0".join(parts).encode()).hexdigest()[:16]
+
+
+def pads():
+    return {"bank": 0, "banks": [[{"note": (36 + 16 * b + i) % 128, "channel": -1, "velocity": 0, "pressure": "poly"}
+                                  for i in range(16)] for b in range(8)]}
+
+
+def node(key, name, plugin_id, version, path_hint):
+    return {"key": key, "name": name,
+            "plugin": {"format": "clap", "id": plugin_id, "version": version, "pathHint": path_hint},
+            "engine": key, "inputs": [], "outputs": [{"id": 0, "channels": 2, "flags": 1}],
+            "noteInputs": 1, "noteOutputs": 0, "assets": [], "enabled": True}
+
+
+def wire(kind, part, src, dst, fader):
+    w = {"kind": kind, "owner": "part", "part": part, "from": src, "to": dst, "fromPort": 0, "toPort": 0,
+         "channels": [], "level": 1, "pan": 0, "mute": False, "solo": False, "zones": [], "send": 0,
+         "split": 0, "lane": 0, "fader": fader, "enabled": True}
+    return w
+
+
+def zone(keys=(0, 127), velocities=(1, 127), transpose=0):
+    return {"keys": [int(keys[0]), int(keys[1])], "velocities": [velocities[0] / 127, velocities[1] / 127],
+            "channels": 65535, "transpose": int(transpose), "curve": 1, "fixedVelocity": 0}
+
+
+def info(item_id, name, description="", tags=()):
+    return {"id": item_id, "name": name, "description": description, "tags": list(tags)[:32], "color": "",
+            "revision": stable_id(item_id, "revision"), "parent": "", "hash": "", "origin": None}
+
+
+def _compact(doc):
+    return json.dumps(doc, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
+
+
+def content_hash(doc, nodes_dir):
+    """Oscairn's content hash of a document whose node files are already written."""
+    text = _compact({**doc, "info": None}) + "\n"
+    summary = text.replace(',"info":null', ',"info":', 1) + "\n"
+    files = []
+    if os.path.isdir(nodes_dir):
+        for root, _, names in os.walk(nodes_dir):
+            files += [os.path.join(root, n) for n in names]
+    for f in sorted(files, key=lambda p: os.path.relpath(p, nodes_dir).split(os.sep)):
+        summary += os.path.relpath(f, nodes_dir).replace(os.sep, "/") + " " + _sha256_file(f) + "\n"
+    return hashlib.sha256(summary.encode()).hexdigest()
+
+
+def _sha256_file(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+class NodeState:
+    """What a node saves: `state` (one plugin state) or `pool` (one prepared instance)."""
+
+    def __init__(self, plugin_id, state, pool=False, name="Default"):
+        self.plugin_id, self.state, self.pool, self.name = plugin_id, state, pool, name
+
+    def write(self, folder):
+        os.makedirs(folder, exist_ok=True)
+        inner = folder
+        if self.pool:
+            with open(os.path.join(folder, "snapshot"), "w") as f:
+                f.write("pool 1\n" + f"1 {json.dumps(self.name)}\n" + "0\n" * 7 + "0 " * 16 + "\n")
+            inner = os.path.join(folder, "0")
+            os.makedirs(inner, exist_ok=True)
+        with open(os.path.join(inner, "snapshot"), "w") as f:
+            f.write("state 1\n")
+        os.makedirs(os.path.join(inner, "state"), exist_ok=True)
+        with open(os.path.join(inner, "state", "plugin.id"), "w") as f:
+            f.write(self.plugin_id)
+        with open(os.path.join(inner, "state", "state.clap"), "wb") as f:
+            f.write(self.state if isinstance(self.state, bytes) else self.state.encode())
+
+
+def write_item(folder, doc, node_states, document_name):
+    """Writes a Performance (document_name performance.json) or Sound (sound.json) folder and
+    fills in its content hash. node_states: {node key: NodeState}."""
+    if os.path.exists(folder):
+        shutil.rmtree(folder)
+    os.makedirs(folder)
+    nodes = os.path.join(folder, "nodes")
+    for key, ns in node_states.items():
+        ns.write(os.path.join(nodes, key))
+    doc["info"]["hash"] = content_hash(doc, nodes)
+    with open(os.path.join(folder, document_name), "w", encoding="utf-8") as f:
+        f.write(_compact(doc) + "\n")
+    return doc
+
+
+def performance_doc(item_info, tempo, nodes, wires, parts):
+    return {"format": "oscairn.performance", "version": PERFORMANCE_VERSION, "info": item_info, "libraries": [],
+            "transport": {"tempo": tempo, "clockSource": "internal"}, "audioInputs": [],
+            "audioOutputs": [{"id": 0, "channels": 2, "flags": 0}], "nodes": nodes, "wires": wires,
+            "parts": parts, "mappings": [], "pads": pads(), "scenes": [], "sceneUntouched": [], "scene": 0,
+            "controls": [], "lock": {"plugins": []}}
+
+
+def sound_doc(item_info, sound_node):
+    return {"format": "oscairn.sound", "version": PERFORMANCE_VERSION, "info": item_info, "libraries": [],
+            "nodes": [sound_node], "wires": [], "part": {"chain": [sound_node["key"]], "splits": []},
+            "mappings": [], "controls": [], "lock": {"plugins": []}}
+
+
+def part(part_id, name, chain, zones, level=1, pan=0, source=None):
+    return {"id": part_id, "name": name,
+            "input": {"kind": "notes", "port": 0, "zones": zones, "devices": [], "maxNotes": 0},
+            "chain": chain, "splits": [], "output": 0, "level": level, "pan": pan, "mute": False, "solo": False,
+            "bus": 0, "sends": [], "from": source}
+
+
+_UNSAFE = re.compile(r"[^A-Za-z0-9 ._()+,&'#@!=-]")
+
+
+def folder_name(name, item_id, suffix):
+    base = _UNSAFE.sub("_", name).strip().lstrip(".") or "Untitled"
+    return f"{base[:80]} {item_id}{suffix}"
+
+
+def write_archive(path, library_id, name, root, items):
+    """Packs `root` (holding Performances/ and Sounds/) into a library archive. items:
+    [(kind, id, name, path in the archive)]."""
+    files = []
+    for top in ("Performances", "Sounds", "Assets", "Plugins"):
+        d = os.path.join(root, top)
+        if os.path.isdir(d):
+            for r, _, names in os.walk(d):
+                files += [os.path.join(r, n) for n in names if not n.startswith(".")]
+    rel = sorted(os.path.relpath(f, root).replace(os.sep, "/") for f in files)
+    manifest = {"format": "oscairn.library", "version": LIBRARY_VERSION, "id": library_id, "name": name,
+                "kind": "library",
+                "items": [{"kind": k, "id": i, "name": n, "path": p} for k, i, n, p in items],
+                "plugins": [], "files": {r: _sha256_file(os.path.join(root, r)) for r in rel}}
+    tmp = path + ".tmp"
+    with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("library.json", _compact(manifest) + "\n")
+        for r in rel:
+            z.write(os.path.join(root, r), r)
+    os.replace(tmp, path)
+    return manifest

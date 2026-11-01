@@ -1,0 +1,115 @@
+import hashlib
+import json
+import os
+import tempfile
+import unittest
+import zipfile
+
+from perfconv import oscairn
+
+
+def info_span(text):
+    """The info object's span, found as Oscairn finds it (by its key, outside strings)."""
+    at = text.index(',"info":{') + 8
+    depth, quoted, escaped = 0, False, False
+    for i in range(at, len(text)):
+        ch = text[i]
+        if quoted:
+            escaped, quoted = (not escaped and ch == "\\"), (quoted and not (ch == '"' and not escaped))
+            continue
+        if ch == '"':
+            quoted = True
+        elif ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                return at, i + 1
+
+
+class Documents(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def write_performance(self):
+        n = oscairn.node("node-1", "Lead", "org.oscairn.fm", "0.1.0", "/x/oscairn-fm.clap")
+        doc = oscairn.performance_doc(oscairn.info("0123456789abcdef", 'Lead "x"'), 120, [n],
+                                      [oscairn.wire("notes", 1, "input", "node-1", False),
+                                       oscairn.wire("audio", 1, "node-1", "output", True)],
+                                      [oscairn.part(1, "Lead", ["node-1"], [oscairn.zone((36, 60), (1, 127))])])
+        folder = os.path.join(self.tmp.name, "P.oscairn")
+        oscairn.write_item(folder, doc, {"node-1": oscairn.NodeState("org.oscairn.fm", "octet-contexts 1\n")}, "performance.json")
+        return folder
+
+    def test_content_hash_as_the_reader_recomputes_it(self):
+        folder = self.write_performance()
+        text = open(os.path.join(folder, "performance.json")).read()
+        doc = json.loads(text)
+        a, b = info_span(text)
+        summary = text[:a] + text[b:] + "\n"
+        for rel in ["node-1/snapshot", "node-1/state/plugin.id", "node-1/state/state.clap"]:
+            data = open(os.path.join(folder, "nodes", rel), "rb").read()
+            summary += rel + " " + hashlib.sha256(data).hexdigest() + "\n"
+        self.assertEqual(doc["info"]["hash"], hashlib.sha256(summary.encode()).hexdigest())
+
+    def test_document_shape(self):
+        doc = json.load(open(os.path.join(self.write_performance(), "performance.json")))
+        self.assertEqual((doc["format"], doc["version"]), ("oscairn.performance", 5))
+        self.assertEqual(len(doc["pads"]["banks"]), 8)
+        self.assertEqual(doc["parts"][0]["input"]["zones"][0]["keys"], [36, 60])
+        self.assertEqual(open(os.path.join(self.tmp.name, "P.oscairn/nodes/node-1/state/plugin.id")).read(), "org.oscairn.fm")
+
+    def test_pool_snapshot(self):
+        d = os.path.join(self.tmp.name, "n")
+        oscairn.NodeState("org.oscairn.analog", b"sub3", pool=True, name="Bass").write(d)
+        lines = open(os.path.join(d, "snapshot")).read().splitlines()
+        self.assertEqual(lines[:2], ["pool 1", '1 "Bass"'])
+        self.assertEqual(len(lines), 10)
+        self.assertEqual(lines[9].split(), ["0"] * 16)
+        self.assertTrue(os.path.isfile(os.path.join(d, "0", "state", "state.clap")))
+
+    def test_schema_when_available(self):
+        try:
+            import jsonschema
+        except ImportError:
+            self.skipTest("jsonschema not installed")
+        schema = os.environ.get("OSCAIRN_PERFORMANCE_SCHEMA")
+        if not schema:
+            self.skipTest("set OSCAIRN_PERFORMANCE_SCHEMA to Oscairn's docs/performance.schema.json")
+        doc = json.load(open(os.path.join(self.write_performance(), "performance.json")))
+        jsonschema.validate(doc, json.load(open(schema)))
+
+    def test_archive_lists_every_file(self):
+        folder = self.write_performance()
+        root = os.path.join(self.tmp.name, "lib")
+        os.makedirs(os.path.join(root, "Performances"))
+        os.rename(folder, os.path.join(root, "Performances", "P.oscairn"))
+        path = os.path.join(self.tmp.name, "x.olib")
+        oscairn.write_archive(path, "lib-id", "Lib", root, [("performance", "0123456789abcdef", "Lead", "Performances/P.oscairn")])
+        with zipfile.ZipFile(path) as z:
+            names = z.namelist()
+            manifest = json.loads(z.read("library.json"))
+            self.assertEqual(names[0], "library.json")
+            self.assertEqual(sorted(manifest["files"]), sorted(n for n in names if n != "library.json"))
+            for n, sha in manifest["files"].items():
+                self.assertEqual(hashlib.sha256(z.read(n)).hexdigest(), sha)
+        self.assertEqual((manifest["format"], manifest["version"], manifest["kind"]), ("oscairn.library", 2, "library"))
+
+    def test_folder_names_are_safe(self):
+        name = oscairn.folder_name("../A:B\\C", "0123456789abcdef", ".oscairn")
+        self.assertNotIn("/", name)
+        self.assertNotIn(":", name)
+        self.assertNotIn("\\", name)
+        self.assertFalse(name.startswith("."))
+
+    def test_stable_ids(self):
+        self.assertEqual(oscairn.stable_id("a", "b"), oscairn.stable_id("a", "b"))
+        self.assertNotEqual(oscairn.stable_id("a", "b"), oscairn.stable_id("a", "c"))
+        self.assertEqual(len(oscairn.stable_id("x")), 16)
+
+
+if __name__ == "__main__":
+    unittest.main()
