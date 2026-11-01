@@ -34,6 +34,7 @@ user performances; any `.pfm` files or folders of them work too. Options:
 | `--waves DIR` | Preset waveforms: a *wave provider* (below) |
 | `--user-waves DIR` | User waveforms, the same layout |
 | `--wave-index FILE` | A wave index for any Wave Select, libraries included (below); repeatable |
+| `--user-content [DIR]` | Read user and library waveforms from the instrument plugin's content folder (its default macOS folder if none given) into `DIR/userwaves` and use them; 16-bit linear samples only, compressed ones are reported |
 | `--plugin-dir DIR` | Where `oscairn-fm.clap` and `oscairn-analog.clap` are, for the Performances' plugin path hints (standard CLAP folders are searched too) |
 | `--no-archive` | Write the library folder only |
 | `--limit N` | Convert at most N performances |
@@ -80,6 +81,10 @@ regions name that waveform's samples. A *wave index* is a JSON file listing an S
 (Wave Select, Wave Number): `{"waveforms": [{"wave_select": 1, "number": 1, "sfz": "sfz/..."}]}`,
 paths relative to the index. Whatever decodes the waveforms on your machine writes these; the
 converter then maps elements and drum keys onto their regions.
+
+`--user-content` writes such an index itself for user and library waveforms stored as 16-bit
+linear samples (`perfconv/userwaves.py` describes the files). Compressed samples, which all
+preset waveforms and some libraries use, need a decoder the converter does not have yet.
 
 ## Tests
 

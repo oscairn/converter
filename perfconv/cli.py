@@ -11,6 +11,7 @@ import sys
 import traceback
 
 from . import anx, fmx, oscairn, performance, report
+from . import userwaves
 from .waves import Waves
 
 # Where the instrument's plugin keeps performances (macOS).
@@ -54,6 +55,9 @@ def main(argv=None):
     c.add_argument("--waves", help="preset wave provider: a folder with one SFZ per waveform (see perfconv/waves.py)")
     c.add_argument("--user-waves", help="user wave provider, the same layout")
     c.add_argument("--wave-index", action="append", default=[], help="a wave index JSON (any Wave Select, libraries included)")
+    c.add_argument("--user-content", nargs="?", const=userwaves.DEFAULT_ROOT, metavar="DIR",
+                   help="read user and library waveforms from the instrument plugin's content folder "
+                        "(default folder if none given) into DIR/userwaves")
     c.add_argument("--plugin-dir", action="append", default=[], help="a folder holding the engines' .clap files")
     c.add_argument("--no-archive", action="store_true", help="write the library folder only")
     c.add_argument("--limit", type=int, help="convert at most this many performances")
@@ -65,7 +69,13 @@ def main(argv=None):
     staging = os.path.join(out, "library")
     for top in ("Performances", "Sounds"):
         os.makedirs(os.path.join(staging, top), exist_ok=True)
-    waves = Waves(args.waves, args.user_waves, args.wave_index)
+    indexes = list(args.wave_index)
+    if args.user_content:
+        index, skipped = userwaves.extract(args.user_content, os.path.join(out, "userwaves"))
+        indexes.append(index)
+        if skipped:
+            print(f"user waveforms: {len(skipped)} compressed keybanks left out (they need a decoder)", file=sys.stderr)
+    waves = Waves(args.waves, args.user_waves, indexes)
     plugins = performance.Plugins(find_plugins(args.plugin_dir))
     reports, items = [], []
     for n, f in enumerate(files, 1):
