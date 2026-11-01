@@ -1,0 +1,120 @@
+import unittest
+
+from perfconv import fmx, pfm
+from perfconv.report import Block
+from tests import fixtures as fx
+
+
+def section():
+    return {"converted": 0, "items": []}
+
+
+def convert(part, master=0):
+    sec = section()
+    pb = {k: Block(sec, "part." + k, part[k]) for k in ("p1", "p2", "p3", "lfo")}
+    return fmx.convert(part["fmx"], pb, sec, master), sec
+
+
+class Mapping(unittest.TestCase):
+    def test_every_mapped_key_exists_in_the_layout(self):
+        for block, rows in (("fmx.common", fmx.COMMON), ("fmx.filter", fmx.FILTER), ("fmx.op", fmx.OPERATOR),
+                            ("part.p2", fmx.PART_P2), ("part.p3", fmx.PART_P3), ("part.lfo", fmx.PART_LFO)):
+            keys = pfm.defaults(block)
+            for key, _, _ in rows:
+                self.assertIn(key, keys, f"{block}: {key}")
+
+    def test_defaults_give_an_extended_sound_within_octet_ranges(self):
+        values, sec = convert(fx.part(2))
+        self.assertEqual(values[fmx.PROFILE], fmx.EXTENDED)
+        self.assertEqual(values[40], 69)  # algorithm: stored 68 is number 69
+        self.assertEqual(values[60], 18)  # Thru
+        self.assertEqual(values[253], 2)
+        self.assertEqual(values[254], -2)
+        self.assertEqual(values[246], 0)  # macro centre "01 00" is 128
+        self.assertEqual([i for i in sec["items"] if i["status"] == "approximated"], [])
+
+    def test_filter_types_skip_the_unused_values(self):
+        self.assertEqual(fmx.FILTER_TYPES[8], 8)
+        self.assertEqual(fmx.FILTER_TYPES[10], 9)
+        self.assertEqual(fmx.FILTER_TYPES[17], 16)
+        self.assertEqual(fmx.FILTER_TYPES[19], 17)
+        self.assertEqual(fmx.FILTER_TYPES[21], 18)
+        self.assertNotIn(9, fmx.FILTER_TYPES)
+        p = fx.part(2)
+        fx.set_values(p, ("fmx", "filter"), "fmx.filter", Filter_Type=10, Filter_Cutoff_Frequency=500)
+        values, _ = convert(p)
+        self.assertEqual(values[60], 9)
+        self.assertEqual(values[61], 500)
+
+    def test_bipolar_offsets(self):
+        p = fx.part(2)
+        fx.set_values(p, ("fmx", "filter"), "fmx.filter", FEG_Attack_Level=128 + 40, FEG_Depth=64 - 10)
+        fx.set_values(p, ("fmx", "op", 2, "op"), "fmx.op", Detune=15 - 3, _={"Level Velocity Sensitivity": 7 + 5})
+        fx.set_values(p, ("fmx", "common"), "fmx.common", Algorithm_Number=0, FM_Depth=128 - 99)
+        values, _ = convert(p)
+        self.assertEqual(values[74], 40)
+        self.assertEqual(values[78], -10)
+        self.assertEqual(values[3034], -3)  # operator 3 detune
+        self.assertEqual(values[3057], 5)
+        self.assertEqual(values[40], 1)
+        self.assertEqual(values[246], -99)
+
+    def test_part_lfo_destinations(self):
+        self.assertEqual(fmx.lfo_destination(70), 1)
+        self.assertEqual(fmx.lfo_destination(78), 9)
+        self.assertIsNone(fmx.lfo_destination(2))
+        p = fx.part(2)
+        fx.set_values(p, ("lfo",), "part.lfo", _={"LFO Destination 1": 72, "LFO Depth 1": 30,
+                                                   "LFO Destination 2": 5, "LFO Depth 2": 10, "LFO Tempo Speed": 11})
+        values, sec = convert(p)
+        self.assertEqual(values[210], 3)
+        self.assertEqual(values[211], 30)
+        self.assertEqual(values[212], 0)
+        self.assertEqual(values[204], 6)
+        self.assertTrue(any(i["param"] == "LFO Destination 2" and i["status"] == "dropped" for i in sec["items"]))
+
+    def test_portamento_needs_both_switches(self):
+        p = fx.part(2)  # the part's switch is on by default
+        self.assertEqual(convert(p, master=0)[0][257], 0)
+        self.assertEqual(convert(p, master=1)[0][257], 1)
+
+    def test_controller_sensitivity_is_reported(self):
+        p = fx.part(2)
+        fx.set_values(p, ("fmx", "op", 0, "op"), "fmx.op", _={"Pitch Controller Sensitivity": 10})
+        _, sec = convert(p)
+        self.assertTrue(any(i["param"] == "Pitch Controller Sensitivity" for i in sec["items"]))
+
+    def test_out_of_range_values_are_clamped_and_reported(self):
+        p = fx.part(2)
+        fx.set_values(p, ("p3",), "part.p3", Note_Shift=127)
+        values, sec = convert(p)
+        self.assertEqual(values[244], 48)
+        self.assertTrue(any(i["status"] == "approximated" and i["param"] == "244" for i in sec["items"]))
+
+
+class State(unittest.TestCase):
+    def test_patch_text(self):
+        text = fmx.patch_text({5: 1, 61: 500, 130: 0.25}, "Brass")
+        lines = text.splitlines()
+        self.assertEqual(lines[0], "oscairn-fm-state 1")
+        self.assertEqual(lines[1], "name " + b"Brass     ".hex())
+        self.assertIn("p 5 1", lines)
+        self.assertIn("p 130 0.25", lines)
+        self.assertEqual(lines[2:], sorted(lines[2:], key=lambda l: int(l.split()[1])))
+
+    def test_voice_name_is_ten_ascii_characters(self):
+        self.assertEqual(fmx.voice_name("Électrique Piano"), " lectrique")
+
+    def test_snapshot_counts_its_lines(self):
+        snap = fmx.snapshot({5: 1, 61: 500}, "Brass", "Brass Part")
+        lines = snap.splitlines()
+        self.assertEqual(lines[0], "octet-contexts 1")
+        _, c, name, count = lines[1].split()
+        self.assertEqual(c, "0")
+        self.assertEqual(bytes.fromhex(name).decode(), "Brass Part")
+        self.assertEqual(lines[2:2 + int(count)][0], "oscairn-fm-state 1")
+        self.assertEqual(lines[2 + int(count)], "channels " + " ".join(["0"] * 16))
+
+
+if __name__ == "__main__":
+    unittest.main()
