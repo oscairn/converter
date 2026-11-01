@@ -73,13 +73,15 @@ def main(argv=None):
             with open(f, "rb") as fh:
                 data = fh.read()
             rep, (doc, states), sounds = performance.convert(data, f, waves, plugins, os.path.join(out, "sfz"))
+            group = []
             for sdoc, sstates in sounds:
                 folder = oscairn.folder_name(sdoc["info"]["name"], sdoc["info"]["id"], ".osound")
                 oscairn.write_item(os.path.join(staging, "Sounds", folder), sdoc, sstates, "sound.json")
-                items.append(("sound", sdoc["info"]["id"], sdoc["info"]["name"], "Sounds/" + folder))
+                group.append(("sound", sdoc["info"]["id"], sdoc["info"]["name"], "Sounds/" + folder))
             folder = oscairn.folder_name(doc["info"]["name"], doc["info"]["id"], ".oscairn")
             oscairn.write_item(os.path.join(staging, "Performances", folder), doc, states, "performance.json")
-            items.append(("performance", doc["info"]["id"], doc["info"]["name"], "Performances/" + folder))
+            group.append(("performance", doc["info"]["id"], doc["info"]["name"], "Performances/" + folder))
+            items.append(group)
         except Exception as e:  # one bad file must not stop the run; it is reported
             rep = report.Report(f, os.path.basename(f))
             rep.error = f"{type(e).__name__}: {e}"
@@ -91,9 +93,9 @@ def main(argv=None):
 
     if not args.no_archive:
         lib_id = oscairn.stable_id("library", args.name)
-        path = os.path.join(out, oscairn._UNSAFE.sub("_", args.name) + ".olib")
-        oscairn.write_archive(path, lib_id, args.name, staging, items)
-        print(f"archive: {path}")
+        base = os.path.join(out, oscairn._UNSAFE.sub("_", args.name))
+        for path in oscairn.write_archives(base, lib_id, args.name, staging, items):
+            print(f"archive: {path}")
     s = report.summary(reports)
     with open(os.path.join(out, "report.json"), "w") as f:
         json.dump({"summary": s, "performances": [r.to_json() for r in reports]}, f, indent=1, ensure_ascii=False)

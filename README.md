@@ -48,7 +48,9 @@ DIR/report.json                   per performance and per Part: converted, appro
 DIR/summary.txt                   totals, and the parameters dropped or approximated most often per engine
 ```
 
-A file that cannot be read is reported and skipped; the run goes on.
+A file that cannot be read is reported and skipped; the run goes on. Oscairn reads archive
+manifests up to 4 MiB, so a large run is split into `NAME 1.olib`, `NAME 2.olib` ..., each a
+library of its own; a Performance and its Sounds always stay in one archive.
 
 ## What converts
 

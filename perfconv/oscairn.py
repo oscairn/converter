@@ -142,24 +142,58 @@ def folder_name(name, item_id, suffix):
     return f"{base[:80]} {item_id}{suffix}"
 
 
+MANIFEST_LIMIT = 4 << 20  # Oscairn refuses a larger library.json
+ENTRY_LIMIT = 65536
+
+
+def _item_files(root, item_path):
+    out = []
+    for r, _, names in os.walk(os.path.join(root, item_path)):
+        out += [os.path.relpath(os.path.join(r, n), root).replace(os.sep, "/") for n in names if not n.startswith(".")]
+    return sorted(out)
+
+
 def write_archive(path, library_id, name, root, items):
-    """Packs `root` (holding Performances/ and Sounds/) into a library archive. items:
+    """Packs the given items (folders under `root`) into one library archive. items:
     [(kind, id, name, path in the archive)]."""
-    files = []
-    for top in ("Performances", "Sounds", "Assets", "Plugins"):
-        d = os.path.join(root, top)
-        if os.path.isdir(d):
-            for r, _, names in os.walk(d):
-                files += [os.path.join(r, n) for n in names if not n.startswith(".")]
-    rel = sorted(os.path.relpath(f, root).replace(os.sep, "/") for f in files)
+    rel = sorted(f for it in items for f in _item_files(root, it[3]))
     manifest = {"format": "oscairn.library", "version": LIBRARY_VERSION, "id": library_id, "name": name,
                 "kind": "library",
                 "items": [{"kind": k, "id": i, "name": n, "path": p} for k, i, n, p in items],
                 "plugins": [], "files": {r: _sha256_file(os.path.join(root, r)) for r in rel}}
+    text = _compact(manifest) + "\n"
+    if len(text.encode()) > MANIFEST_LIMIT or len(rel) + 1 > ENTRY_LIMIT:
+        raise ValueError(f"{path}: too many files for one archive; split it (write_archives)")
     tmp = path + ".tmp"
     with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
-        z.writestr("library.json", _compact(manifest) + "\n")
+        z.writestr("library.json", text)
         for r in rel:
             z.write(os.path.join(root, r), r)
     os.replace(tmp, path)
     return manifest
+
+
+def write_archives(base, library_id, name, root, groups, budget=MANIFEST_LIMIT * 3 // 4):
+    """Packs groups of items (a Performance with its Sounds, kept together) into as few archives
+    as fit Oscairn's manifest limit: `base.olib`, or `base 1.olib`, `base 2.olib` ... Returns
+    the paths."""
+    chunks, current, size, entries = [], [], 0, 0
+    for group in groups:
+        files = [f for it in group for f in _item_files(root, it[3])]
+        cost = sum(len(f) + 72 for f in files) + sum(len(it[2]) + len(it[3]) + 64 for it in group)
+        if current and (size + cost > budget or entries + len(files) > ENTRY_LIMIT // 2):
+            chunks.append(current)
+            current, size, entries = [], 0, 0
+        current += group
+        size += cost
+        entries += len(files)
+    if current or not chunks:
+        chunks.append(current)
+    paths = []
+    for k, items in enumerate(chunks, 1):
+        one = len(chunks) == 1
+        path = f"{base}.olib" if one else f"{base} {k}.olib"
+        write_archive(path, library_id if one else stable_id(library_id, str(k)),
+                      name if one else f"{name} ({k} of {len(chunks)})", root, items)
+        paths.append(path)
+    return paths

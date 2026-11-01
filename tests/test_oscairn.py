@@ -98,6 +98,28 @@ class Documents(unittest.TestCase):
                 self.assertEqual(hashlib.sha256(z.read(n)).hexdigest(), sha)
         self.assertEqual((manifest["format"], manifest["version"], manifest["kind"]), ("oscairn.library", 2, "library"))
 
+    def test_archives_split_to_fit_the_manifest_limit(self):
+        root = os.path.join(self.tmp.name, "lib")
+        groups = []
+        for k in range(5):
+            folder = f"Performances/P{k}.oscairn"
+            os.makedirs(os.path.join(root, folder, "nodes"))
+            with open(os.path.join(root, folder, "performance.json"), "w") as f:
+                f.write("{}")
+            groups.append([("performance", f"{k:016x}", f"P{k}", folder)])
+        base = os.path.join(self.tmp.name, "Lib")
+        paths = oscairn.write_archives(base, "lib-id", "Lib", root, groups, budget=250)
+        self.assertGreater(len(paths), 1)
+        seen = []
+        for p in paths:
+            with zipfile.ZipFile(p) as z:
+                m = json.loads(z.read("library.json"))
+                seen += [i["name"] for i in m["items"]]
+                self.assertTrue(m["name"].startswith("Lib ("))
+        self.assertEqual(sorted(seen), [f"P{k}" for k in range(5)])
+        self.assertEqual(oscairn.write_archives(os.path.join(self.tmp.name, "One"), "id", "One", root, groups),
+                         [os.path.join(self.tmp.name, "One.olib")])
+
     def test_folder_names_are_safe(self):
         name = oscairn.folder_name("../A:B\\C", "0123456789abcdef", ".oscairn")
         self.assertNotIn("/", name)
