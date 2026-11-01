@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "performance-converter"
+version = "0.1.0"
+description = "Converts MONTAGE M / MODX M performances into Oscairn Performances and Sounds"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.9"
+
+[project.scripts]
+performance-converter = "perfconv.cli:main"
+
+[tool.setuptools]
+packages = ["perfconv"]
+
+[tool.setuptools.package-data]
+perfconv = ["*.json", "templates/*.xml"]
