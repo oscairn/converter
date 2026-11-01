@@ -1,0 +1,141 @@
+"""What a conversion kept, approximated and lost, per performance and per part."""
+from collections import Counter, defaultdict
+
+from . import pfm
+
+CONVERTED, APPROXIMATED, DROPPED, TODO = "converted", "approximated", "dropped", "todo"
+
+
+class Report:
+    """One performance's report. Parts get their own section; performance-level items go in `items`."""
+
+    def __init__(self, source, name):
+        self.source, self.name = source, name
+        self.items = []  # performance-level entries
+        self.parts = []
+        self.error = None
+        self.outputs = []
+
+    def part(self, index, name, engine):
+        p = {"part": index + 1, "name": name, "engine": engine, "target": None, "converted": 0, "items": []}
+        self.parts.append(p)
+        return p
+
+    def to_json(self):
+        return {"source": self.source, "name": self.name, "error": self.error, "outputs": self.outputs,
+                "items": self.items, "parts": self.parts}
+
+
+def add(section, status, block, param, note="", value=None):
+    """Adds one entry; converted entries are only counted."""
+    if status == CONVERTED:
+        section["converted"] += 1
+        return
+    entry = {"status": status, "block": block, "param": param}
+    if value is not None:
+        entry["value"] = value
+    if note:
+        entry["note"] = note
+    section["items"].append(entry)
+
+
+class Block:
+    """A decoded block whose reads are tracked. Every parameter a mapping does not read and that
+    is away from its documented default is reported as dropped by `finish`."""
+
+    def __init__(self, section, name, data, label=None, defaults=None):
+        self.section, self.name, self.label = section, name, label or name
+        self.values = pfm.decode(data, name)
+        self.defaults = defaults or pfm.defaults(name)
+        self.seen = set()
+
+    def __getitem__(self, key):
+        self.seen.add(key)
+        return self.values[key]
+
+    def get(self, key, status=CONVERTED, note=""):
+        """The raw value, recorded with a status."""
+        v = self[key]
+        add(self.section, status, self.label, key, note, None if status == CONVERTED else v)
+        return v
+
+    def peek(self, key):
+        return self.values[key]
+
+    def changed(self, key):
+        return self.values[key] != self.defaults.get(key)
+
+    def drop(self, key, note=""):
+        """Explicitly not converted: reported only when away from its default."""
+        self.seen.add(key)
+        if self.changed(key):
+            add(self.section, DROPPED, self.label, key, note, self.values[key])
+
+    def skip(self, key):
+        """Read and deliberately ignored (no effect on the sound, such as a reserved byte)."""
+        self.seen.add(key)
+
+    def finish(self, note="", whole=False):
+        """Reports what was not read and is away from its default: each parameter, or with
+        whole=True one entry for the block (for features that are not converted at all)."""
+        left = [k for k, v in self.values.items()
+                if k not in self.seen and v != self.defaults.get(k) and not k.startswith("reserved")]
+        if whole and left:
+            add(self.section, DROPPED, self.label, "(block)", f"{note}; {len(left)} values away from defaults, e.g. "
+                + ", ".join(left[:4]), len(left))
+        else:
+            for key in left:
+                add(self.section, DROPPED, self.label, key, note, self.values[key])
+        self.seen.update(self.values)
+
+
+def summary(reports):
+    """Totals over many reports: performances, parts by engine and target, and the parameters
+    dropped or approximated most often, per engine (counting parts, or performances for
+    performance-level values; not values)."""
+    parts = Counter()
+    dropped = defaultdict(Counter)
+    approximated = defaultdict(Counter)
+    todo = defaultdict(Counter)
+    errors = []
+    for r in reports:
+        if r.error:
+            errors.append({"source": r.source, "error": r.error})
+        for p in r.parts:
+            parts[(p["engine"], p["target"] or "none")] += 1
+            seen = set()
+            for it in p["items"]:
+                k = (it["status"], it["block"].split("[")[0] + ": " + it["param"])
+                if k in seen:
+                    continue
+                seen.add(k)
+                {DROPPED: dropped, APPROXIMATED: approximated, TODO: todo}[it["status"]][p["engine"]][k[1]] += 1
+        seen = set()
+        for it in r.items:
+            k = (it["status"], it["block"].split("[")[0] + ": " + it["param"])
+            if k not in seen:
+                seen.add(k)
+                {DROPPED: dropped, APPROXIMATED: approximated, TODO: todo}[it["status"]]["performance"][k[1]] += 1
+    return {
+        "performances": len(reports),
+        "errors": errors,
+        "parts": [{"engine": e, "target": t, "count": n} for (e, t), n in sorted(parts.items())],
+        "dropped": {e: c.most_common() for e, c in sorted(dropped.items())},
+        "approximated": {e: c.most_common() for e, c in sorted(approximated.items())},
+        "todo": {e: c.most_common() for e, c in sorted(todo.items())},
+    }
+
+
+def summary_text(s, top=25):
+    lines = [f"Performances: {s['performances']}  errors: {len(s['errors'])}"]
+    for e in s["errors"][:20]:
+        lines.append(f"  error {e['source']}: {e['error']}")
+    lines.append("Parts (engine -> target):")
+    for p in s["parts"]:
+        lines.append(f"  {p['engine']:6} -> {p['target']:22} {p['count']}")
+    for title in ("dropped", "approximated", "todo"):
+        for engine, rows in s[title].items():
+            lines.append(f"{title.capitalize()} ({engine}): {len(rows)} parameters; parts affected, most first:")
+            for name, n in rows[:top]:
+                lines.append(f"  {n:6}  {name}")
+    return "\n".join(lines)
