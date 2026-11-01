@@ -1,0 +1,307 @@
+"""AN-X Part -> Oscairn Analog (org.oscairn.analog) patch.
+
+Mapping: the Surge fork's plan (oscairn/surge, branch oscairn, doc/oscairn-plan.md), section 5
+("Converting an AN-X Part") and the converter notes in section 10's implementation log; cited
+below as "plan 10, <session>". Index values (times, levels, cutoffs, speeds) go through the
+fitted tables in analog_tables.json. Every converted patch turns on the engine options that
+match the reference (plan 10, commit "Take the reference-matching engine options from the
+patch in the plugin").
+
+What is not mapped yet is reported, never guessed: oscillator pitch, pitch EG and pitch LFO
+depths (their cent scales are lookups the plan measured but did not commit), self sync, the
+wave shaper, FM and ring levels, the wave folder, saturators, voltage drift, ageing, the
+velocity sensitivities other than the amplitude's, and the oscillator, filter, amplitude and
+modifier EGs and LFOs whose depths are set.
+"""
+import json
+import math
+import os
+
+from .report import APPROXIMATED, Block, DROPPED, TODO, add
+from .surge import MS, Patch
+
+PLUGIN_ID = "org.oscairn.analog"
+
+with open(os.path.join(os.path.dirname(__file__), "analog_tables.json")) as _f:
+    TABLES = json.load(_f)["tables"]
+
+OPTIONS = ("analogEnvelopeAttackClamp", "vcaVelocityAmplitudeLaw", "saturatorAlgebraicCurve")
+
+# Filter types: the Surge filter (type, subtype, resonance at index 0) and fitted cutoff table
+# for each, as the plugin's fitted-table test renders them (plan 10, milestone 1).
+FILTERS = {
+    1: ("LPF24", 2, 0, 0.06, "cutoffLp24"), 2: ("LPF18", 3, 2, 0.0, "cutoffLp18"),
+    3: ("LPF12", 3, 1, 0.0, "cutoffLp12"), 4: ("LPF6", 3, 0, 0.0, "cutoffLp6"),
+    5: ("HPF24", 5, 0, 0.05, "cutoffHp24"), 6: ("HPF18", 35, 6, 0.0, "cutoffHp18"),
+    7: ("HPF12", 20, 0, 0.0, "cutoffHp12"), 8: ("HPF6", 35, 4, 0.0, "cutoffHp6"),
+    9: ("BPF12", 23, 0, 0.0, "cutoffBp12"), 10: ("BPF6", 6, 0, 0.0, "cutoffBp6"),
+}
+KEY_FOLLOW = [0.0, 1 / 3, 0.5, 2 / 3, 1.0, 2.0]  # Off, 1/3, 1/2, 2/3, 1, 2 octaves per octave
+# Unison spread: the far-side position x for spread 1-15 (plan 10, sixth session).
+SPREAD = [0, 0, 0.132, 0.132, 0.186, 0.261, 0.291, 0.342, 0.385, 0.439, 0.486, 0.527, 0.584, 0.624, 0.675, 0.717]
+# Key-on delay note lengths 5-21 in beats (16th ... 4th x 8).
+NOTE_BEATS = [0.25, 1 / 3, 0.375, 0.5, 2 / 3, 0.75, 1, 4 / 3, 1.5, 2, 8 / 3, 3, 4, 5, 6, 7, 8]
+MODERN = 8  # Surge oscillator type
+
+
+def table(name, index, section, label, key):
+    """The fitted value at an index; approximated (and reported) outside the checked range."""
+    t = TABLES[name]
+    lo, hi = t["checked"]
+    if not lo <= index <= hi:
+        add(section, APPROXIMATED, label, key, f"index outside the fitted table's checked range {lo}-{hi}", index)
+    return t["values"][max(0, min(len(t["values"]) - 1, index))]
+
+
+def _centred(block, key, centre):
+    return block.peek(key) == centre
+
+
+def _unused(block, keys):
+    """Parameters that have no effect while what they modulate has no depth."""
+    for k in keys:
+        block.skip(k)
+
+
+EG = ["Attack Time", "Decay Time", "Sustain Level", "Release Time"]
+LFO = ["Wave", "Speed", "Key On Reset", "Phase", "Delay Time", "Fade In Time"]
+
+
+def convert(a, pb, section, portamento_master, name):
+    """a: the part's AN-X engine data (raw blocks); pb: its part blocks (report.Block by name).
+    Returns the patch state bytes."""
+    patch = Patch(name)
+    for o in OPTIONS:
+        patch.option(o)
+    patch.set("a_lowcut", -72, deactivated=1)  # plan 10, fourth session: no scene highpass
+    patch.set("a_drift", 0)  # plan 10, sixth session: Surge's own drift stays off
+    patch.set("a_fb_config", 0)  # Serial 1 (plan 5)
+
+    c = Block(section, "anx.common", a["common"])
+    osc = [Block(section, "anx.osc", o["osc"], f"anx.osc[{i + 1}]") for i, o in enumerate(a["osc"])]
+    osw = [Block(section, "anx.oscsw", o["sw"], f"anx.oscsw[{i + 1}]") for i, o in enumerate(a["osc"])]
+    flt = [Block(section, "anx.filt", f["filt"], f"anx.filt[{i + 1}]") for i, f in enumerate(a["filt"])]
+    fsw = [Block(section, "anx.filtsw", f["sw"], f"anx.filtsw[{i + 1}]") for i, f in enumerate(a["filt"])]
+    fold = Block(section, "anx.fold", a["fold"])
+    vca_gain_db = 0.0
+
+    # Voice: unison (plan 10, sixth session), OSC reset, key-on delay (ninth session).
+    voices = {0: 1, 1: 2, 2: 4}.get(c["Unison"], 1)
+    patch.set("a_unison_voices", voices)
+    detune, spread = c["Unison Detune"], c["Unison Spread"]
+    patch.set("a_unison_detune", 0.9975 * detune / 100)
+    patch.set("a_unison_spread", SPREAD[spread])
+    if voices > 1 and spread not in (0, 4, 8, 15):
+        add(section, APPROXIMATED, "anx.common", "Unison Spread", "between the plugin-checked spreads 4, 8 and 15", spread)
+    c.skip("reserved")
+    reset = c["OSC Reset"]
+    for n in range(3):
+        patch.set(f"a_osc{n + 1}_retrigger", 1 if reset in (1, 3) else 0)
+    if reset == 2:
+        add(section, APPROXIMATED, "anx.common", "OSC Reset", "Tune maps to nothing (plan 10, sixth session)", reset)
+    kod, sync, length = c["Key On Delay Time Length"], c["Key On Delay Tempo Sync Switch"], c["Key On Delay Note Length"]
+    if sync:
+        beats = NOTE_BEATS[max(0, min(16, length - 5))]
+        patch.set("a_keyon_delay", math.log2(beats * 0.5), deactivated=0, temposync=1)
+    elif kod:
+        patch.set("a_keyon_delay", table("keyOnDelay", kod, section, "anx.common", "Key On Delay Time Length"), deactivated=0)
+    c.drop("Voltage Drift", "the drift table is not fitted yet (plan 10, sixth session)")
+    c.drop("Ageing", "not modelled (plan 10, sixth session)")
+    for k in ("Random Pan Depth", "Alternate Pan Depth", "Scaling Pan Depth"):
+        c.drop(k, "pan routings are not converted yet")
+
+    # Oscillators -> Modern (plan 10, sixth session: Saw2 is saw 100 % plus sine -18.6 % and
+    # +1.18 dB; pulse width = raw / 255; square, triangle and sine are Modern's).
+    for n, o in enumerate(osc, 1):
+        p = f"a_osc{n}_"
+        wave = o["Oscillator Wave"]
+        patch.set(p + "type", MODERN)
+        saw, pulse, tri, deform = {0: (1, 0, 0, 0), 1: (1, 0, -0.186, 2), 2: (0, 1, 0, 0),
+                                   3: (0, 0, 1, 0), 4: (0, 0, 1, 2)}.get(wave, (1, 0, 0, 0))
+        patch.set(p + "param0", saw, deactivated=0)
+        patch.set(p + "param1", pulse, deactivated=0)
+        patch.set(p + "param2", tri, deform_type=deform)
+        patch.set(p + "param3", o["Oscillator Pulse Width"] / 255)
+        patch.set(p + "param4", 0)
+        patch.set(p + "param5", 0.2)
+        patch.set_type(p + "param6", 0, 1)
+        patch.set(p + "octave", o["Oscillator Octave"] - 3)
+        if not _centred(o, "Oscillator Pitch", 504):
+            add(section, TODO, o.label, "Oscillator Pitch", "the cent scale is not measured yet", o.peek("Oscillator Pitch"))
+        o.skip("Oscillator Pitch")
+        level = o["Oscillator Out Level"]
+        amp = table("osc1Level", level, section, o.label, "Oscillator Out Level") if level >= 80 else \
+            TABLES["osc1Level"]["values"][80] * level / 80
+        if 0 < level < 80:
+            add(section, APPROXIMATED, o.label, "Oscillator Out Level", "below the table's range: linear to silence", level)
+        if wave == 1:
+            amp *= 10 ** (1.18 / 20)
+        patch.set(f"a_level_o{n}", min(amp, 1.0))
+        patch.set(f"a_mute_o{n}", 1 if level == 0 else 0)
+        patch.set(f"a_postfilter_o{n}", o["Oscillator Out Select"])  # Amp: after the filters
+        patch.set(f"a_invert_o{n}", o["Oscillator Out Invert Enable"])
+        for k in ("Oscillator Self Sync Pitch", "Oscillator Wave Shaper", "Oscillator FM Level", "Oscillator Ring Level"):
+            o.drop(k, "no model yet (plan 10, sixth session)" if "Sync" in k or "Shaper" in k else "per-link FM and ring are not built yet")
+        for k in list(o.values):
+            if "Velocity Sensitivity" in k:
+                o.drop(k, "velocity routings are not converted yet")
+        eg_used = not all(_centred(o, k, v) for k, v in (("Oscillator Self Sync EG Depth", 256), ("Oscillator Pulse Width EG Depth", 128), ("Oscillator Wave Shaper EG Depth", 128)))
+        lfo_used = not all(_centred(o, k, v) for k, v in (("Oscillator Self Sync LFO Depth", 256), ("Oscillator Pulse Width LFO Depth", 128), ("Oscillator Wave Shaper LFO Depth", 128)))
+        for k in ("Oscillator Self Sync EG Depth", "Oscillator Pulse Width EG Depth", "Oscillator Wave Shaper EG Depth",
+                  "Oscillator Self Sync LFO Depth", "Oscillator Pulse Width LFO Depth", "Oscillator Wave Shaper LFO Depth"):
+            o.drop(k, "oscillator EG and LFO routings are not converted yet")
+        for k in EG:
+            (o.drop if eg_used else o.skip)("Oscillator EG " + k)
+        for k in LFO:
+            (o.drop if lfo_used else o.skip)("Oscillator LFO " + k)
+        for d in range(3):
+            o.drop(f"Part LFO Destination {d + 1} Depth Ratio", "the Part LFO is not converted yet")
+    pitch_eg_used = not all(_centred(o, "Oscillator Pitch EG Depth", 247) for o in osc)
+    pitch_lfo_used = not all(_centred(o, "Oscillator Pitch LFO Depth", 247) for o in osc)
+    for o in osc:
+        for k in ("Oscillator Pitch EG Depth", "Oscillator Pitch LFO Depth"):
+            if o.changed(k):
+                add(section, TODO, o.label, k, "the depth lookup is measured but not committed (plan 10, fourth and sixth sessions)", o.peek(k))
+            o.skip(k)
+    for k in EG + ["Time Velocity Sensitivity"]:
+        (c.drop if pitch_eg_used else c.skip)("Pitch EG " + k)
+    for k in LFO:
+        (c.drop if pitch_lfo_used else c.skip)("Pitch LFO " + k)
+
+    # Noise: the oscillator level curve plus 0.45 dB (plan 10, fourth session, approximate).
+    nl = c["Noise Generator Out Level"]
+    if nl:
+        amp = TABLES["osc1Level"]["values"][max(80, nl)] * 10 ** (0.45 / 20)
+        if nl < 80:
+            amp *= nl / 80
+        patch.set("a_level_noise", min(amp, 1.0))
+        patch.set("a_mute_noise", 0)
+        patch.set("a_postfilter_noise", c["Noise Generator Out Select"])
+        add(section, APPROXIMATED, "anx.common", "Noise Generator Out Level", "noise level table not committed (plan 10, fourth session)", nl)
+        c.drop("Noise Generator Tone", "needs the tilt filter (plan 10)")
+    else:
+        for k in ("Noise Generator Out Select", "Noise Generator Tone"):
+            c.skip(k)
+    c.drop("Noise Generator Out Level Velocity Sensitivity", "velocity routings are not converted yet")
+
+    # Filters 1 and 2 in series.
+    for n, f in enumerate(flt, 1):
+        p = f"a_filter{n}_"
+        t = f["Filter Type"]
+        if t == 0 or t not in FILTERS:
+            patch.set(p + "type", 0)
+            for k in ("Filter Cutoff", "Filter Resonance", "Filter Cutoff EG Depth", "Filter Cutoff Key Follow"):
+                f.skip(k)
+        else:
+            label, ftype, sub, res0, tname = FILTERS[t]
+            patch.set(p + "type", ftype)
+            patch.set(p + "subtype", sub)
+            patch.set(p + "cutoff", table(tname, f["Filter Cutoff"], section, f.label, "Filter Cutoff"))
+            res = f["Filter Resonance"]
+            patch.set(p + "resonance", res0 + (1 - res0) * res / 255)
+            if res and t not in (4, 8):
+                add(section, APPROXIMATED, f.label, "Filter Resonance", "resonance curve recorded but not fitted (plan 10, fourth session)", res)
+            depth = f["Filter Cutoff EG Depth"] - 256
+            # +4800 cents moved the reference by 51.2 semitones (plan 10, fourth session).
+            patch.set(p + "envmod", max(-96, min(96, depth * 0.5 * 51.2 / 48)))
+            if depth:
+                add(section, APPROXIMATED, f.label, "Filter Cutoff EG Depth", "depth scale from one measurement", depth)
+            kf = f["Filter Cutoff Key Follow"]
+            patch.set(p + "keytrack", min(1.0, KEY_FOLLOW[min(kf, 5)]))
+            if kf == 5:
+                add(section, APPROXIMATED, f.label, "Filter Cutoff Key Follow", "2 octaves per octave clamped to Surge's 100 %", kf)
+        if n == 2:
+            patch.set("a_f2_cf_is_offset", 0)
+        vca_gain_db += (f["Filter Out Level"] - 64) * 0.375  # folded into the VCA (plan 10, fourth session)
+        f.drop("Filter Cutoff LFO Depth", "LFO routings are not converted yet")
+        for k in ("Filter Saturator Drive",):
+            f.drop(k, "saturator level corrections are not converted yet")
+        for k in list(f.values):
+            if "Velocity Sensitivity" in k:
+                f.drop(k, "velocity routings are not converted yet")
+        for d in range(3):
+            f.drop(f"Part LFO Destination {d + 1} Depth Ratio", "the Part LFO is not converted yet")
+    filter_lfo_used = any(f.changed("Filter Cutoff LFO Depth") for f in flt)
+
+    # Filter EG -> Surge's filter EG in analog mode: attack on the amp table, decay and release on
+    # the pitch EG tables, which it shares (plan 10, fifth session).
+    patch.set("a_env2_mode", 1)
+    patch.set("a_env2_attack", table("ampAttack", c["Filter Cutoff EG Attack Time"], section, "anx.common", "Filter Cutoff EG Attack Time"))
+    patch.set("a_env2_decay", table("pitchEgDecay", c["Filter Cutoff EG Decay Time"], section, "anx.common", "Filter Cutoff EG Decay Time"))
+    patch.set("a_env2_release", table("pitchEgRelease", c["Filter Cutoff EG Release Time"], section, "anx.common", "Filter Cutoff EG Release Time"))
+    fs = c["Filter Cutoff EG Sustain Level"]
+    patch.set("a_env2_sustain", fs / 511)
+    if 0 < fs < 511:
+        add(section, APPROXIMATED, "anx.common", "Filter Cutoff EG Sustain Level", "linear; the sustain scale is not measured", fs)
+    c.drop("Filter Cutoff EG Time Velocity Sensitivity", "velocity routings are not converted yet")
+    for k in LFO:
+        (c.drop if filter_lfo_used else c.skip)("Filter Cutoff LFO " + k)
+
+    # Amplitude.
+    lvl = c["Amplitude Level"]
+    patch.set("a_vca_level", table("ampLevel", lvl, section, "anx.common", "Amplitude Level") + vca_gain_db)
+    s = c["Amplitude Level Velocity Sensitivity"] - 256
+    if s > 0:  # plan 10, ninth session: Velocity > VCA Gain = -12 k dB, k = 2^((S - 128)/64)
+        g = -12 * 2 ** ((s - 128) / 64)
+        patch.set("a_vca_velsense", max(-48.0, g))
+        if g < -48:
+            add(section, APPROXIMATED, "anx.common", "Amplitude Level Velocity Sensitivity", "clamped to -48 dB", s)
+    elif s < 0:
+        add(section, DROPPED, "anx.common", "Amplitude Level Velocity Sensitivity", "negative sensitivity not covered (plan 10, ninth session)", s)
+    patch.set("a_env1_attack", table("ampAttack", c["Amplitude EG Attack Time"], section, "anx.common", "Amplitude EG Attack Time"))
+    patch.set("a_env1_decay", table("ampDecay", c["Amplitude EG Decay Time"], section, "anx.common", "Amplitude EG Decay Time"))
+    patch.set("a_env1_release", table("ampRelease", c["Amplitude EG Release Time"], section, "anx.common", "Amplitude EG Release Time"))
+    sus = c["Amplitude EG Sustain Level"]
+    lv = TABLES["ampLevel"]["values"]
+    patch.set("a_env1_sustain", 0.0 if sus == 0 else 10 ** ((lv[sus] - lv[511]) / 20))
+    if 0 < sus < 511:
+        add(section, APPROXIMATED, "anx.common", "Amplitude EG Sustain Level", "on the amp level curve; not measured", sus)
+    c.drop("Amplitude EG Time Velocity Sensitivity", "velocity routings are not converted yet")
+    c.drop("Amplitude Saturator Drive", "saturator level corrections are not converted yet")
+    c.drop("Amplitude Level Key Follow", "keytrack routing is not converted yet")
+    amp_lfo_used = c.changed("Amplitude Level LFO Depth")
+    c.drop("Amplitude Level LFO Depth", "LFO routings are not converted yet")
+    for k in LFO:
+        (c.drop if amp_lfo_used else c.skip)("Amplitude LFO " + k)
+
+    # Wave folder and its modulators.
+    folder_used = fold.changed("Modifier Wave Folder") or fold.peek("Modifier Wave Folder") != 0
+    for k in ("Modifier Wave Folder", "Modifier Wave Folder Velocity Sensitivity", "Modifier Wave Folder EG Depth",
+              "Modifier Wave Folder LFO Depth"):
+        fold.drop(k, "the wave folder is not converted yet")
+    mod_eg = folder_used and fold.changed("Modifier Wave Folder EG Depth")
+    mod_lfo = folder_used and fold.changed("Modifier Wave Folder LFO Depth")
+    for k in ("Modifier Wave Folder Texture", "Modifier Wave Folder Type"):
+        (fold.drop if folder_used else fold.skip)(k)
+    for k in EG + ["Time Velocity Sensitivity"]:
+        (fold.drop if mod_eg else fold.skip)("Modifier EG " + k)
+    for k in LFO:
+        (fold.drop if mod_lfo else fold.skip)("Modifier LFO " + k)
+
+    # Switch blocks: which controller sets and LFO boxes reach each oscillator and filter.
+    for b in osw + fsw:
+        for k in b.values:
+            b.skip(k)  # they matter only with controller and Part LFO routings, reported there
+
+    # Part-level values the engine holds: mono/poly, portamento, pitch bend.
+    p1, p3 = pb["p1"], pb["p3"]
+    mono, porta = p1["Mono/Poly Mode"] == 0, p1["Portamento Switch"] and portamento_master
+    fingered = p3["Portamento Mode"] == 0
+    patch.set("a_polymode", (3 if fingered and porta else 1) if mono else 0)
+    if porta:
+        patch.set("a_portamento", table("portamentoTime", p3["Portamento Time"], section, "part.p3", "Portamento Time"))
+        if p3["Portamento Time Mode"]:
+            add(section, APPROXIMATED, "part.p3", "Portamento Time Mode", "only Rate 1 is measured", p3.peek("Portamento Time Mode"))
+        p3.skip("Portamento Time Mode")
+    else:
+        p3.skip("Portamento Time")
+        p3.skip("Portamento Time Mode")
+    p1.drop("Key Assign Mode", "Surge has no single/multi key assign")
+    up, down = p3["Pitch Bend Range Upper"] - 64, p3["Pitch Bend Range Lower"] - 64
+    patch.set("a_pbrange_up", max(0, min(24, up)))
+    patch.set("a_pbrange_dn", max(0, min(24, -down)))
+    if not (0 <= up <= 24 and -24 <= down <= 0):
+        add(section, APPROXIMATED, "part.p3", "Pitch Bend Range", "Surge bends up and down only, at most 24", f"{up}/{down}")
+    for b in (c, fold, *osc, *flt):
+        b.finish()
+    return patch.state()

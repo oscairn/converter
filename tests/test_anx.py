@@ -1,0 +1,136 @@
+import math
+import unittest
+
+from perfconv import anx, pfm, surge
+from perfconv.report import Block
+from tests import fixtures as fx
+
+
+def convert(part, master=0):
+    sec = {"converted": 0, "items": []}
+    pb = {k: Block(sec, "part." + k, part[k]) for k in ("p1", "p2", "p3", "lfo")}
+    root = surge.parse_state(anx.convert(part["anx"], pb, sec, master, "Test"))
+    params = root.find("parameters")
+    return (lambda n: float(params.find(n).get("value"))), root, sec
+
+
+class Analog(unittest.TestCase):
+    def test_reference_matching_options_are_on(self):
+        _, root, _ = convert(fx.part(3))
+        cfg = root.find("nonparamconfig")
+        for o in anx.OPTIONS:
+            self.assertEqual(cfg.find(o).get("v"), "1")
+
+    def test_state_header(self):
+        p = fx.part(3)
+        sec = {"converted": 0, "items": []}
+        pb = {k: Block(sec, "part." + k, p[k]) for k in ("p1", "p2", "p3", "lfo")}
+        state = anx.convert(p["anx"], pb, sec, 0, "X")
+        self.assertEqual(state[:4], b"sub3")
+        self.assertEqual(int.from_bytes(state[4:8], "little"), len(state) - 32)
+
+    def test_filters_use_the_fitted_tables(self):
+        p = fx.part(3)
+        fx.set_values(p, ("anx", "filt", 0, "filt"), "anx.filt", Filter_Type=3, Filter_Cutoff=600)
+        fx.set_values(p, ("anx", "filt", 1, "filt"), "anx.filt", Filter_Type=0)
+        v, _, _ = convert(p)
+        self.assertEqual(v("a_filter1_type"), 3)
+        self.assertEqual(v("a_filter1_subtype"), 1)
+        self.assertAlmostEqual(v("a_filter1_cutoff"), anx.TABLES["cutoffLp12"]["values"][600], 5)
+        self.assertEqual(v("a_filter2_type"), 0)
+
+    def test_saw2_is_modern_saw_plus_sine(self):
+        p = fx.part(3)
+        fx.set_values(p, ("anx", "osc", 1, "osc"), "anx.osc", Oscillator_Wave=1, _={"Oscillator Out Level": 300})
+        v, root, _ = convert(p)
+        self.assertEqual(v("a_osc2_type"), anx.MODERN)
+        self.assertAlmostEqual(v("a_osc2_param2"), -0.186, 6)
+        self.assertEqual(root.find("parameters/a_osc2_param2").get("deform_type"), "2")
+        expect = anx.TABLES["osc1Level"]["values"][300] * 10 ** (1.18 / 20)
+        self.assertAlmostEqual(v("a_level_o2"), min(1, expect), 5)
+        self.assertEqual(v("a_mute_o2"), 0)
+
+    def test_silent_oscillators_are_muted(self):
+        p = fx.part(3)
+        fx.set_values(p, ("anx", "osc", 1, "osc"), "anx.osc", _={"Oscillator Out Level": 0})
+        v, _, _ = convert(p)
+        self.assertEqual(v("a_mute_o2"), 1)
+        self.assertEqual(v("a_mute_o1"), 0)
+
+    def test_pulse_width_and_octave(self):
+        p = fx.part(3)
+        fx.set_values(p, ("anx", "osc", 0, "osc"), "anx.osc", Oscillator_Wave=2, Oscillator_Pulse_Width=64, Oscillator_Octave=1)
+        v, _, _ = convert(p)
+        self.assertAlmostEqual(v("a_osc1_param3"), 64 / 255, 6)
+        self.assertEqual(v("a_osc1_param1"), 1)
+        self.assertEqual(v("a_osc1_octave"), -2)
+
+    def test_unison(self):
+        p = fx.part(3)
+        fx.set_values(p, ("anx", "common"), "anx.common", Unison=1, Unison_Detune=8, Unison_Spread=8)
+        v, _, _ = convert(p)
+        self.assertEqual(v("a_unison_voices"), 2)
+        self.assertAlmostEqual(v("a_unison_detune"), 0.0798, 6)
+        self.assertAlmostEqual(v("a_unison_spread"), 0.385, 6)
+
+    def test_amp_velocity_law(self):
+        p = fx.part(3)
+        fx.set_values(p, ("anx", "common"), "anx.common", _={"Amplitude Level Velocity Sensitivity": 256 + 128})
+        v, _, _ = convert(p)
+        self.assertAlmostEqual(v("a_vca_velsense"), -12, 6)
+
+    def test_key_on_delay_tempo_sync(self):
+        p = fx.part(3)
+        fx.set_values(p, ("anx", "common"), "anx.common", _={"Key On Delay Tempo Sync Switch": 1, "Key On Delay Note Length": 10})
+        v, root, _ = convert(p)
+        self.assertAlmostEqual(v("a_keyon_delay"), math.log2(0.375), 6)  # 8th dotted at 120 BPM
+        self.assertEqual(root.find("parameters/a_keyon_delay").get("temposync"), "1")
+
+    def test_mono_fingered_portamento(self):
+        p = fx.part(3)
+        fx.set_values(p, ("p1",), "part.p1", _={"Mono/Poly Mode": 0})
+        fx.set_values(p, ("p3",), "part.p3", Portamento_Mode=0, Portamento_Time=40)
+        v, _, _ = convert(p, master=1)
+        self.assertEqual(v("a_polymode"), 3)
+        self.assertAlmostEqual(v("a_portamento"), anx.TABLES["portamentoTime"]["values"][40], 5)
+        v, _, _ = convert(p, master=0)
+        self.assertEqual(v("a_polymode"), 1)
+
+    def test_unmeasured_values_are_reported_not_guessed(self):
+        p = fx.part(3)
+        fx.set_values(p, ("anx", "osc", 0, "osc"), "anx.osc", Oscillator_Pitch=600, _={"Oscillator Pitch EG Depth": 300})
+        fx.set_values(p, ("anx", "fold",), "anx.fold", Modifier_Wave_Folder=100)
+        _, _, sec = convert(p)
+        params = {(i["status"], i["param"]) for i in sec["items"]}
+        self.assertIn(("todo", "Oscillator Pitch"), params)
+        self.assertIn(("todo", "Oscillator Pitch EG Depth"), params)
+        self.assertIn(("dropped", "Modifier Wave Folder"), params)
+
+    def test_unused_modulators_are_not_reported(self):
+        p = fx.part(3)
+        fx.set_values(p, ("anx", "common"), "anx.common", Pitch_EG_Decay_Time=10)  # no oscillator uses the pitch EG
+        _, _, sec = convert(p)
+        self.assertFalse(any(i["param"] == "Pitch EG Decay Time" for i in sec["items"]))
+
+
+class Patch(unittest.TestCase):
+    def test_modulation_sources_as_stored(self):
+        self.assertEqual(surge.streamed_source(1), 1)
+        self.assertEqual(surge.streamed_source(17), 17)  # voice LFO 1
+        self.assertEqual(surge.streamed_source(23), 41)  # voice LFO 7, stored after the last source
+        self.assertEqual(surge.streamed_source(29), 23)  # scene LFO 1
+
+    def test_modulate_and_newer_parameters(self):
+        patch = surge.Patch("T")
+        patch.modulate(surge.MS["velocity"], "a_filter1_cutoff", 12)
+        patch.set("a_keyon_delay", -2, deactivated=0)
+        root = surge.parse_state(patch.state())
+        r = root.find("parameters/a_filter1_cutoff/modrouting")
+        self.assertEqual((r.get("source"), float(r.get("depth"))), ("1", 12.0))
+        self.assertEqual(root.find("parameters/a_keyon_delay").get("type"), "2")
+        with self.assertRaises(KeyError):
+            patch.set("a_no_such_parameter", 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
