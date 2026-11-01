@@ -17,7 +17,7 @@ sequences, scenes, the Super Knob and controller assignments are reported, not c
 
 ## Use
 
-Python 3.9 or later, standard library only.
+Python 3.10 or later, standard library only.
 
 ```
 python3 -m perfconv convert factory user --out ~/converted/all
