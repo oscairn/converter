@@ -64,6 +64,19 @@ class Convert(unittest.TestCase):
         self.assertEqual(sorted(os.listdir(os.path.join(out, "library", "Performances"))), first)
 
 
+class Plugins(unittest.TestCase):
+    def test_hints_are_absolute(self):
+        with tempfile.TemporaryDirectory() as d:
+            open(os.path.join(d, "oscairn-fm.clap"), "w").close()
+            here = os.getcwd()
+            try:
+                os.chdir(d)
+                found = cli.find_plugins(["."])
+            finally:
+                os.chdir(here)
+            self.assertEqual(found["org.oscairn.fm"], os.path.join(os.path.realpath(d), "oscairn-fm.clap"))
+
+
 class Reporting(unittest.TestCase):
     def test_block_reports_unread_changed_values(self):
         sec = {"converted": 0, "items": []}

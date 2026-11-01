@@ -38,7 +38,7 @@ def inputs(args):
 def find_plugins(extra):
     found = {}
     for d in [*extra, *CLAP_DIRS]:
-        d = os.path.expanduser(d)
+        d = os.path.abspath(os.path.expanduser(d))  # a path hint must not depend on the working folder
         for pid, f in PLUGIN_FILES.items():
             if pid not in found and os.path.exists(os.path.join(d, f)):
                 found[pid] = os.path.join(d, f)
