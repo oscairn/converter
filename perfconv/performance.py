@@ -177,6 +177,12 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None):
             nodes.append(oscairn.node(key, unique(pname), plugin_id, "0.1.0", plugins.hint(plugin_id)))
             states[key] = ns
             wires.append(oscairn.wire("notes", part_id, chain[-1] if chain else "input", key, False))
+            if arp_part:
+                # The Part's note limits and Note Shift act on what its arpeggio plays (measured: every
+                # part's arpeggio hears every key), so they go on the wire after it; the part's input
+                # keeps only its velocity limits.
+                shift = zones[0]["transpose"] if zones else 0
+                wires[-1]["zones"] = [oscairn.zone(k, (1, 127), shift) for k in ranges(p2["Note Limit Low"], p2["Note Limit High"])]
             wires.append(oscairn.wire("audio", part_id, key, "output", True))
             chain.append(key)
             skey = f"node-{len(snodes) + 1}"
@@ -196,6 +202,8 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None):
             perf_controls += pcs
             perf_assignments += pas
         knob_ids[index] = (part_id, knob_ids[index])
+        if arp_part and plugin_id:
+            zones = [oscairn.zone((0, 127), v) for v in ranges(p2["Velocity Limit Low"], p2["Velocity Limit High"])]
         parts.append(oscairn.part(part_id, pname if plugin_id else f"{pname} (sample part, not converted yet)",
                                   chain, zones[:8], source=origin))
         level = level_of(boxes.volume)  # the Part Volume with its controllers at rest
