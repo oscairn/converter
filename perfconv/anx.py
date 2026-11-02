@@ -32,6 +32,10 @@ OPTIONS = ("analogEnvelopeAttackClamp", "vcaVelocityAmplitudeLaw", "saturatorAlg
 NOISE_TONE = {0: (-14.34, -42.19, 7.46), 8: (-7.24, -19.51, 5.84), 16: (-2.11, -14.50, 5.29), 32: (3.22, -8.14, 3.51),
               48: (5.37, -3.79, 2.02), 64: (8.55, 0.0, 0.0), 80: (11.73, 2.54, -1.93), 96: (26.13, 4.48, -2.78),
               112: (38.44, 7.74, -5.29), 120: (44.39, 10.49, -7.91), 127: (50.10, 16.28, -14.46)}
+# Ageing at -100 and +100 against 0: a fixed cutoff shift (semitones) and pulse duty shift
+# (plan 10, tenth session: duty 0.2517 / 0.2538 / 0.2545); linear in between.
+AGEING_CUTOFF = (0.16, -0.05)
+AGEING_DUTY = (0.2517 - 0.2538, 0.2545 - 0.2538)
 
 # Filter types: the Surge filter (type, subtype, resonance at index 0) and fitted cutoff table
 # for each, as the plugin's fitted-table test renders them (plan 10, milestone 1).
@@ -67,6 +71,10 @@ def _knots(table_, x):
     lo = max(k for k in keys if k <= x)
     t = 0 if hi == lo else (x - lo) / (hi - lo)
     return tuple(a + (b - a) * t for a, b in zip(table_[lo], table_[hi]))
+
+
+def _ageing(age, pair):
+    return pair[0] * -age / 100 if age < 0 else pair[1] * age / 100
 
 
 def _centred(block, key, centre):
@@ -122,7 +130,9 @@ def convert(a, pb, section, portamento_master, name):
     elif kod:
         patch.set("a_keyon_delay", table("keyOnDelay", kod, section, "anx.common", "Key On Delay Time Length"), deactivated=0)
     c.drop("Voltage Drift", "the drift table is not fitted yet (plan 10, sixth session)")
-    c.drop("Ageing", "not modelled (plan 10, sixth session)")
+    age = c["Ageing"] - 100
+    if age:
+        add(section, APPROXIMATED, "anx.common", "Ageing", "folded into cutoff and pulse width: measured at -100 and +100 only", age)
     for k in ("Random Pan Depth", "Alternate Pan Depth", "Scaling Pan Depth"):
         c.drop(k, "pan routings are not converted yet")
 
@@ -137,7 +147,7 @@ def convert(a, pb, section, portamento_master, name):
         patch.set(p + "param0", saw, deactivated=0)
         patch.set(p + "param1", pulse, deactivated=0)
         patch.set(p + "param2", tri, deform_type=deform)
-        patch.set(p + "param3", o["Oscillator Pulse Width"] / 255)
+        patch.set(p + "param3", max(0.0, min(1.0, o["Oscillator Pulse Width"] / 255 + _ageing(age, AGEING_DUTY))))
         patch.set(p + "param4", 0)
         patch.set(p + "param5", 0.2)
         patch.set_type(p + "param6", 0, 1)
@@ -218,7 +228,7 @@ def convert(a, pb, section, portamento_master, name):
             label, ftype, sub, res0, tname = FILTERS[t]
             patch.set(p + "type", ftype)
             patch.set(p + "subtype", sub)
-            patch.set(p + "cutoff", table(tname, f["Filter Cutoff"], section, f.label, "Filter Cutoff"))
+            patch.set(p + "cutoff", table(tname, f["Filter Cutoff"], section, f.label, "Filter Cutoff") + _ageing(age, AGEING_CUTOFF))
             res = f["Filter Resonance"]
             patch.set(p + "resonance", res0 + (1 - res0) * res / 255)
             if res and t not in (4, 8):

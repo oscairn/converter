@@ -164,6 +164,20 @@ class TenthSession(unittest.TestCase):
         _, root, _ = convert(p)
         self.assertIsNone(root.find("parameters").find("a_noise_tilt"))  # tone 64: no tilt
 
+    def test_ageing_moves_cutoff_and_pulse_width(self):
+        def at(age):
+            p = fx.part(3)
+            fx.set_values(p, ("anx", "common"), "anx.common", _={"Ageing": 100 + age})
+            fx.set_values(p, ("anx", "filt", 0, "filt"), "anx.filt", Filter_Type=1, Filter_Cutoff=600)
+            fx.set_values(p, ("anx", "osc", 0, "osc"), "anx.osc", _={"Oscillator Pulse Width": 64})
+            v, _, _ = convert(p)
+            return v("a_filter1_cutoff"), v("a_osc1_param3")
+        (c0, w0), (c1, w1), (c2, w2) = at(0), at(-100), at(100)
+        self.assertAlmostEqual(c1 - c0, 0.16, 6)
+        self.assertAlmostEqual(c2 - c0, -0.05, 6)
+        self.assertAlmostEqual(w1 - w0, 0.2517 - 0.2538, 6)
+        self.assertAlmostEqual(w2 - w0, 0.2545 - 0.2538, 6)
+
 
 class Patch(unittest.TestCase):
     def test_modulation_sources_as_stored(self):
