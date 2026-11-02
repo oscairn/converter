@@ -123,6 +123,12 @@ class Analog(unittest.TestCase):
         self.assertFalse(any(i["param"] == "Pitch EG Decay Time" for i in sec["items"]))
 
 
+class TenthSession(unittest.TestCase):
+    def test_five_reference_options(self):
+        self.assertEqual(set(anx.OPTIONS), {"analogEnvelopeAttackClamp", "vcaVelocityAmplitudeLaw", "saturatorAlgebraicCurve",
+                                            "lfoLongRelease", "filterCutoffRateMatch"})
+
+
 class Patch(unittest.TestCase):
     def test_modulation_sources_as_stored(self):
         self.assertEqual(surge.streamed_source(1), 1)

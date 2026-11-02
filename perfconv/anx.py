@@ -25,7 +25,8 @@ PLUGIN_ID = "org.oscairn.analog"
 with open(os.path.join(os.path.dirname(__file__), "analog_tables.json")) as _f:
     TABLES = json.load(_f)["tables"]
 
-OPTIONS = ("analogEnvelopeAttackClamp", "vcaVelocityAmplitudeLaw", "saturatorAlgebraicCurve")
+OPTIONS = ("analogEnvelopeAttackClamp", "vcaVelocityAmplitudeLaw", "saturatorAlgebraicCurve", "lfoLongRelease",
+           "filterCutoffRateMatch")
 
 # Filter types: the Surge filter (type, subtype, resonance at index 0) and fitted cutoff table
 # for each, as the plugin's fitted-table test renders them (plan 10, milestone 1).
