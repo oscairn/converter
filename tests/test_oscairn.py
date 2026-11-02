@@ -4,6 +4,7 @@ import os
 import tempfile
 import unittest
 import zipfile
+from unittest import mock
 
 from perfconv import oscairn
 
@@ -121,8 +122,26 @@ class Documents(unittest.TestCase):
                          [os.path.join(self.tmp.name, "One.olib")])
 
     def test_limits_are_the_readers(self):
-        # docs/library-archive.md: a manifest over 64 MiB or more than 1,048,576 entries is refused
-        self.assertEqual((oscairn.MANIFEST_LIMIT, oscairn.ENTRY_LIMIT), (64 << 20, 1 << 20))
+        # docs/library-archive.md: a manifest over 64 MiB or more than 1,048,576 entries is refused.
+        # A run stays one archive up to those limits and splits only past them.
+        def chunks(groups):
+            got = []
+            with mock.patch.object(oscairn, "_item_files", lambda root, path: files[path]), \
+                    mock.patch.object(oscairn, "write_archive", lambda path, *a: got.append(a[-1])):
+                oscairn.write_archives("/nowhere/x", "id", "x", "/nowhere", groups)
+            return [len(c) for c in got]
+
+        def group(name, n, length):
+            files[name] = [f"{name}/{i:0{length}d}" for i in range(n)]
+            return [("performance", name, name, name)]
+
+        files = {}
+        # 40,000 entries and 12 MiB of manifest: past the old 65,536-entry and 4 MiB limits' budgets
+        self.assertEqual(chunks([group(f"g{k}", 10000, 220) for k in range(4)]), [4])
+        # past half the entry limit (the run's entry budget): split
+        self.assertEqual(chunks([group(f"h{k}", 200000, 4) for k in range(3)]), [2, 1])
+        # past three quarters of the manifest limit (its size budget): split
+        self.assertEqual(chunks([group(f"m{k}", 60000, 400) for k in range(2)]), [1, 1])
 
     def test_folder_names_are_safe(self):
         name = oscairn.folder_name("../A:B\\C", "0123456789abcdef", ".oscairn")
