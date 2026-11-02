@@ -45,12 +45,12 @@ class Convert(unittest.TestCase):
         perfs = {p["name"]: p for p in data["performances"]}
         targets = [p["target"] for p in perfs["All"]["parts"]]
         self.assertEqual(targets[:2], ["Octet", "Oscairn Analog"])
-        self.assertTrue(targets[2].startswith("sfz") and targets[3].startswith("sfz"))
+        self.assertTrue(targets[2].startswith("Oscairn sfizz") and targets[3].startswith("Oscairn sfizz"))
         self.assertEqual(targets[4], "off")
         with zipfile.ZipFile(os.path.join(out, "Converted Performances.olib")) as z:
             manifest = json.loads(z.read("library.json"))
             kinds = sorted(i["kind"] for i in manifest["items"])
-            self.assertEqual(kinds, ["performance", "performance"] + ["sound"] * 4)
+            self.assertEqual(kinds, ["performance", "performance"] + ["sound"] * 6)  # sample Parts' too
             doc = next(json.loads(z.read(i["path"] + "/performance.json")) for i in manifest["items"] if i["name"] == "Twins")
         self.assertEqual(len({n["name"] for n in doc["nodes"]}), 2)  # node names unique
         self.assertTrue(all(p["from"]["sound"] for p in doc["parts"]))

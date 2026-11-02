@@ -199,7 +199,8 @@ class Convert(unittest.TestCase):
         self.assertEqual(nodes[engine]["plugin"]["id"], "org.oscairn.fm")
         part_wires = [(w["kind"], w["from"], w["to"]) for w in doc["wires"] if w["part"] == lead["id"]]
         self.assertEqual(part_wires, [("notes", "input", a), ("notes", a, engine), ("audio", engine, "output")])
-        self.assertEqual(len(kit_part["chain"]), 1)  # the sample part's placeholder keeps its arpeggio
+        # the sample part plays through the sample engine, after its arpeggio
+        self.assertEqual([nodes[k]["plugin"]["id"] for k in kit_part["chain"]], [arp.PLUGIN_ID, "org.oscairn.sfizz"])
         self.assertEqual(len(plain_part["chain"]), 1)  # no arpeggio, no arpeggiator
         state = open(os.path.join(folder, "nodes", a, "state", "state.clap")).read()
         params = dict(tuple(map(int, l.split()[1:])) for l in state.splitlines() if l.startswith("param "))

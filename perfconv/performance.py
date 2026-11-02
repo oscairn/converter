@@ -26,8 +26,9 @@ class Plugins:
         return os.path.join(folder, PLUGIN_FILES[plugin_id])
 
 
-PLUGIN_FILES = {fmx.PLUGIN_ID: "oscairn-fm.clap", anx.PLUGIN_ID: "oscairn-analog.clap", arp.PLUGIN_ID: arp.PLUGIN_FILE}
-ENGINE_NAMES = {fmx.PLUGIN_ID: "Octet", anx.PLUGIN_ID: "Oscairn Analog"}
+PLUGIN_FILES = {fmx.PLUGIN_ID: "oscairn-fm.clap", anx.PLUGIN_ID: "oscairn-analog.clap", arp.PLUGIN_ID: arp.PLUGIN_FILE,
+                awm2.PLUGIN_ID: awm2.PLUGIN_FILE}
+ENGINE_NAMES = {fmx.PLUGIN_ID: "Octet", anx.PLUGIN_ID: "Oscairn Analog", awm2.PLUGIN_ID: "Oscairn sfizz"}
 
 
 def convert(data, source, waves, plugins, sfz_dir, arps=None):
@@ -122,11 +123,16 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None):
             p3.drop("Detune", "not converted for Oscairn Analog yet")
             pb["lfo"].finish("the Part LFO is not converted for Oscairn Analog yet")
         else:
-            plugin_id = None
-            boxes = controls.Part(sec, p["ctrlbox"], p2, [], None, None, level_of)
-            groups = awm2.convert_elements(p["elements"], sec, waves) if p["engine"] == 0 else \
+            plugin_id = awm2.PLUGIN_ID
+            raw_boxes = [pfm.decode(b, "part.ctrlbox") for b in p["ctrlbox"]]
+            raw_boxes = [(b["Controller Set Source"], b["Controller Set Destination"], b["Controller Set Ratio"] - 128)
+                         if b["Controller Set Switch"] else None for b in raw_boxes]
+            boxes = controls.Part(sec, p["ctrlbox"], p2, [], None, None, level_of,
+                                  handled={(awm2.MOD_WHEEL, d) for d in awm2.ELFO_DESTINATIONS} if p["engine"] == 0 else ())
+            groups = awm2.convert_elements(p["elements"], sec, waves, raw_boxes) if p["engine"] == 0 else \
                 awm2.convert_drum(p["keys"], sec, waves)
             regions = sum(len(r) for _, r in groups)
+            ns = oscairn.NodeState(awm2.PLUGIN_ID, awm2.state(f"{name}, part {index + 1}: {pname}", groups))
             if sfz_dir is not None:
                 folder = os.path.join(sfz_dir, oscairn.folder_name(name, perf_id, ""))
                 os.makedirs(folder, exist_ok=True)
@@ -135,8 +141,6 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None):
                     f.write(awm2.sfz_text(f"{name}, part {index + 1}: {pname}", groups))
                 sfz_written.append(path)
                 rep.outputs.append(path)
-            sec["target"] = f"sfz ({regions} regions)"
-            add(sec, TODO, "part", "engine", "no Oscairn sample engine plays it yet (the sfizz fork); the part is an empty placeholder")
         def unique(base):  # node names are unique in a Performance
             n, k = base, 2
             while any(x["name"] == n for x in nodes):
@@ -167,7 +171,8 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None):
             if not plugin_id:
                 sec["target"] += " with the arpeggiator"
         if plugin_id:
-            sec["target"] = ENGINE_NAMES[plugin_id] + (" with the arpeggiator" if arp_part else "")
+            sec["target"] = ENGINE_NAMES[plugin_id] + (f" ({regions} regions)" if plugin_id == awm2.PLUGIN_ID else "") + \
+                (" with the arpeggiator" if arp_part else "")
             key = f"node-{len(nodes) + 1}"
             nodes.append(oscairn.node(key, unique(pname), plugin_id, "0.1.0", plugins.hint(plugin_id)))
             states[key] = ns

@@ -77,7 +77,7 @@ class Part:
     """One Part's boxes. `values`/`ranges`: the engine's parameters (Octet's values by ID) or None;
     `level_of(volume)`: the part's level at a Part Volume."""
 
-    def __init__(self, section, boxes, p2, opsw, values, ranges, level_of):
+    def __init__(self, section, boxes, p2, opsw, values, ranges, level_of, handled=()):
         self.section, self.p2, self.values, self.ranges, self.level_of = section, p2, values, ranges, level_of
         self.volume = p2.peek("Volume")
         self.controls = {}  # source -> control
@@ -96,6 +96,9 @@ class Part:
             curve = (b["Controller Set Curve Bank"], b["Controller Set Curve Type"])
             b.skip("Controller Set Curve Parameter 1")
             b.skip("Controller Set Curve Parameter 2")
+            if (src, dst) in handled:  # the engine takes this box itself
+                add(section, CONVERTED, b.label, "box")
+                continue
             params = self._params(dst, k, opsw)
             if params is None and dst != PART_VOLUME:
                 add(section, DROPPED, b.label, "Controller Set Destination", "no measured law for this destination yet", dst)
