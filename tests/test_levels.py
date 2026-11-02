@@ -1,0 +1,86 @@
+import math
+import unittest
+
+from perfconv import levels, performance, pfm
+from perfconv.waves import Waves
+from tests import fixtures as fx
+
+
+def db(x):
+    return 20 * math.log10(x)
+
+
+class Levels(unittest.TestCase):
+    def test_measured_volumes(self):
+        self.assertAlmostEqual(levels.part_volume_db(100), -4.13)
+        self.assertAlmostEqual(levels.performance_volume_db(100), -4.50)
+        self.assertAlmostEqual(levels.performance_volume_db(127), 0.0)
+        self.assertIsNone(levels.part_volume_db(0))
+        self.assertIsNone(levels.performance_volume_db(1))
+        # between measured points: the law, moved by the neighbours' departures
+        law = 40 * math.log10(106 / 127)
+        self.assertAlmostEqual(levels.performance_volume_db(106), law + (-4.50 - 40 * math.log10(100 / 127)) * 0.5
+                               + (-2.62 - 40 * math.log10(112 / 127)) * 0.5)
+
+    def test_dry_level(self):
+        self.assertAlmostEqual(levels.dry_level_db(64), -6.02)
+        self.assertAlmostEqual(levels.dry_level_db(100), -2.26)
+        self.assertIsNone(levels.dry_level_db(0))
+
+    def test_equal_power_pan_as_a_balance(self):
+        gain, p = levels.pan(64)
+        self.assertAlmostEqual(db(gain), -3.0103, places=3)
+        self.assertAlmostEqual(p, 0.0)
+        gain, p = levels.pan(1)  # hard left: left at full level, right silent
+        self.assertAlmostEqual((gain, p), (1.0, -1.0))
+        for value in (20, 32, 96, 110):  # each channel as cos / sin, through Oscairn's balance
+            gain, p = levels.pan(value)
+            theta = math.pi / 2 * (value - 1) / 126
+            self.assertAlmostEqual(gain * min(1, 1 - p), math.cos(theta))
+            self.assertAlmostEqual(gain * min(1, 1 + p), math.sin(theta))
+        # 32: left +2.34, right -5.47 dB against centre (measured)
+        gain, p = levels.pan(32)
+        centre = math.cos(math.pi / 4)
+        self.assertAlmostEqual(db(gain * min(1, 1 - p) / centre), 2.34, delta=0.05)
+        self.assertAlmostEqual(db(gain * min(1, 1 + p) / centre), -5.47, delta=0.05)
+
+    def test_volumes_add(self):
+        level, _ = levels.part_level(127, 64, 127, 1)
+        self.assertAlmostEqual(db(level), -12.00)
+        level, _ = levels.part_level(0, 127, 127, 64)
+        self.assertEqual(level, 0.0)
+
+
+class InThePerformance(unittest.TestCase):
+    def convert(self, perf):
+        rep, (doc, _), _, _ = performance.convert(pfm.write(perf), "x.pfm", Waves(None, None, []),
+                                                  performance.Plugins(), None, None)
+        return rep, doc
+
+    def test_part_level_and_pan(self):
+        loud, quiet = fx.part(2, "A"), fx.part(3, "B")
+        fx.set_values(loud, ("p2",), "part.p2", Volume=127, Pan=1, Dry_Level=127)
+        fx.set_values(quiet, ("p2",), "part.p2", Volume=0)
+        perf = fx.performance(loud, quiet)
+        fx.set_values(perf, ("common", "c2"), "common.c2", Performance_Volume=64)
+        rep, doc = self.convert(perf)
+        a, b = doc["parts"]
+        self.assertAlmostEqual(db(a["level"]), -12.00)
+        self.assertAlmostEqual(a["pan"], -1.0)
+        self.assertEqual(b["level"], 0.0)  # stored at volume 0: silent
+        for sec in rep.parts:
+            self.assertFalse(any(it["param"] in ("Volume", "Pan") for it in sec["items"]), sec["items"])
+
+    def test_default_part_at_volume_100_centred(self):
+        _, doc = self.convert(fx.performance(fx.part(2)))
+        self.assertAlmostEqual(db(doc["parts"][0]["level"]), -4.13 - 3.0103, places=3)
+
+    def test_unmeasured_dry_level_is_reported(self):
+        p = fx.part(2)
+        fx.set_values(p, ("p2",), "part.p2", Dry_Level=90)
+        rep, _ = self.convert(fx.performance(p))
+        self.assertIn(("approximated", "Dry Level"), [(i["status"], i["param"]) for i in rep.parts[0]["items"]])
+
+
+if __name__ == "__main__":
+    unittest.main()

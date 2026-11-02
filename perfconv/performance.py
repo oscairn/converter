@@ -3,11 +3,8 @@ its report."""
 import os
 import sys
 
-from . import anx, arp, awm2, fmx, oscairn, pfm
+from . import anx, arp, awm2, fmx, levels, oscairn, pfm
 from .report import APPROXIMATED, Block, DROPPED, TODO, Report, add
-
-TODO_LEVEL = "Part volume and pan wait for the measured volume and pan curves; the part plays at unity, centred"
-
 
 def ranges(lo, hi):
     """A limit pair as ranges: a low limit above the high one means everything outside them."""
@@ -48,7 +45,8 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None):
     c2 = Block(common, "common.c2", c["c2"])
     portamento_master = c1["Portamento Switch"]
     tempo = c2["Tempo"]
-    c2.drop("Performance Volume", TODO_LEVEL)
+    perf_volume = c2["Performance Volume"]  # folded into every part's level: Oscairn has no master level
+    c2.drop("Performance Pan", "unmeasured, and Oscairn has no Performance pan")
     carp = Block(common, "common.arp", c["arp"])
     perf_arp = arp.common_settings(c1, c2, carp) if arps else None
     for b in (c1, c2):
@@ -86,8 +84,9 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None):
         mute = bool(p1["Mute Switch"])
         zones = [oscairn.zone(k, v) for k in ranges(p2["Note Limit Low"], p2["Note Limit High"])
                  for v in ranges(p2["Velocity Limit Low"], p2["Velocity Limit High"])]
-        add(sec, TODO, "part.p2", "Volume", TODO_LEVEL, p2["Volume"])
-        add(sec, TODO, "part.p2", "Pan", TODO_LEVEL, p2["Pan"])
+        level, pan = levels.part_level(p2["Volume"], perf_volume, p2["Dry Level"], p2["Pan"])
+        if not levels.measured_dry_level(p2.peek("Dry Level")):
+            add(sec, APPROXIMATED, "part.p2", "Dry Level", "between its measured values (0, 64, 100, 127)", p2.peek("Dry Level"))
         if p["engine"] != 2:  # Octet holds Note Shift itself
             shift = p3["Note Shift"] - 64
             if shift:
@@ -172,7 +171,7 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None):
             origin = {"sound": sid, "revision": sinfo["revision"], "name": pname, "modified": False}
         parts.append(oscairn.part(part_id, pname if plugin_id else f"{pname} (sample part, not converted yet)",
                                   chain, zones[:8], source=origin))
-        parts[-1]["mute"] = mute
+        parts[-1].update(mute=mute, level=level, pan=pan)
         if arps is not None and not arp_part:
             pb["arp"].finish("no arpeggio is selected in the part", whole=True)
         _finish_part(sec, p, pb)

@@ -66,8 +66,11 @@ library of its own; a Performance and its Sounds always stay in one archive.
 | Arpeggio | The Oscairn Arpeggiator (`org.oscairn.arpeggiator`) first in the Part's chain, also in front of a sample Part's placeholder | Every Part arpeggio setting, the Part switches, swing and the eight `Arp n Number` phrases, by the value tables in the arpeggiator's `doc/phrase-format.md`. Performance-level values are folded into each Part: the Arpeggio Master Switch into its Switch, Arpeggio Select into its Slot, Synchro Quantize, Unit Multiply Common and the Common offsets (summed and limited to the Part ranges, reported when limited). Phrases are read from your installation (`perfconv/arp.py`: factory, user and library numbers, their `.arp` files and `arpeggio.cfg`), embedded in the plugin state and carried as assets in the archive. Style tracks are reported as approximated; scene arpeggio values with the scenes |
 | Performance | Oscairn Performance | Name, tempo, Parts with their note and velocity limits as zones, mute, and a Sound per converted Part (`from` points at it) |
 
-Part volume and pan stay at unity and centre until their curves are measured; every Part's
-report says so.
+Each Part's level and pan come from its Part Volume, Dry Level and Part Pan and the
+Performance Volume, by the reference's measured curves (`perfconv/levels.py`): the volumes add
+in dB, Part Pan is equal-power, written as Oscairn's balance pan with the louder side's gain in
+the level. Oscairn has no Performance-wide level or pan, so Performance Volume is folded into
+every Part and Performance Pan is reported.
 
 ### Fitted tables
 
@@ -105,7 +108,7 @@ Set `OSCAIRN_PERFORMANCE_SCHEMA` to Oscairn's `docs/performance.schema.json` (an
   archive format 3 as Oscairn reads it today and carries no plugin builds.
 - Sample Parts move into the Performance once Oscairn's sfizz-based engine exists; its
   Oscairn-specific SFZ extensions will come from that fork's plan.
-- Part volume and pan, element levels and envelopes follow their measured curves.
+- Element levels and envelopes follow their measured curves.
 
 ## Open decisions
 
