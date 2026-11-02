@@ -46,6 +46,8 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True)
     c2 = Block(common, "common.c2", c["c2"])
     portamento_master = c1["Portamento Switch"]
     tempo = c2["Tempo"]
+    # TODO(format 11): Performance Volume and Pan into the Performance's master level and pan once
+    # Oscairn has them, instead of every part's level
     perf_volume = c2["Performance Volume"]  # folded into every part's level: Oscairn has no master level
     c2.drop("Performance Pan", "unmeasured, and Oscairn has no Performance pan")
     # Performance offsets add to each Part's (unmeasured: taken as a sum); Octet holds these.

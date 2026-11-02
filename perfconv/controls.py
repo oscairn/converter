@@ -26,6 +26,9 @@ from .report import APPROXIMATED, CONVERTED, DROPPED, Block, add
 
 # Destination number -> s (destination units per ratio unit at c = 1).
 # Part Volume (0-127), FM-X OP1-8 Output Level (0-99), FM-X Filter Cutoff (0-1023).
+# TODO(format 11): summed controls for several boxes on one destination, the dB curve for Part
+# Volume targets, and aftertouch, breath and button:N sources, once Oscairn's Performance format
+# has them
 SCALE = {55: 1.0, 106: 0.75, 102: 8.0}
 PART_VOLUME, OP_LEVEL, FMX_CUTOFF = 55, 106, 102
 # Sources a part control stands for: physical control, name, resting position (None: unknown).
