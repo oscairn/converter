@@ -30,7 +30,7 @@ class Levels(unittest.TestCase):
     def test_equal_power_pan_as_a_balance(self):
         gain, p = levels.pan(64)
         self.assertAlmostEqual(db(gain), -3.0103, places=3)
-        self.assertAlmostEqual(p, 0.0)
+        self.assertEqual(p, 0.0)
         gain, p = levels.pan(1)  # hard left: left at full level, right silent
         self.assertAlmostEqual((gain, p), (1.0, -1.0))
         for value in (20, 32, 96, 110):  # each channel as cos / sin, through Oscairn's balance

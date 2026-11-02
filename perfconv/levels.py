@@ -56,7 +56,7 @@ def pan(p):
     theta = math.pi / 2 * (max(1, min(127, p)) - 1) / 126
     left, right = math.cos(theta), math.sin(theta)
     loud = max(left, right)
-    return loud, (right - left) / loud
+    return loud, round((right - left) / loud, 12)  # centre exactly 0, not cos - sin's rounding
 
 
 def part_level(volume, performance_volume, dry, pan_value):
