@@ -40,6 +40,7 @@ user performances; any `.pfm` files or folders of them work too. Options:
 | `--plugin-dir DIR` | Where `oscairn-fm.clap` and `oscairn-analog.clap` are, for the Performances' plugin path hints (standard CLAP folders are searched too) |
 | `--factory-arps DIR`, `--user-arps DIR` | The instrument plugin's factory and user/library arpeggio folders (default: where it installs them) |
 | `--no-arps` | Leave arpeggios out (reported) |
+| `--no-effects` | Leave effects out (reported), as for comparisons with effects off |
 | `--no-archive` | Write the library folder only |
 | `--limit N` | Convert at most N performances |
 

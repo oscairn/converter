@@ -64,6 +64,7 @@ def main(argv=None):
     c.add_argument("--user-arps", default=arp.USER, metavar="DIR",
                    help="its user and library arpeggio folder (default: where it keeps them)")
     c.add_argument("--no-arps", action="store_true", help="leave arpeggios out (reported)")
+    c.add_argument("--no-effects", action="store_true", help="leave effects out (reported), as for comparisons")
     c.add_argument("--no-archive", action="store_true", help="write the library folder only")
     c.add_argument("--limit", type=int, help="convert at most this many performances")
     args = ap.parse_args(argv)
@@ -88,7 +89,8 @@ def main(argv=None):
         try:
             with open(f, "rb") as fh:
                 data = fh.read()
-            rep, (doc, states), sounds, assets = performance.convert(data, f, waves, plugins, os.path.join(out, "sfz"), arps)
+            rep, (doc, states), sounds, assets = performance.convert(data, f, waves, plugins, os.path.join(out, "sfz"), arps,
+                                                                     with_effects=not args.no_effects)
             for path, blob in assets.items():
                 target = os.path.join(staging, path)
                 if not os.path.exists(target):
