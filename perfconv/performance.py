@@ -96,8 +96,17 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True)
             _finish_part(sec, p, pb, boxes_read=False)
             continue
         mute = bool(p1["Mute Switch"])
-        zones = [oscairn.zone(k, v) for k in ranges(p2["Note Limit Low"], p2["Note Limit High"])
-                 for v in ranges(p2["Velocity Limit Low"], p2["Velocity Limit High"])]
+        # The Zone limits the keys played, then its Octave Shift and Transpose move them; the Part's
+        # own limits act on the moved note. Oscairn limits a zone before its transpose, so the Part's
+        # key limits are moved back by the Zone's transpose and met with the Zone's.
+        zb = pb["zone"]
+        zone_shift = 12 * (zb["Zone Octave Shift"] - 64) + zb["Zone Transpose"] - 64
+        zone_keys = ranges(zb["Zone Note Limit Low"], zb["Zone Note Limit High"])
+        velocities = [v for a in ranges(zb["Zone Velocity Limit Low"], zb["Zone Velocity Limit High"])
+                      for b in ranges(p2["Velocity Limit Low"], p2["Velocity Limit High"]) if (v := _meet(a, b))]
+        keys = [k for a in zone_keys for b in ranges(p2["Note Limit Low"], p2["Note Limit High"])
+                if (k := _meet(a, (b[0] - zone_shift, b[1] - zone_shift)))]
+        zones = [oscairn.zone(k, v, zone_shift) for k in keys for v in velocities] or [NO_NOTES]
         dry, pan_value = p2["Dry Level"], p2["Pan"]
         level_of = lambda v: levels.part_level(v, dry, pan_value)[0]  # noqa: E731
         level, pan = levels.part_level(p2["Volume"], dry, pan_value)
@@ -115,10 +124,8 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True)
                     add(sec, APPROXIMATED, "part.p2", key, "the send law is not measured yet", p2.peek(key))
         if not levels.measured_dry_level(p2.peek("Dry Level")):
             add(sec, APPROXIMATED, "part.p2", "Dry Level", "between its measured values (0, 64, 100, 127)", p2.peek("Dry Level"))
-        if p["engine"] != 2:  # Octet holds Note Shift itself
-            shift = p3["Note Shift"] - 64 + perf_shift
-            if shift:
-                zones = [{**z, "transpose": shift} for z in zones]
+        shift = p3["Note Shift"] - 64 + perf_shift if p["engine"] != 2 else 0  # Octet holds Note Shift itself
+        zones = [z if z is NO_NOTES else {**z, "transpose": z["transpose"] + shift} for z in zones]
         part_id = len(parts) + 1
         chain, origin = [], None
         if p["engine"] == 2:
@@ -199,8 +206,7 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True)
             if arp_part:
                 # The Part's note limits and Note Shift act on what its arpeggio plays (measured: every
                 # part's arpeggio hears every key), so they go on the wire after it; the part's input
-                # keeps only its velocity limits.
-                shift = zones[0]["transpose"] if zones else 0
+                # keeps the Zone (its keys and transpose) and the velocity limits.
                 inner_zones[(part_id, chain[-1], key)] = [oscairn.zone(k, (1, 127), shift)
                                                           for k in ranges(p2["Note Limit Low"], p2["Note Limit High"])]
             chain.append(key)
@@ -230,7 +236,7 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True)
             perf_assignments += pas
         knob_ids[index] = (part_id, knob_ids[index])
         if arp_part and plugin_id:
-            zones = [oscairn.zone((0, 127), v) for v in ranges(p2["Velocity Limit Low"], p2["Velocity Limit High"])]
+            zones = [oscairn.zone(k, v, zone_shift) for k in zone_keys for v in velocities] or [NO_NOTES]
         parts.append(oscairn.part(part_id, pname if plugin_id else f"{pname} (sample part, not converted yet)",
                                   chain, zones[:8], source=origin))
         level = level_of(boxes.volume)  # the Part Volume with its controllers at rest
@@ -326,8 +332,16 @@ NO_EFFECT = {
     "p2": ("Part Main Category", "Part Sub Category", "Assignable Knob", "MotionSeq View Lane",
            "Pitch Control Group", "Arpeggio Group", "Note Range Group", "Element Count"),
     "p3": ("Insertion-A Side Chain Part", "Insertion-B Side Chain Part"),
-    "zone": ("MIDI ", "Zone "),
+    "zone": ("MIDI ",),
 }
+# shortcut: a zone can't be empty (none passes everything), so this one moves its only key past 127.
+NO_NOTES = oscairn.zone((127, 127), (1, 127), 1)
+
+
+def _meet(a, b):
+    """Where two (low, high) ranges overlap, or None."""
+    lo, hi = max(a[0], b[0]), min(a[1], b[1])
+    return (lo, hi) if lo <= hi else None
 
 
 def _finish_part(sec, p, pb, boxes_read=True, effects_read=False):

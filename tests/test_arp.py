@@ -186,6 +186,7 @@ class Convert(unittest.TestCase):
         fx.set_values(kit, ("arp",), "part.arp", _={"Arp 1 Number": 7})
         fx.set_values(kit, ("p1",), "part.p1", _={"Arp Fixed SD/BD": 1})
         fx.set_values(kit, ("p2",), "part.p2", _={"Note Limit Low": 36, "Note Limit High": 59, "Velocity Limit Low": 20})
+        fx.set_values(kit, ("zone",), "part.zone", _={"Zone Octave Shift": 65, "Zone Note Limit Low": 24})
         perf = fx.performance(fm, kit, plain)
         fx.set_values(perf["common"], ("c1",), "common.c1", _={"Arpeggio Master Switch": 1})
         fx.set_values(perf["common"], ("c2",), "common.c2", _={"Unit Multiply": 6, "Swing Offset": 120})
@@ -222,7 +223,10 @@ class Convert(unittest.TestCase):
         # The kit's note limits act on what its arpeggio plays: on the wire after it, not at its input.
         kit_wires = {(w["from"], w["to"]): w["zones"] for w in doc["wires"] if w["part"] == kit_part["id"] and w["kind"] == "notes"}
         self.assertEqual([z["keys"] for z in kit_wires[tuple(kit_part["chain"])]], [[36, 59]])
-        self.assertEqual([(z["keys"], round(z["velocities"][0] * 127)) for z in kit_part["input"]["zones"]], [([0, 127], 20)])
+        self.assertEqual([z["transpose"] for z in kit_wires[tuple(kit_part["chain"])]], [0])
+        # Its Zone acts on the keys played, before its arpeggio.
+        self.assertEqual([(z["keys"], round(z["velocities"][0] * 127), z["transpose"]) for z in kit_part["input"]["zones"]],
+                         [([24, 127], 20, 12)])
         self.assertEqual(params[arp.SLOT_VELOCITY + 2], -28)
         self.assertIn('slot 0 ', state)
         self.assertIn('name "Up Test"', state)

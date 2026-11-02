@@ -64,6 +64,34 @@ class Convert(unittest.TestCase):
         self.assertEqual(sorted(os.listdir(os.path.join(out, "library", "Performances"))), first)
 
 
+class Zones(unittest.TestCase):
+    def convert(self, *parts, arps=None):
+        from perfconv import performance
+        from perfconv.waves import Waves
+        rep, (doc, _), _, _ = performance.convert(pfm.write(fx.performance(*parts)), "x.pfm", Waves(None, None, []),
+                                                  performance.Plugins(), None, arps)
+        return rep, doc
+
+    def test_zone_limits_the_keys_played_then_transposes(self):
+        split, inside, outside = fx.part(3, "Split"), fx.part(3, "Inside"), fx.part(3, "Outside")
+        fx.set_values(split, ("zone",), "part.zone", _={"Zone Octave Shift": 63, "Zone Transpose": 66,
+                                                        "Zone Note Limit Low": 60, "Zone Velocity Limit Low": 30})
+        fx.set_values(split, ("p2",), "part.p2", _={"Velocity Limit High": 100})
+        fx.set_values(split, ("p3",), "part.p3", _={"Note Shift": 67})
+        # The Part's limits act after the Zone's transpose: 50..70 played as -12 is keys 62..82.
+        fx.set_values(inside, ("zone",), "part.zone", _={"Zone Octave Shift": 63, "Zone Note Limit Low": 60})
+        fx.set_values(inside, ("p2",), "part.p2", _={"Note Limit Low": 50, "Note Limit High": 70})
+        fx.set_values(outside, ("zone",), "part.zone", _={"Zone Octave Shift": 67, "Zone Note Limit High": 59})
+        fx.set_values(outside, ("p2",), "part.p2", _={"Note Limit Low": 0, "Note Limit High": 30})
+        rep, doc = self.convert(split, inside, outside)
+        got = [[(z["keys"], round(z["velocities"][0] * 127), round(z["velocities"][1] * 127), z["transpose"])
+                for z in p["input"]["zones"]] for p in doc["parts"] if p["input"]["kind"] != "bus"]
+        self.assertEqual(got[0], [([60, 127], 30, 100, -12 + 2 + 3)])
+        self.assertEqual(got[1], [([62, 82], 1, 127, -12)])
+        self.assertEqual(got[2], [([127, 127], 1, 127, 1)])  # no key reaches the Part: past 127, nothing plays
+        self.assertFalse([i for p in rep.parts for i in p["items"] if i["param"].startswith("Zone ")])
+
+
 class Plugins(unittest.TestCase):
     def test_hints_are_absolute(self):
         with tempfile.TemporaryDirectory() as d:
