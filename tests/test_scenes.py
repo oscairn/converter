@@ -99,6 +99,13 @@ class Scenes(unittest.TestCase):
         self.assertEqual(doc["scenes"][0]["controls"], [])
         self.assertIn(("common.scene[1]", "Scene Super Knob Value"), [(i["block"], i["param"]) for i in rep.items])
 
+    def test_keyboard_control_off_takes_no_keyboard_notes(self):
+        a, b = fx.part(2, "A"), fx.part(3, "B")
+        fx.set_values(b, ("p1",), "part.p1", _={"Keyboard Control Switch": 0})
+        rep, doc = self.convert(fx.performance(a, b))
+        inputs = {w["part"]: w["enabled"] for w in doc["wires"] if w["kind"] == "notes" and w["from"] == "input"}
+        self.assertEqual(inputs, {1: True, 2: False})
+        self.assertNotIn("Keyboard Control Switch", [i["param"] for i in rep.items])
 
 if __name__ == "__main__":
     unittest.main()

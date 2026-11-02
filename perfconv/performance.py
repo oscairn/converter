@@ -89,6 +89,7 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True)
         sec = rep.part(index, pname, engine)
         pb = {k: Block(sec, "part." + k, p[k]) for k in ("p1", "p2", "p3", "lfo", "zone", "keyctrl", "arp")}
         p1, p2, p3 = pb["p1"], pb["p2"], pb["p3"]
+        keyboard = bool(p1["Keyboard Control Switch"])  # off: the part takes no notes from the keyboard
         if not p1["Part Switch"]:
             sec["target"] = "off"
             add(sec, DROPPED, "part.p1", "Part Switch", "the part is switched off", 0)
@@ -236,7 +237,8 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True)
         parts[-1].update(mute=mute, level=level, pan=pan)
         part_sends[part_id] = sends
         scene_parts.append({"id": part_id, "sec": sec, "scenes": p["scenes"], "offset": boxes.volume - p2.peek("Volume"),
-                            "arp": chain[0] if arp_part else None, "arp_switch": p1.peek("Part Arp Switch")})
+                            "arp": chain[0] if arp_part else None, "arp_switch": p1.peek("Part Arp Switch"),
+                            "keyboard": keyboard})
         if arps is not None and not arp_part:
             pb["arp"].finish("no arpeggio is selected in the part", whole=True)
         _finish_part(sec, p, pb, effects_read=bool(plugin_id) and with_effects)
@@ -248,8 +250,12 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True)
     sk.finish("the Super Knob's motion sequence is not converted yet", whole=True)
     built = _buses(fx, parts, part_sends, nodes, states, plugins) if fx else {}
     super_knob = next((x["id"] for x in perf_controls if x["part"] == 0 and x["name"] == "Super Knob"), None)
-    perf_scenes = scenes.convert(common, c, master, scene_parts, built, super_knob)
     wires = oscairn.part_wires(parts, nodes)
+    for sp in scene_parts:
+        sp["inputs"] = [w for w in wires if w["part"] == sp["id"] and w["kind"] == "notes" and w["from"] == "input"]
+        for w in sp["inputs"]:
+            w["enabled"] = sp["keyboard"]
+    perf_scenes = scenes.convert(common, c, master, scene_parts, built, super_knob)
     for w in wires:  # shortcut: Oscairn keeps no zones on a wire inside a chain once the part is edited
         w["zones"] = inner_zones.get((w["part"], w["from"], w["to"]), w["zones"]) if w["kind"] == "notes" else w["zones"]
     doc = oscairn.performance_doc(oscairn.info(perf_id, name, f"Converted from {os.path.basename(source)}"),
@@ -316,7 +322,7 @@ def _lane(sec, prefix, lane, i):
 # panel grouping and categories), or that only matter through a feature reported as a whole
 # (side chains through insertion effects, knob values through controller assignments).
 NO_EFFECT = {
-    "p1": ("Part Mode", "Keyboard Control Switch", "Receive ", "Transmit ", "Slider Direction"),
+    "p1": ("Part Mode", "Receive ", "Transmit ", "Slider Direction"),
     "p2": ("Part Main Category", "Part Sub Category", "Assignable Knob", "MotionSeq View Lane",
            "Pitch Control Group", "Arpeggio Group", "Note Range Group", "Element Count"),
     "p3": ("Insertion-A Side Chain Part", "Insertion-B Side Chain Part"),
