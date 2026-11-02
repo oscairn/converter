@@ -125,13 +125,13 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True)
             boxes = controls.Part(sec, p["ctrlbox"], p2, [pfm.decode(o["sw"], "fmx.opsw") for o in p["fmx"]["op"]],
                                   values, fmx.value_range, level_of)
             state = fmx.snapshot(values, pname, pname)
-            ns = oscairn.NodeState(fmx.PLUGIN_ID, state)
+            ns = oscairn.NodeState(fmx.PLUGIN_ID, state, pool=fmx.PLUGIN_ID not in oscairn.NATIVE_CONTEXTS, name=pname)
             plugin_id = fmx.PLUGIN_ID
             # Octet holds these Part values itself (fmx.PART_P2/P3); the rest is Performance-level.
         elif p["engine"] == 3:
             boxes = controls.Part(sec, p["ctrlbox"], p2, [], None, None, level_of)
             state = anx.convert(p["anx"], pb, sec, portamento_master, pname)
-            ns = oscairn.NodeState(anx.PLUGIN_ID, state, pool=True, name=pname)
+            ns = oscairn.NodeState(anx.PLUGIN_ID, state, pool=anx.PLUGIN_ID not in oscairn.NATIVE_CONTEXTS, name=pname)
             plugin_id = anx.PLUGIN_ID
             for k in ("Velocity Sensitivity Depth", "Velocity Sensitivity Offset", "AEG Attack Time", "AEG Decay Time",
                       "AEG Sustain Level", "AEG Release Time", "FEG Depth", "Filter Cutoff Frequency",
@@ -149,7 +149,8 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True)
             groups = awm2.convert_elements(p["elements"], sec, waves, raw_boxes) if p["engine"] == 0 else \
                 awm2.convert_drum(p["keys"], sec, waves)
             regions = sum(len(r) for _, r in groups)
-            ns = oscairn.NodeState(awm2.PLUGIN_ID, awm2.state(f"{name}, part {index + 1}: {pname}", groups))
+            ns = oscairn.NodeState(awm2.PLUGIN_ID, awm2.state(f"{name}, part {index + 1}: {pname}", groups),
+                                   pool=awm2.PLUGIN_ID not in oscairn.NATIVE_CONTEXTS, name=pname)
             if sfz_dir is not None:
                 folder = os.path.join(sfz_dir, oscairn.folder_name(name, perf_id, ""))
                 os.makedirs(folder, exist_ok=True)

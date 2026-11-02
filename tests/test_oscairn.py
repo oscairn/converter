@@ -73,6 +73,30 @@ class Documents(unittest.TestCase):
         self.assertEqual(lines[9].split(), ["0"] * 16)
         self.assertTrue(os.path.isfile(os.path.join(d, "0", "state", "state.clap")))
 
+    def test_pool_name_as_std_quoted_reads_it(self):
+        d = os.path.join(self.tmp.name, "n")
+        oscairn.NodeState("x", b"", pool=True, name='Brass "Hi" \\ é' + "x" * 80).write(d)
+        line = open(os.path.join(d, "snapshot"), encoding="utf-8").read().splitlines()[1]
+        self.assertTrue(line.startswith('1 "Brass \\"Hi\\" \\\\ é'))
+        self.assertEqual(len(line[2:].replace('\\"', '"').replace("\\\\", "\\").encode()) - 2, 63)
+
+    def test_instruments_are_pooled_and_effects_are_not(self):
+        # Oscairn wraps an instrument without its sound contexts (draft 5) in a pool, whose
+        # snapshot is `pool 1`; note effects and audio effects keep their own `state 1`.
+        from perfconv import performance, pfm
+        from perfconv.waves import Waves
+        from tests import fixtures as fx
+        for engine in (0, 2, 3):
+            p = fx.part(engine)
+            if engine == 0:
+                fx.set_values(p, ("p3",), "part.p3", _={"2-band EQ 1 Type": 1})
+            _, (doc, states), _, _ = performance.convert(pfm.write(fx.performance(p)), "x.pfm", Waves(None, None, []),
+                                                         performance.Plugins(), None, None)
+            for key, ns in states.items():
+                node = next(n for n in doc["nodes"] if n["key"] == key)
+                instrument = not node["inputs"] and node["outputs"] and not node["noteOutputs"]
+                self.assertEqual(ns.pool, bool(instrument), (engine, node["plugin"]["id"]))
+
     def test_schema_when_available(self):
         try:
             import jsonschema

@@ -132,6 +132,20 @@ def _sha256_file(path):
     return h.hexdigest()
 
 
+# Instruments Oscairn hosts with their own sound contexts (oscairn.sound-contexts/draft-5); every
+# other instrument (notes in, audio out, no audio in, no notes out) it wraps in a pool of prepared
+# instances, whose snapshot is `pool 1`. None of the engines speaks draft 5 yet (Octet and sfizz
+# are on draft 4, which Oscairn no longer reads). shortcut: per plugin ID, not per build; add an
+# engine here when its released build speaks Oscairn's draft.
+NATIVE_CONTEXTS = frozenset()
+
+
+def _quoted(name):
+    """A name as C++'s std::quoted reads it, at most 63 bytes (Oscairn's limit for a pool sound)."""
+    b = name.encode()[:63].decode(errors="ignore")
+    return '"' + b.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
 class NodeState:
     """What a node saves: `state` (one plugin state) or `pool` (one prepared instance)."""
 
@@ -143,7 +157,7 @@ class NodeState:
         inner = folder
         if self.pool:
             with open(os.path.join(folder, "snapshot"), "w") as f:
-                f.write("pool 1\n" + f"1 {json.dumps(self.name)}\n" + "0\n" * 7 + "0 " * 16 + "\n")
+                f.write("pool 1\n" + f"1 {_quoted(self.name)}\n" + "0\n" * 7 + "0 " * 16 + "\n")
             inner = os.path.join(folder, "0")
             os.makedirs(inner, exist_ok=True)
         with open(os.path.join(inner, "snapshot"), "w") as f:
