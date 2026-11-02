@@ -58,7 +58,8 @@ class Documents(unittest.TestCase):
 
     def test_document_shape(self):
         doc = json.load(open(os.path.join(self.write_performance(), "performance.json")))
-        self.assertEqual((doc["format"], doc["version"]), ("oscairn.performance", 10))
+        self.assertEqual((doc["format"], doc["version"]), ("oscairn.performance", 11))
+        self.assertEqual(doc["master"], {"level": 1.0, "pan": 0.0})
         self.assertEqual(len(doc["pads"]["banks"]), 8)
         self.assertEqual(doc["parts"][0]["input"]["zones"][0]["keys"], [36, 60])
         self.assertEqual(open(os.path.join(self.tmp.name, "P.oscairn/nodes/node-1/state/plugin.id")).read(), "org.oscairn.fm")

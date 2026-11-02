@@ -30,10 +30,11 @@ COMMON_KEYS = {"arp": ("Scene Arpeggio Select",), "sk": ("Scene Super Knob Value
                "fx": ("Swing", "Unit Multiply", "Arpeggio Gate Time Rate Offset", "Arpeggio Velocity Rate Offset")}
 
 
-def convert(sec, c, perf_volume, parts, buses, super_knob):
+def convert(sec, c, master, parts, buses, super_knob):
     """`parts`: per Part {"id", "sec", "scenes" (its 8 raw scene blocks), "offset" (its controller boxes' Part Volume offset at rest), "arp" (the arpeggiator's node key
     or None), "arp_switch"}. `buses`: {"reverb"/"variation": bus part ID} for built buses.
-    `super_knob`: the Super Knob control's ID or None. Returns the scenes."""
+    `super_knob`: the Super Knob control's ID or None. `master`: the Performance's (level, pan).
+    Returns the scenes."""
     s1 = [Block(sec, "common.scene1", s["s1"], f"common.scene[{i + 1}]") for i, s in enumerate(c["scenes"])]
     s2 = [Block(sec, "common.scene2", s["s2"], f"common.scene[{i + 1}]") for i, s in enumerate(c["scenes"])]
     pblocks = [[Block(p["sec"], "part.scene", b, f"part.scene[{i + 1}]") for i, b in enumerate(p["scenes"])] for p in parts]
@@ -43,7 +44,8 @@ def convert(sec, c, perf_volume, parts, buses, super_knob):
         a, b = s1[i], s2[i]
         on = {kind: bool(a[key]) and any_on for kind, key in KINDS.items()}
         scene = {"id": i + 1, "name": f"Scene {i + 1}", "scope": [], "off": [], "offWires": [], "parts": [], "wires": [],
-                 "values": [], "controls": [], "glide": 0, "curve": "linear", "launch": "now"}
+                 "values": [], "controls": [], "glide": 0, "curve": "linear", "launch": "now",
+                 "master": {"level": master[0], "pan": master[1]}}
         for key, what in NOT_CONVERTED.items():
             if a[key]:
                 add(sec, DROPPED, a.label, key, f"{what} in scenes are not converted yet", 1)
@@ -51,9 +53,9 @@ def convert(sec, c, perf_volume, parts, buses, super_knob):
             scene["scope"] += ["mix", "mutes"]
             for p, pb in zip(parts, pblocks):
                 v = pb[i]
-                level = levels.part_level(min(127, max(0, v["Volume"] + p["offset"])), perf_volume, v["Dry Level"], v["Pan"])[0]
-                pan = levels.part_level(127, 127, 127, v["Pan"])[1]
-                dry_pan = levels.part_level(127, 127, v["Dry Level"], v["Pan"])[0]
+                level = levels.part_level(min(127, max(0, v["Volume"] + p["offset"])), v["Dry Level"], v["Pan"])[0]
+                pan = levels.part_level(127, 127, v["Pan"])[1]
+                dry_pan = levels.part_level(127, v["Dry Level"], v["Pan"])[0]
                 sends = []
                 for kind, key in (("reverb", "Reverb Send"), ("variation", "Variation Send")):
                     if kind in buses and v[key] and dry_pan:
@@ -62,9 +64,11 @@ def convert(sec, c, perf_volume, parts, buses, super_knob):
                         v.skip(key)  # the bus is not built: nothing to send to
                 scene["parts"].append({"part": p["id"], "level": level, "pan": pan, "mute": bool(v["Part Mute"]),
                                        "solo": False, "sends": sends, "lanes": []})
-            for key in ("Reverb Return", "Variation Return", "Pan"):
-                b.drop(key, "the Performance pan is not converted; returns of buses not built yet" if key == "Pan" else
-                       "returns in scenes are not converted yet")
+            scene["master"]["pan"] = levels.master(127, b["Pan"])[1]
+            if b.peek("Pan") != 64:
+                add(sec, APPROXIMATED, b.label, "Pan", "the Performance pan is not measured: taken as a balance", b.peek("Pan"))
+            for key in ("Reverb Return", "Variation Return"):
+                b.drop(key, "returns in scenes are not converted yet")
         if on["arp"]:
             scene["scope"].append("parameters")
             for p in parts:

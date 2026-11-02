@@ -1,4 +1,5 @@
-"""Part Volume, Performance Volume, Dry Level and Part Pan -> an Oscairn part's level and pan.
+"""Part Volume, Dry Level and Part Pan -> an Oscairn part's level and pan; Performance Volume and
+Pan -> the Performance's master level and pan.
 
 Measured on the reference (Octet's plan, decision 69; the Surge fork's plan, tenth session; the
 sfizz fork's plan for sample Parts): Part Volume and Performance Volume are close to
@@ -8,7 +9,9 @@ neighbours. Part Pan is equal-power, theta = (pi / 2)(P - 1) / 126, left cos, ri
 
 Oscairn's part pan is a balance (left times min(1, 1 - pan), right times min(1, 1 + pan)) and
 its level a linear gain, so the equal-power pan becomes the louder side's gain in the level and
-the quieter side's ratio to it in the pan: exact for each channel.
+the quieter side's ratio to it in the pan: exact for each channel. Performance Volume is the
+master level (a gain, applied after every part and bus); Performance Pan is not measured and is
+taken as a balance, (P - 64) / 63, so centred it changes nothing.
 """
 import math
 
@@ -59,9 +62,15 @@ def pan(p):
     return loud, round((right - left) / loud, 12)  # centre exactly 0, not cos - sin's rounding
 
 
-def part_level(volume, performance_volume, dry, pan_value):
+def master(performance_volume, performance_pan):
+    """(level, pan) for the Performance's master."""
+    db = performance_volume_db(performance_volume)
+    return 0.0 if db is None else 10 ** (db / 20), max(-1.0, min(1.0, (performance_pan - 64) / 63))
+
+
+def part_level(volume, dry, pan_value):
     """(level, pan) for an Oscairn part."""
-    dbs = (part_volume_db(volume), performance_volume_db(performance_volume), dry_level_db(dry))
+    dbs = (part_volume_db(volume), dry_level_db(dry))
     gain, p = pan(pan_value)
     if any(d is None for d in dbs):
         return 0.0, p

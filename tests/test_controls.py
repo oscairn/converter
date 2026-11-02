@@ -51,7 +51,7 @@ class Law(unittest.TestCase):
             v = octet_values(states)
             self.assertEqual(v[1051], round(50 + 0.75 * 20 * c))
             self.assertEqual(v[61], round(500 + 8 * 20 * c))
-            self.assertAlmostEqual(doc["parts"][0]["level"], levels.part_level(round(64 + 20 * c), 127, 127, 64)[0])
+            self.assertAlmostEqual(doc["parts"][0]["level"], levels.part_level(round(64 + 20 * c), 127, 64)[0])
 
 
 class OperatorLevel(unittest.TestCase):
@@ -119,12 +119,12 @@ class PartVolume(unittest.TestCase):
         box(q, 0, 8, 55, 64)
         _, doc, _, _ = convert(fx.performance(p, q))
         volume = round(64 * 2 * 256 / 1023)
-        self.assertAlmostEqual(doc["parts"][0]["level"], levels.part_level(volume, 127, 127, 64)[0])
+        self.assertAlmostEqual(doc["parts"][0]["level"], levels.part_level(volume, 127, 64)[0])
         self.assertEqual(doc["parts"][1]["level"], 0.0)  # its knob at 0: silent until it moves
         t = doc["controls"][0]["targets"][0]
         self.assertEqual((t["kind"], t["part"]), ("partLevel", 1))
         self.assertEqual(t["start"], 0.0)
-        self.assertAlmostEqual(t["end"], levels.part_level(127, 127, 127, 64)[0])
+        self.assertAlmostEqual(t["end"], levels.part_level(127, 127, 64)[0])
 
 
 class Common(unittest.TestCase):

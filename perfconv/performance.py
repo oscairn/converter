@@ -46,10 +46,9 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True)
     c2 = Block(common, "common.c2", c["c2"])
     portamento_master = c1["Portamento Switch"]
     tempo = c2["Tempo"]
-    # TODO(format 11): Performance Volume and Pan into the Performance's master level and pan once
-    # Oscairn has them, instead of every part's level
-    perf_volume = c2["Performance Volume"]  # folded into every part's level: Oscairn has no master level
-    c2.drop("Performance Pan", "unmeasured, and Oscairn has no Performance pan")
+    master = levels.master(c2["Performance Volume"], c2["Performance Pan"])
+    if c2.peek("Performance Pan") != 64:
+        add(common, APPROXIMATED, "common.c2", "Performance Pan", "not measured: taken as a balance", c2.peek("Performance Pan"))
     # Performance offsets add to each Part's (unmeasured: taken as a sum); Octet holds these.
     offsets = {part: c2.peek(key) - 64 for key, part in fmx.COMMON_OFFSETS.items()}
     perf_shift = c2["Performance Note Shift"] - 64  # added to every Part's
@@ -99,11 +98,11 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True)
         zones = [oscairn.zone(k, v) for k in ranges(p2["Note Limit Low"], p2["Note Limit High"])
                  for v in ranges(p2["Velocity Limit Low"], p2["Velocity Limit High"])]
         dry, pan_value = p2["Dry Level"], p2["Pan"]
-        level_of = lambda v: levels.part_level(v, perf_volume, dry, pan_value)[0]  # noqa: E731
-        level, pan = levels.part_level(p2["Volume"], perf_volume, dry, pan_value)
+        level_of = lambda v: levels.part_level(v, dry, pan_value)[0]  # noqa: E731
+        level, pan = levels.part_level(p2["Volume"], dry, pan_value)
         sends = []
         if fx:  # Oscairn's sends are after the part's fader, which holds its Dry Level and pan
-            dry_pan = levels.part_level(127, 127, dry, pan_value)[0]
+            dry_pan = levels.part_level(127, dry, pan_value)[0]
             for kind, key in (("reverb", "Reverb Send"), ("variation", "Variation Send")):
                 if not fx[kind] or not fx[kind][1]:
                     p2.drop(key, f"the {kind.capitalize()} is off" if not fx[kind] else
@@ -246,13 +245,14 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True)
     sk.finish("the Super Knob's motion sequence is not converted yet", whole=True)
     built = _buses(fx, parts, part_sends, nodes, states, plugins) if fx else {}
     super_knob = next((x["id"] for x in perf_controls if x["part"] == 0 and x["name"] == "Super Knob"), None)
-    perf_scenes = scenes.convert(common, c, perf_volume, scene_parts, built, super_knob)
+    perf_scenes = scenes.convert(common, c, master, scene_parts, built, super_knob)
     wires = oscairn.part_wires(parts, nodes)
     for w in wires:  # shortcut: Oscairn keeps no zones on a wire inside a chain once the part is edited
         w["zones"] = inner_zones.get((w["part"], w["from"], w["to"]), w["zones"]) if w["kind"] == "notes" else w["zones"]
     doc = oscairn.performance_doc(oscairn.info(perf_id, name, f"Converted from {os.path.basename(source)}"),
                                   tempo, nodes, wires, parts)
     doc["controls"], doc["assignments"] = perf_controls, perf_assignments
+    doc["master"] = {"level": master[0], "pan": master[1]}
     doc["scenes"], doc["scene"] = perf_scenes, scene_select + 1 if perf_scenes else 0
     return rep, (doc, states), sounds, assets
 

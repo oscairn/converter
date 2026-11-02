@@ -45,10 +45,17 @@ class Levels(unittest.TestCase):
         self.assertAlmostEqual(db(gain * min(1, 1 + p) / centre), -5.47, delta=0.05)
 
     def test_volumes_add(self):
-        level, _ = levels.part_level(127, 64, 127, 1)
-        self.assertAlmostEqual(db(level), -12.00)
-        level, _ = levels.part_level(0, 127, 127, 64)
+        level, _ = levels.part_level(127, 64, 1)
+        self.assertAlmostEqual(db(level), -6.02)
+        level, _ = levels.part_level(0, 127, 64)
         self.assertEqual(level, 0.0)
+
+    def test_master(self):
+        level, pan = levels.master(64, 64)
+        self.assertAlmostEqual(db(level), -12.00)
+        self.assertEqual(pan, 0.0)
+        self.assertEqual(levels.master(127, 1), (1.0, -1.0))
+        self.assertEqual(levels.master(1, 127), (0.0, 1.0))
 
 
 class InThePerformance(unittest.TestCase):
@@ -65,7 +72,9 @@ class InThePerformance(unittest.TestCase):
         fx.set_values(perf, ("common", "c2"), "common.c2", Performance_Volume=64)
         rep, doc = self.convert(perf)
         a, b = [p for p in doc["parts"] if p["input"]["kind"] != "bus"]
-        self.assertAlmostEqual(db(a["level"]), -12.00)
+        self.assertAlmostEqual(a["level"], 1.0)  # Performance Volume is the master's, not the part's
+        self.assertAlmostEqual(db(doc["master"]["level"]), -12.00)
+        self.assertEqual(doc["master"]["pan"], 0.0)
         self.assertAlmostEqual(a["pan"], -1.0)
         self.assertEqual(b["level"], 0.0)  # stored at volume 0: silent
         # Oscairn plays the wires as written: the fader wire carries the part's level and pan
@@ -78,6 +87,14 @@ class InThePerformance(unittest.TestCase):
     def test_default_part_at_volume_100_centred(self):
         _, doc = self.convert(fx.performance(fx.part(2)))
         self.assertAlmostEqual(db(doc["parts"][0]["level"]), -4.13 - 3.0103, places=3)
+
+    def test_performance_pan_is_the_masters_balance(self):
+        perf = fx.performance(fx.part(2))
+        fx.set_values(perf, ("common", "c2"), "common.c2", Performance_Pan=96)
+        rep, doc = self.convert(perf)
+        self.assertAlmostEqual(doc["master"]["pan"], 32 / 63)
+        self.assertEqual(doc["master"]["level"], 1.0)
+        self.assertIn(("approximated", "Performance Pan"), [(i["status"], i["param"]) for i in rep.items])
 
     def test_unmeasured_dry_level_is_reported(self):
         p = fx.part(2)

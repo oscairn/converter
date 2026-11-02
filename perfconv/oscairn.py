@@ -1,4 +1,4 @@
-"""Oscairn documents: Performances (format 10), Sounds (format 6) and library archives (format 3).
+"""Oscairn documents: Performances (format 11), Sounds (format 7) and library archives (format 3).
 
 Formats: oscairn/docs/performance-format.md and docs/library-archive.md (RFC 0021, RFC 0006).
 Documents are written compactly, as Oscairn writes them; `info.hash` is computed as Oscairn
@@ -12,8 +12,8 @@ import re
 import shutil
 import zipfile
 
-PERFORMANCE_VERSION = 10
-SOUND_VERSION = 6
+PERFORMANCE_VERSION = 11
+SOUND_VERSION = 7
 LIBRARY_VERSION = 3
 MAJOR = {"root": 0, "scale": [0, 2, 4, 5, 7, 9, 11]}  # a Performance's key, C major by default
 
@@ -174,7 +174,7 @@ def performance_doc(item_info, tempo, nodes, wires, parts):
     return {"format": "oscairn.performance", "version": PERFORMANCE_VERSION, "info": item_info, "libraries": [],
             "transport": {"tempo": tempo, "clockSource": "internal"}, "audioInputs": [],
             "audioOutputs": [{"id": 0, "channels": 2, "flags": 0}], "nodes": nodes, "wires": wires,
-            "parts": parts, "mappings": [], "pads": pads(), "key": dict(MAJOR), "scenes": [], "sceneUntouched": [],
+            "parts": parts, "mappings": [], "pads": pads(), "key": dict(MAJOR), "master": {"level": 1.0, "pan": 0.0}, "scenes": [], "sceneUntouched": [],
             "scene": 0, "controls": [], "assignments": [], "lock": {"plugins": []}}
 
 

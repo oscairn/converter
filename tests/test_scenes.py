@@ -45,7 +45,8 @@ class Scenes(unittest.TestCase):
         fx.set_values(b, ("scenes", 1), "part.scene", _={"Volume": 127, "Pan": 1, "Part Mute": 1})
         perf = fx.performance(a, b)
         scene(perf, 1, s1={"Scene Mixing Memorize Switch": 1})
-        fx.set_values(perf["common"], ("c2",), "common.c2", _={"Scene Select": 1})
+        fx.set_values(perf["common"], ("c2",), "common.c2", _={"Scene Select": 1, "Performance Volume": 64})
+        scene(perf, 1, s2={"Pan": 1})
         _, doc = self.convert(perf)
         self.assertEqual(len(doc["scenes"]), 8)
         self.assertEqual(doc["scene"], 2)
@@ -54,9 +55,12 @@ class Scenes(unittest.TestCase):
         self.assertEqual(two["scope"], ["mix", "mutes"])
         pa, pb = two["parts"]
         self.assertEqual((pa["part"], pa["mute"]), (1, False))
-        self.assertAlmostEqual(pa["level"], levels.part_level(100, 127, 127, 64)[0])  # the scene's defaults
+        self.assertAlmostEqual(pa["level"], levels.part_level(100, 127, 64)[0])  # the scene's defaults
         self.assertEqual((pb["part"], pb["mute"], pb["pan"]), (2, True, -1.0))
-        self.assertAlmostEqual(pb["level"], levels.part_level(127, 127, 127, 1)[0])
+        self.assertAlmostEqual(pb["level"], levels.part_level(127, 127, 1)[0])
+        # the mix holds the master: the Performance's level, the scene's pan
+        self.assertEqual(two["master"], {"level": levels.master(64, 64)[0], "pan": -1.0})
+        self.assertEqual(one["master"], doc["master"])
 
     def test_arpeggio_select_and_switch(self):
         p = fx.part(2, "Lead")
