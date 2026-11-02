@@ -9,7 +9,7 @@ patch in the plugin").
 
 What is not mapped yet is reported, never guessed: oscillator pitch, pitch EG and pitch LFO
 depths (their cent scales are lookups the plan measured but did not commit), self sync, the
-wave shaper, FM and ring levels, the wave folder, saturators, voltage drift, ageing, the
+wave shaper, FM and ring levels, the wave folder, saturators, voltage drift, the
 velocity sensitivities other than the amplitude's, and the oscillator, filter, amplitude and
 modifier EGs and LFOs whose depths are set.
 """

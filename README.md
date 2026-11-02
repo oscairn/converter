@@ -3,18 +3,19 @@
 Converts MONTAGE M / MODX M performances (`.pfm` files: the factory set and your own, as the
 instrument's software installs them) into content for [Oscairn](https://github.com/oscairn/oscairn):
 a library archive (`.olib`) holding one Oscairn Performance per performance and one Sound per
-converted Part, plus SFZ instruments for the sample Parts, and a report of what converted,
-what was approximated and what was lost.
+converted Part, plus the sample Parts' SFZ files, and a report of what converted, what was
+approximated and what was lost.
 
 This repository holds the converter only. It contains no instrument data: it reads your own
 installed files when it runs, and its tests build their own synthetic files from the format
 description in `perfconv/pfm.py` and `perfconv/layout.json`. Converted output is written where
 you ask and never belongs in this repository.
 
-Status: early. FM-X and AN-X Parts become playable Octet and Oscairn Analog sounds; AWM2 and
-Drum Parts become SFZ files that wait for Oscairn's sample engine; arpeggios become the Oscairn
-Arpeggiator in front of each Part; effects, motion sequences, scenes, the Super Knob and
-controller assignments are reported, not converted.
+Status: early. FM-X, AN-X, AWM2 and Drum Parts become Octet, Oscairn Analog and Oscairn sfizz
+sounds; arpeggios become the Oscairn Arpeggiator in front of each Part; Part levels and pans,
+the Assignable Knobs, the Super Knob and the controller boxes whose law is measured become the
+Performance's mix and controls. Effects, motion sequences and scenes are reported, not
+converted.
 
 ## Use
 
@@ -61,17 +62,34 @@ stay in one archive.
 
 | Part | Becomes | Notes |
 | --- | --- | --- |
-| FM-X | Octet (`org.oscairn.fm`) Extended sound | Almost one to one: the Extended profile has the documented ranges. Mapping per Octet's plan, section 6, and its decisions in section 11 (`oscairn/dexed`, branch `oscairn`, `docs/oscairn-plan.md`). Controller sets and per-operator controller sensitivities are reported (Performance-level, not converted yet) |
-| AN-X | Oscairn Analog (`org.oscairn.analog`) patch with the reference-matching engine options on | Oscillators (Saw1, Saw2, square, triangle, sine on Surge's Modern oscillator), mixer, both filters with their fitted cutoff tables, filter EG, amplitude level, EG and velocity law, unison, OSC reset, key-on delay, mono/poly, portamento and pitch bend. Mapping per the Surge fork's plan, section 5 and the converter notes in its section 10 log. Oscillator pitch, pitch EG and pitch LFO depths, self sync, wave shaper, FM and ring, wave folder, saturators, drift, ageing, the other velocity sensitivities and the modulators whose depths are set are reported as to do or dropped |
-| AWM2, Drum | SFZ for sfizz, and an empty placeholder Part in the Performance | One `<group>` per element or drum key with its waveform's regions clipped to the element's key and velocity range; coarse and fine tune, pan position, XA cycle and random, key-off and legato triggers, drum alternate groups. Element levels, envelopes, filters and modulation wait for measured scales |
-| Arpeggio | The Oscairn Arpeggiator (`org.oscairn.arpeggiator`) first in the Part's chain, also in front of a sample Part's placeholder | Every Part arpeggio setting, the Part switches, swing and the eight `Arp n Number` phrases, by the value tables in the arpeggiator's `doc/phrase-format.md`. Performance-level values are folded into each Part: the Arpeggio Master Switch into its Switch, Arpeggio Select into its Slot, Synchro Quantize, Unit Multiply Common and the Common offsets (summed and limited to the Part ranges, reported when limited). Phrases are read from your installation (`perfconv/arp.py`: factory, user and library numbers, their `.arp` files and `arpeggio.cfg`), embedded in the plugin state and carried as assets in the archive. Style tracks are reported as approximated; scene arpeggio values with the scenes |
-| Performance | Oscairn Performance | Name, tempo, Parts with their note and velocity limits as zones, mute, and a Sound per converted Part (`from` points at it) |
+| FM-X | Octet (`org.oscairn.fm`) Extended sound | Almost one to one: the Extended profile has the documented ranges (Note Shift and bend ranges to ±127, decision 79). Mapping per Octet's plan, section 6, and its decisions in section 11 (`oscairn/dexed`, branch `oscairn`, `docs/oscairn-plan.md`). The Performance's AEG, FEG depth, cutoff and resonance offsets and Note Shift add to the Part's. Per-operator controller sensitivities and key controller sets are reported |
+| AN-X | Oscairn Analog (`org.oscairn.analog`) patch with the reference-matching engine options on | Oscillators (Saw1, Saw2, square, triangle, sine on Surge's Modern oscillator), mixer, both filters with their fitted cutoff tables, filter EG, amplitude level, EG and velocity law, unison, OSC reset, key-on delay, mono/poly, portamento in all four time modes (the "2" modes with the octave limit), pitch bend, amp velocity sensitivity up to +255, the noise tone as the tilt filter, and ageing folded into cutoff and pulse width; all five reference options (attack clamp, velocity law, algebraic saturator, long LFO release, cutoff rate match). Mapping per the Surge fork's plan, section 5 and its section 10 log. Oscillator pitch, pitch EG and pitch LFO depths, self sync, wave shaper, FM and ring, wave folder, saturators, drift, the other velocity sensitivities and the modulators whose depths are set are reported as to do or dropped |
+| AWM2, Drum | Oscairn sfizz (`org.oscairn.sfizz`), the patch under the fork's `oscairn_profile` | One `<group>` per element or drum key with its waveform's regions clipped to the element's key and velocity range; level on the reference's 0.375 dB grid, balance pan, the amplitude envelope with velocity and key time scaling, the level velocity law, the pitch envelope, the filter and its envelope (the types the fork builds; others are reported as passing through), the element LFO in reference mode driven by the mod wheel's boxes; coarse and fine tune, XA cycle and random, key-off and legato triggers, drum alternate groups. Mapping per the sfizz fork's plan (`oscairn/sfizz`, `doc/oscairn-plan.md`). The plugin's state names the folder its samples are in, so the samples stay where the wave provider keeps them (they are not archive assets yet) |
+| Arpeggio | The Oscairn Arpeggiator (`org.oscairn.arpeggiator`) first in the Part's chain | Every Part arpeggio setting, the Part switches, swing and the eight `Arp n Number` phrases, by the value tables in the arpeggiator's `doc/phrase-format.md`. Performance-level values are folded into each Part: the Arpeggio Master Switch into its Switch, Arpeggio Select into its Slot, Synchro Quantize, Unit Multiply Common and the Common offsets (summed and limited to the Part ranges, reported when limited). Phrases are read from your installation (`perfconv/arp.py`: factory, user and library numbers, their `.arp` files and `arpeggio.cfg`), embedded in the plugin state and carried as assets in the archive. Style tracks are reported as approximated; scene arpeggio values with the scenes |
+| Performance | Oscairn Performance | Name, tempo, Parts with their note and velocity limits as zones, mute, level and pan, controls and assignments (below), and a Sound per converted Part (`from` points at it) |
 
 Each Part's level and pan come from its Part Volume, Dry Level and Part Pan and the
 Performance Volume, by the reference's measured curves (`perfconv/levels.py`): the volumes add
 in dB, Part Pan is equal-power, written as Oscairn's balance pan with the louder side's gain in
 the level. Oscairn has no Performance-wide level or pan, so Performance Volume is folded into
 every Part and Performance Pan is reported.
+
+### Controllers
+
+`perfconv/controls.py`. A controller box moves its destination by s × ratio × c(x), x being the
+source's position from 0 to 1 and c = 2x for a unipolar box, 2x − 1 for a bipolar one; s was
+measured on the reference for Part Volume (1), an FM-X operator's level (0.75) and the FM-X
+filter cutoff (8, in the cutoff's 0-1023). Boxes to those destinations from an Assignable Knob,
+the mod wheel, the ribbon, a foot controller or the foot switch become targets of a part control
+for that source (`knob:n`, `wheel:2`, `strip:1`, `pedal:n`, `footswitch:1` as the Sound's own
+assignments): relative targets on the engine's parameters, the part's level for Part Volume.
+Every box's effect at its source's stored position (knobs) or resting position (wheel and switch
+at 0, ribbon centred) is already in the converted state and level, so a Part a knob fades in
+starts where the knob stands. The Performance's Assignable Knobs that drive Part knobs through
+the default box, and the Super Knob with its left and right values, become Performance controls
+driving them. Other destinations, other sources (aftertouch, breath, assignable switches, motion
+sequences, envelope followers) and other common boxes are reported; boxes with a curve other
+than the linear preset are taken as linear and reported.
 
 ### Fitted tables
 
@@ -107,9 +125,9 @@ Set `OSCAIRN_PERFORMANCE_SCHEMA` to Oscairn's `docs/performance.schema.json` (an
 
 - Oscairn's package format (RFC 0006) is still being written; the archive follows library
   archive format 3 as Oscairn reads it today and carries no plugin builds.
-- Sample Parts move into the Performance once Oscairn's sfizz-based engine exists; its
-  Oscairn-specific SFZ extensions will come from that fork's plan.
-- Element levels and envelopes follow their measured curves.
+- Sample Parts' samples become archive assets once the sfizz plugin's state resolves them
+  through Oscairn's assets.
+- Effects onto the Parts' chains and shared buses (RFC 0016), as the effects fork builds them.
 
 ## Open decisions
 
