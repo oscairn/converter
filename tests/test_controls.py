@@ -1,7 +1,7 @@
 import math
 import unittest
 
-from perfconv import controls, levels, performance, pfm
+from perfconv import levels, performance, pfm
 from perfconv.waves import Waves
 from tests import fixtures as fx
 
@@ -33,10 +33,25 @@ def apply(t, x):
 
 class Law(unittest.TestCase):
     def test_measured_law(self):
-        # unipolar: s x ratio x 2x; bipolar: s x ratio x (2x - 1)
-        self.assertAlmostEqual(controls.offset(1.0, 16, 1.0, False), 32)
-        self.assertAlmostEqual(controls.offset(1.0, 32, 0.0, True), -32)
-        self.assertAlmostEqual(controls.offset(0.75, 16, 1.0, False), 24)
+        # s x ratio x c(x), c = 2x unipolar, 2x - 1 bipolar, with s measured per destination: Part
+        # Volume 1, an operator's level 0.75, the FM-X cutoff 8. Checked where it lands: the stored
+        # knob position's effect in the converted state and level.
+        x = 256 / 1023
+        for bipolar, c in ((False, 2 * x), (True, 2 * x - 1)):
+            p = fx.part(2)
+            fx.set_values(p, ("fmx", "op", 0, "op"), "fmx.op", _={"Operator Level": 50})
+            for n in range(1, 8):
+                fx.set_values(p, ("fmx", "op", n, "sw"), "fmx.opsw", _={"Controller Set 1 Switch": 0})
+            fx.set_values(p, ("fmx", "filter"), "fmx.filter", _={"Filter Cutoff Frequency": 500})
+            fx.set_values(p, ("p2",), "part.p2", _={"Volume": 64, "Assignable Knob 1 Value": 256})
+            box(p, 0, 8, 106, 20, bipolar)
+            box(p, 1, 8, 102, 20, bipolar)
+            box(p, 2, 8, 55, 20, bipolar)
+            _, doc, states, _ = convert(fx.performance(p))
+            v = octet_values(states)
+            self.assertEqual(v[1051], round(50 + 0.75 * 20 * c))
+            self.assertEqual(v[61], round(500 + 8 * 20 * c))
+            self.assertAlmostEqual(doc["parts"][0]["level"], levels.part_level(round(64 + 20 * c), 127, 127, 64)[0])
 
 
 class OperatorLevel(unittest.TestCase):
