@@ -79,6 +79,16 @@ class Analog(unittest.TestCase):
         v, _, _ = convert(p)
         self.assertAlmostEqual(v("a_vca_velsense"), -12, 6)
 
+    def test_amp_level_is_the_engine_level_alone(self):
+        # The Part Volume is the Performance's (perfconv/levels.py); the table must not hold it:
+        # index 431 plays -3.866 dB in the engine, -7.996 with the probes' Part Volume 100.
+        p = fx.part(3)
+        for f in range(2):
+            fx.set_values(p, ("anx", "filt", f, "filt"), "anx.filt", _={"Filter Out Level": 64})
+        fx.set_values(p, ("anx", "common"), "anx.common", _={"Amplitude Level": 431})
+        v, _, _ = convert(p)
+        self.assertAlmostEqual(v("a_vca_level"), -3.866, delta=0.005)
+
     def test_key_on_delay_tempo_sync(self):
         p = fx.part(3)
         fx.set_values(p, ("anx", "common"), "anx.common", _={"Key On Delay Tempo Sync Switch": 1, "Key On Delay Note Length": 10})
