@@ -47,6 +47,11 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None):
     tempo = c2["Tempo"]
     perf_volume = c2["Performance Volume"]  # folded into every part's level: Oscairn has no master level
     c2.drop("Performance Pan", "unmeasured, and Oscairn has no Performance pan")
+    # Performance offsets add to each Part's (unmeasured: taken as a sum); Octet holds these.
+    offsets = {part: c2.peek(key) - 64 for key, part in fmx.COMMON_OFFSETS.items()}
+    others = any(q["engine"] not in (2, 255) and pfm.decode(q["p1"], "part.p1")["Part Switch"] for q in perf["parts"])
+    for key in fmx.COMMON_OFFSETS:
+        c2.drop(key, "applied to FM-X Parts only") if others else c2.skip(key)
     carp = Block(common, "common.arp", c["arp"])
     perf_arp = arp.common_settings(c1, c2, carp) if arps else None
     for b in (c1, c2):
@@ -94,7 +99,7 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None):
         part_id = len(parts) + 1
         chain, origin = [], None
         if p["engine"] == 2:
-            values = fmx.convert(p["fmx"], pb, sec, portamento_master)
+            values = fmx.convert(p["fmx"], pb, sec, portamento_master, offsets)
             state = fmx.snapshot(values, pname, pname)
             ns = oscairn.NodeState(fmx.PLUGIN_ID, state)
             plugin_id = fmx.PLUGIN_ID

@@ -118,3 +118,31 @@ class State(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PerformanceOffsets(unittest.TestCase):
+    def test_performance_offsets_add_to_the_parts(self):
+        from perfconv import performance
+        from perfconv.waves import Waves
+        q = fx.part(2)
+        fx.set_values(q, ("p2",), "part.p2", _={"AEG Attack Time": 64 + 10, "Filter Cutoff Frequency": 64 + 60})
+        perf = fx.performance(q)
+        fx.set_values(perf, ("common", "c2"), "common.c2", _={"AEG Attack Time": 64 + 5, "Cutoff Frequency": 64 + 20,
+                                                              "Resonance": 64 - 3})
+        rep, (_, states), _, _ = performance.convert(pfm.write(perf), "x.pfm", Waves(None, None, []),
+                                                    performance.Plugins(), None, None)
+        text = states["node-1"].state
+        values = {int(a): int(b) for a, b in (ln.split()[1:] for ln in text.splitlines() if ln.startswith("p "))}
+        self.assertEqual(values[237], 15)
+        self.assertEqual(values[242], 63)  # 60 + 20, held at the top of the range (reported)
+        self.assertEqual(values[243], -3)
+        self.assertIn("242", [i["param"] for i in rep.parts[0]["items"] if i["status"] == "approximated"])
+        self.assertFalse([i for i in rep.items if i["param"] in ("AEG Attack Time", "Cutoff Frequency")])
+
+    def test_reported_where_a_part_cannot_take_them(self):
+        from perfconv import performance
+        from perfconv.waves import Waves
+        perf = fx.performance(fx.part(2), fx.part(3))
+        fx.set_values(perf, ("common", "c2"), "common.c2", _={"Resonance": 64 - 3})
+        rep, _, _, _ = performance.convert(pfm.write(perf), "x.pfm", Waves(None, None, []), performance.Plugins(), None, None)
+        self.assertEqual([(i["status"], i["param"]) for i in rep.items if i["param"] == "Resonance"], [("dropped", "Resonance")])

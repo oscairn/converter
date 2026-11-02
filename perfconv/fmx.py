@@ -86,6 +86,11 @@ PART_P2 = [
     ("AEG Release Time", 240, 64), ("FEG Depth", 241, 64), ("Filter Cutoff Frequency", 242, 64),
     ("Filter Resonance/ Width", 243, 64),
 ]
+# Performance offsets (common.c2) -> the Part offset they add to.
+COMMON_OFFSETS = {"AEG Attack Time": "AEG Attack Time", "AEG Decay Time": "AEG Decay Time",
+                  "AEG Sustain Level": "AEG Sustain Level", "AEG Release Time": "AEG Release Time",
+                  "FEG Depth": "FEG Depth", "Cutoff Frequency": "Filter Cutoff Frequency",
+                  "Resonance": "Filter Resonance/ Width"}
 PART_P3 = [
     ("Pitch Bend Range Upper", 253, 64), ("Pitch Bend Range Lower", 254, 64), ("Detune", 245, 128),
     ("Note Shift", 244, 64), ("Portamento Time", 258, 0), ("Portamento Mode", 259, 0),
@@ -282,7 +287,7 @@ def _apply(values, block, rows, base=0):
         values[base + pid] = block[key] - offset
 
 
-def convert(f, pb, section, portamento_master):
+def convert(f, pb, section, portamento_master, offsets=None):
     """f: the part's FM-X engine data (raw blocks); pb: its part blocks (report.Block by name:
     p1, p2, p3, lfo), shared with the Performance converter. Returns the values by Octet ID.
     Engine parameters Octet cannot hold are reported dropped."""
@@ -323,6 +328,8 @@ def convert(f, pb, section, portamento_master):
     values[257] = 1 if (p1["Portamento Switch"] and portamento_master) else 0
     values[203] = p1["LFO Tempo Sync"]
     _apply(values, pb["p2"], PART_P2)
+    for key, pid, _ in PART_P2:
+        values[pid] += (offsets or {}).get(key, 0)  # clamped below with the rest
     _apply(values, pb["p3"], PART_P3)
     lfo = pb["lfo"]
     _apply(values, lfo, PART_LFO)
