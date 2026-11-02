@@ -183,6 +183,7 @@ class Convert(unittest.TestCase):
         fx.set_values(fm, ("p2",), "part.p2", Swing=140)
         fx.set_values(fm, ("p1",), "part.p1", _={"Arp Fixed SD/BD": 1})
         fx.set_values(kit, ("arp",), "part.arp", _={"Arp 1 Number": 7})
+        fx.set_values(kit, ("p1",), "part.p1", _={"Arp Fixed SD/BD": 1})
         perf = fx.performance(fm, kit, plain)
         fx.set_values(perf["common"], ("c1",), "common.c1", _={"Arpeggio Master Switch": 1})
         fx.set_values(perf["common"], ("c2",), "common.c2", _={"Unit Multiply": 6, "Swing Offset": 120})
@@ -213,7 +214,9 @@ class Convert(unittest.TestCase):
         self.assertEqual(params[P["Octave Range"]], 3)  # +2 and +2, limited
         self.assertEqual(params[P["Sync Quantize"]], 7)
         self.assertEqual(params[P["Slot"]], 2)
-        self.assertEqual(params[P["Fixed SD/BD"]], 1)
+        self.assertEqual(params[P["Fixed SD/BD"]], 0)  # acts on Drum Parts only (measured)
+        kit_state = open(os.path.join(folder, "nodes", kit_part["chain"][0], "state", "state.clap")).read()
+        self.assertIn("param %d 1\n" % P["Fixed SD/BD"], kit_state)
         self.assertEqual(params[arp.SLOT_VELOCITY + 2], -28)
         self.assertIn('slot 0 ', state)
         self.assertIn('name "Up Test"', state)
@@ -224,6 +227,7 @@ class Convert(unittest.TestCase):
         notes = {(i["status"], i["param"]): i.get("note", "") for i in rep["items"]}
         self.assertIn("not on this machine", notes[("dropped", "Arp 4 Number")])
         self.assertIn("limited", notes[("approximated", "Arp Octave Range")])
+        self.assertIn("Drum Parts", notes[("dropped", "Arp Fixed SD/BD")])
         self.assertTrue(rep["target"].endswith("with the arpeggiator"))
         # Phrases are assets the archive carries, referenced by the node.
         refs = nodes[a]["assets"]

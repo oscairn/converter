@@ -150,7 +150,7 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None):
         arp_part = arps is not None and arp.has_arpeggio(pb["arp"])
         if arp_part:
             # First in the chain; a sample part's placeholder keeps it, with nothing after it yet.
-            astate, phrases = arp.convert(pb, perf_arp, sec, arps, add, APPROXIMATED, DROPPED)
+            astate, phrases = arp.convert(pb, perf_arp, sec, arps, add, APPROXIMATED, DROPPED, drum=p["engine"] == 1)
             refs = []
             for slot, phrase_name, text in phrases:
                 file_name = (oscairn._UNSAFE.sub("_", phrase_name or "").strip()[:80] or f"Arp {slot + 1}") + ".ophr"
