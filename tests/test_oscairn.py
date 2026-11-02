@@ -57,7 +57,7 @@ class Documents(unittest.TestCase):
 
     def test_document_shape(self):
         doc = json.load(open(os.path.join(self.write_performance(), "performance.json")))
-        self.assertEqual((doc["format"], doc["version"]), ("oscairn.performance", 5))
+        self.assertEqual((doc["format"], doc["version"]), ("oscairn.performance", 10))
         self.assertEqual(len(doc["pads"]["banks"]), 8)
         self.assertEqual(doc["parts"][0]["input"]["zones"][0]["keys"], [36, 60])
         self.assertEqual(open(os.path.join(self.tmp.name, "P.oscairn/nodes/node-1/state/plugin.id")).read(), "org.oscairn.fm")
@@ -96,7 +96,7 @@ class Documents(unittest.TestCase):
             self.assertEqual(sorted(manifest["files"]), sorted(n for n in names if n != "library.json"))
             for n, sha in manifest["files"].items():
                 self.assertEqual(hashlib.sha256(z.read(n)).hexdigest(), sha)
-        self.assertEqual((manifest["format"], manifest["version"], manifest["kind"]), ("oscairn.library", 2, "library"))
+        self.assertEqual((manifest["format"], manifest["version"], manifest["kind"]), ("oscairn.library", 3, "library"))
 
     def test_archives_split_to_fit_the_manifest_limit(self):
         root = os.path.join(self.tmp.name, "lib")

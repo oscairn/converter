@@ -1,4 +1,4 @@
-"""Oscairn documents: Performances and Sounds (format 5) and library archives (format 2).
+"""Oscairn documents: Performances (format 10), Sounds (format 6) and library archives (format 3).
 
 Formats: oscairn/docs/performance-format.md and docs/library-archive.md (RFC 0021, RFC 0006).
 Documents are written compactly, as Oscairn writes them; `info.hash` is computed as Oscairn
@@ -12,8 +12,10 @@ import re
 import shutil
 import zipfile
 
-PERFORMANCE_VERSION = 5
-LIBRARY_VERSION = 2
+PERFORMANCE_VERSION = 10
+SOUND_VERSION = 6
+LIBRARY_VERSION = 3
+MAJOR = {"root": 0, "scale": [0, 2, 4, 5, 7, 9, 11]}  # a Performance's key, C major by default
 
 
 def stable_id(*parts):
@@ -126,22 +128,22 @@ def performance_doc(item_info, tempo, nodes, wires, parts):
     return {"format": "oscairn.performance", "version": PERFORMANCE_VERSION, "info": item_info, "libraries": [],
             "transport": {"tempo": tempo, "clockSource": "internal"}, "audioInputs": [],
             "audioOutputs": [{"id": 0, "channels": 2, "flags": 0}], "nodes": nodes, "wires": wires,
-            "parts": parts, "mappings": [], "pads": pads(), "scenes": [], "sceneUntouched": [], "scene": 0,
-            "controls": [], "lock": {"plugins": []}}
+            "parts": parts, "mappings": [], "pads": pads(), "key": dict(MAJOR), "scenes": [], "sceneUntouched": [],
+            "scene": 0, "controls": [], "assignments": [], "lock": {"plugins": []}}
 
 
 def sound_doc(item_info, *sound_nodes):
     """A Sound: its nodes, in chain order."""
-    return {"format": "oscairn.sound", "version": PERFORMANCE_VERSION, "info": item_info, "libraries": [],
+    return {"format": "oscairn.sound", "version": SOUND_VERSION, "info": item_info, "libraries": [],
             "nodes": list(sound_nodes), "wires": [], "part": {"chain": [n["key"] for n in sound_nodes], "splits": []},
-            "mappings": [], "controls": [], "lock": {"plugins": []}}
+            "mappings": [], "controls": [], "assignments": [], "lock": {"plugins": []}}
 
 
 def part(part_id, name, chain, zones, level=1, pan=0, source=None):
     return {"id": part_id, "name": name,
             "input": {"kind": "notes", "port": 0, "zones": zones, "devices": [], "maxNotes": 0},
             "chain": chain, "splits": [], "output": 0, "level": level, "pan": pan, "mute": False, "solo": False,
-            "bus": 0, "sends": [], "from": source}
+            "bus": 0, "sends": [], "midiOut": {"devices": [], "channel": 0}, "key": None, "from": source}
 
 
 _UNSAFE = re.compile(r"[^A-Za-z0-9 ._()+,&'#@!=-]")

@@ -102,7 +102,7 @@ Set `OSCAIRN_PERFORMANCE_SCHEMA` to Oscairn's `docs/performance.schema.json` (an
 ## What changes next
 
 - Oscairn's package format (RFC 0006) is still being written; the archive follows library
-  archive format 2 as Oscairn reads it today and carries no plugin builds.
+  archive format 3 as Oscairn reads it today and carries no plugin builds.
 - Sample Parts move into the Performance once Oscairn's sfizz-based engine exists; its
   Oscairn-specific SFZ extensions will come from that fork's plan.
 - Part volume and pan, element levels and envelopes follow their measured curves.
