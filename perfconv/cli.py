@@ -10,7 +10,7 @@ import os
 import sys
 import traceback
 
-from . import anx, fmx, oscairn, performance, report
+from . import anx, arp, fmx, oscairn, performance, report
 from . import userwaves
 from .waves import Waves
 
@@ -59,6 +59,11 @@ def main(argv=None):
                    help="read user and library waveforms from the instrument plugin's content folder "
                         "(default folder if none given) into DIR/userwaves")
     c.add_argument("--plugin-dir", action="append", default=[], help="a folder holding the engines' .clap files")
+    c.add_argument("--factory-arps", default=arp.FACTORY, metavar="DIR",
+                   help="the instrument plugin's factory arpeggio folder (default: where it installs them)")
+    c.add_argument("--user-arps", default=arp.USER, metavar="DIR",
+                   help="its user and library arpeggio folder (default: where it keeps them)")
+    c.add_argument("--no-arps", action="store_true", help="leave arpeggios out (reported)")
     c.add_argument("--no-archive", action="store_true", help="write the library folder only")
     c.add_argument("--limit", type=int, help="convert at most this many performances")
     args = ap.parse_args(argv)
@@ -77,12 +82,19 @@ def main(argv=None):
             print(f"user waveforms: {len(skipped)} compressed keybanks left out (they need a decoder)", file=sys.stderr)
     waves = Waves(args.waves, args.user_waves, indexes)
     plugins = performance.Plugins(find_plugins(args.plugin_dir))
+    arps = None if args.no_arps else arp.Library(args.factory_arps, args.user_arps)
     reports, items = [], []
     for n, f in enumerate(files, 1):
         try:
             with open(f, "rb") as fh:
                 data = fh.read()
-            rep, (doc, states), sounds = performance.convert(data, f, waves, plugins, os.path.join(out, "sfz"))
+            rep, (doc, states), sounds, assets = performance.convert(data, f, waves, plugins, os.path.join(out, "sfz"), arps)
+            for path, blob in assets.items():
+                target = os.path.join(staging, path)
+                if not os.path.exists(target):
+                    os.makedirs(os.path.dirname(target), exist_ok=True)
+                    with open(target, "wb") as fh:
+                        fh.write(blob)
             group = []
             for sdoc, sstates in sounds:
                 folder = oscairn.folder_name(sdoc["info"]["name"], sdoc["info"]["id"], ".osound")

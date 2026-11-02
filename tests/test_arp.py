@@ -1,10 +1,15 @@
 """Arpeggios: synthetic .arp files and indexes built from the layout in perfconv/arp.py."""
+import io
+import json
 import os
 import struct
 import tempfile
 import unittest
+import zipfile
+from contextlib import redirect_stdout
 
-from perfconv import arp
+from perfconv import arp, cli, pfm
+from tests import fixtures as fx
 
 
 def chunk(kind, data):
@@ -144,3 +149,115 @@ class Library(unittest.TestCase):
             self.assertIn("is not on this machine", lib.get(3)[2][0])
             self.assertIn("unreadable", lib.get(12037)[2][0])
             self.assertIn("not a preset, user or library number", lib.get(11000)[2][0])
+
+
+class Convert(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        t = self.tmp.name
+        self.src, self.fac, self.usr = (os.path.join(t, d) for d in ("src", "fac/arpeggio", "usr/arpeggio"))
+        for d in (self.src, self.fac, self.usr):
+            os.makedirs(d)
+        with open(os.path.join(self.fac, "000007-Arpeggio.arp"), "wb") as f:
+            f.write(SIMPLE)
+        with open(os.path.join(self.usr, "010005-Arpeggio.arp"), "wb") as f:
+            f.write(arp_file("Mine", [track(config(0), [(0, note(1, 64, 30))])]))
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def convert(self, perf, *extra):
+        with open(os.path.join(self.src, "400001-Performance.pfm"), "wb") as f:
+            f.write(pfm.write(perf))
+        out = os.path.join(self.tmp.name, "out")
+        with redirect_stdout(io.StringIO()):
+            code = cli.main(["convert", self.src, "--out", out, "--factory-arps", self.fac, "--user-arps", self.usr, *extra])
+        self.assertEqual(code, 0)
+        return out
+
+    def test_parts_get_the_arpeggiator_first_with_settings_and_phrases(self):
+        fm, kit, plain = fx.part(2, "Lead"), fx.part(1, "Kit"), fx.part(2, "Plain")
+        fx.set_values(fm, ("arp",), "part.arp", _={"Arp 1 Number": 7, "Arp 3 Number": 12037, "Arp 4 Number": 9,
+                                                   "Arp Unit Multiply": 10, "Arp Octave Range": 66, "Arp Quantize Value": 7,
+                                                   "Arp 3 Velocity Rate Offset": 100, "Arp Hold": 2})
+        fx.set_values(fm, ("p2",), "part.p2", Swing=140)
+        fx.set_values(fm, ("p1",), "part.p1", _={"Arp Fixed SD/BD": 1})
+        fx.set_values(kit, ("arp",), "part.arp", _={"Arp 1 Number": 7})
+        perf = fx.performance(fm, kit, plain)
+        fx.set_values(perf["common"], ("c1",), "common.c1", _={"Arpeggio Master Switch": 1})
+        fx.set_values(perf["common"], ("c2",), "common.c2", _={"Unit Multiply": 6, "Swing Offset": 120})
+        fx.set_values(perf["common"], ("arp",), "common.arp", _={"Arpeggio Select": 2, "Arpeggio Octave Range Offset": 66,
+                                                                "Arpeggio Synchro Quantize Value": 7})
+        out = self.convert(perf)
+        lib = os.path.join(out, "library")
+        folder = os.path.join(lib, "Performances", os.listdir(os.path.join(lib, "Performances"))[0])
+        doc = json.load(open(os.path.join(folder, "performance.json")))
+        lead, kit_part, plain_part = doc["parts"]
+        nodes = {n["key"]: n for n in doc["nodes"]}
+        a, engine = lead["chain"]
+        self.assertEqual((nodes[a]["plugin"]["id"], nodes[a]["noteOutputs"], nodes[a]["outputs"]), (arp.PLUGIN_ID, 1, []))
+        self.assertEqual(nodes[engine]["plugin"]["id"], "org.oscairn.fm")
+        part_wires = [(w["kind"], w["from"], w["to"]) for w in doc["wires"] if w["part"] == lead["id"]]
+        self.assertEqual(part_wires, [("notes", "input", a), ("notes", a, engine), ("audio", engine, "output")])
+        self.assertEqual(len(kit_part["chain"]), 1)  # the sample part's placeholder keeps its arpeggio
+        self.assertEqual(len(plain_part["chain"]), 1)  # no arpeggio, no arpeggiator
+        state = open(os.path.join(folder, "nodes", a, "state", "state.clap")).read()
+        params = dict(tuple(map(int, l.split()[1:])) for l in state.splitlines() if l.startswith("param "))
+        P = arp.PARAMS
+        self.assertEqual(params[P["Switch"]], 1)
+        self.assertEqual(params[P["Hold"]], 2)
+        self.assertEqual(params[P["Unit Multiply"]], 6)  # Common
+        self.assertEqual(params[P["Quantize Value"]], 6)  # 480
+        self.assertEqual(params[P["Swing"]], 4)  # +12 part, -8 Common
+        self.assertEqual(params[P["Octave Range"]], 3)  # +2 and +2, limited
+        self.assertEqual(params[P["Sync Quantize"]], 7)
+        self.assertEqual(params[P["Slot"]], 2)
+        self.assertEqual(params[P["Fixed SD/BD"]], 1)
+        self.assertEqual(params[arp.SLOT_VELOCITY + 2], -28)
+        self.assertIn('slot 0 ', state)
+        self.assertIn('name "Up Test"', state)
+        self.assertIn('slot 2 ', state)
+        self.assertIn('name "Mine"', state)
+        self.assertNotIn("slot 3 ", state)  # preset 9 is not there: reported
+        rep = json.load(open(os.path.join(out, "report.json")))["performances"][0]["parts"][0]
+        notes = {(i["status"], i["param"]): i.get("note", "") for i in rep["items"]}
+        self.assertIn("not on this machine", notes[("dropped", "Arp 4 Number")])
+        self.assertIn("limited", notes[("approximated", "Arp Octave Range")])
+        self.assertTrue(rep["target"].endswith("with the arpeggiator"))
+        # Phrases are assets the archive carries, referenced by the node.
+        refs = nodes[a]["assets"]
+        self.assertEqual(len(refs), 2)
+        with zipfile.ZipFile(os.path.join(out, "Converted Performances.olib")) as z:
+            manifest = json.loads(z.read("library.json"))
+            for r in refs:
+                self.assertIn("Assets/" + r["path"], manifest["files"])
+                self.assertTrue(z.read("Assets/" + r["path"]).startswith(b"oscairn-phrase 1\n"))
+        sound = [s for s in os.listdir(os.path.join(lib, "Sounds")) if s.startswith("Lead")][0]
+        sdoc = json.load(open(os.path.join(lib, "Sounds", sound, "sound.json")))
+        self.assertEqual([n["plugin"]["id"] for n in sdoc["nodes"]], [arp.PLUGIN_ID, "org.oscairn.fm"])
+        self.assertEqual(sdoc["part"]["chain"], ["node-1", "node-2"])
+
+    def test_master_switch_off_folds_into_each_part(self):
+        fm = fx.part(2, "Lead")
+        fx.set_values(fm, ("arp",), "part.arp", _={"Arp 1 Number": 7})
+        out = self.convert(fx.performance(fm))
+        lib = os.path.join(out, "library", "Performances")
+        folder = os.path.join(lib, os.listdir(lib)[0])
+        doc = json.load(open(os.path.join(folder, "performance.json")))
+        state = open(os.path.join(folder, "nodes", doc["parts"][0]["chain"][0], "state", "state.clap")).read()
+        self.assertIn("param 1 0\n", state)
+        rep = json.load(open(os.path.join(out, "report.json")))["performances"][0]["parts"][0]
+        self.assertTrue(any(i["param"] == "Arpeggio Master Switch" for i in rep["items"]))
+
+    def test_no_arps_leaves_them_out(self):
+        fm = fx.part(2, "Lead")
+        fx.set_values(fm, ("arp",), "part.arp", _={"Arp 1 Number": 7})
+        out = self.convert(fx.performance(fm), "--no-arps")
+        lib = os.path.join(out, "library", "Performances")
+        doc = json.load(open(os.path.join(lib, os.listdir(lib)[0], "performance.json")))
+        self.assertEqual(len(doc["parts"][0]["chain"]), 1)
+
+
+class State(unittest.TestCase):
+    def test_state_text(self):
+        self.assertEqual(arp.state({2: 1, 1: 0}, {3: "x\n"}), "oscairn-arpeggiator 1\nparam 1 0\nparam 2 1\nslot 3 2\nx\n\n")

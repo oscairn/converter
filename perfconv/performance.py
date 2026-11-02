@@ -3,8 +3,8 @@ its report."""
 import os
 import sys
 
-from . import anx, awm2, fmx, oscairn, pfm
-from .report import Block, DROPPED, TODO, Report, add
+from . import anx, arp, awm2, fmx, oscairn, pfm
+from .report import APPROXIMATED, Block, DROPPED, TODO, Report, add
 
 TODO_LEVEL = "Part volume and pan wait for the measured volume and pan curves; the part plays at unity, centred"
 
@@ -29,12 +29,14 @@ class Plugins:
         return os.path.join(folder, PLUGIN_FILES[plugin_id])
 
 
-PLUGIN_FILES = {fmx.PLUGIN_ID: "oscairn-fm.clap", anx.PLUGIN_ID: "oscairn-analog.clap"}
+PLUGIN_FILES = {fmx.PLUGIN_ID: "oscairn-fm.clap", anx.PLUGIN_ID: "oscairn-analog.clap", arp.PLUGIN_ID: arp.PLUGIN_FILE}
 ENGINE_NAMES = {fmx.PLUGIN_ID: "Octet", anx.PLUGIN_ID: "Oscairn Analog"}
 
 
-def convert(data, source, waves, plugins, sfz_dir):
-    """Returns (report, performance (doc, node states) or None, [sound (doc, node states)])."""
+def convert(data, source, waves, plugins, sfz_dir, arps=None):
+    """Returns (report, performance (doc, node states) or None, [sound (doc, node states)],
+    {archive path: bytes} of the assets its nodes use). `arps`: an arp.Library, or None to leave
+    arpeggios out (reported)."""
     perf = pfm.read(data)
     c = perf["common"]
     name = pfm.decode(c["name"], "common.name") or os.path.basename(source)
@@ -47,9 +49,12 @@ def convert(data, source, waves, plugins, sfz_dir):
     portamento_master = c1["Portamento Switch"]
     tempo = c2["Tempo"]
     c2.drop("Performance Volume", TODO_LEVEL)
+    carp = Block(common, "common.arp", c["arp"])
+    perf_arp = arp.common_settings(c1, c2, carp) if arps else None
     for b in (c1, c2):
         b.finish("not converted yet")
-    for key in ("ctrl", "arp", "reverb", "variation", "rotary", "meq", "mfx", "msq", "superknob", "ad", "usb", "sklane"):
+    carp.finish(_why("arp"), whole=True)
+    for key in ("ctrl", "reverb", "variation", "rotary", "meq", "mfx", "msq", "superknob", "ad", "usb", "sklane"):
         Block(common, "common." + key, c[key]).finish(_why(key), whole=True)
     for i, b in enumerate(c["ins"]):
         Block(common, f"common.ins.{i}", b).finish("A/D input insertion effects are not converted yet", whole=True)
@@ -63,7 +68,7 @@ def convert(data, source, waves, plugins, sfz_dir):
     for i, lane in enumerate(c["lanes"]):
         _lane(common, "common", lane, i)
 
-    nodes, wires, parts, states, sounds = [], [], [], {}, []
+    nodes, wires, parts, states, sounds, assets = [], [], [], {}, [], {}
     sfz_written = []
     for index, p in enumerate(perf["parts"]):
         engine = pfm.ENGINES.get(p["engine"], str(p["engine"]))
@@ -88,7 +93,6 @@ def convert(data, source, waves, plugins, sfz_dir):
             if shift:
                 zones = [{**z, "transpose": shift} for z in zones]
         part_id = len(parts) + 1
-        key = f"node-{len(nodes) + 1}"
         chain, origin = [], None
         if p["engine"] == 2:
             values = fmx.convert(p["fmx"], pb, sec, portamento_master)
@@ -121,30 +125,61 @@ def convert(data, source, waves, plugins, sfz_dir):
                 rep.outputs.append(path)
             sec["target"] = f"sfz ({regions} regions)"
             add(sec, TODO, "part", "engine", "no Oscairn sample engine plays it yet (the sfizz fork); the part is an empty placeholder")
+        def unique(base):  # node names are unique in a Performance
+            n, k = base, 2
+            while any(x["name"] == n for x in nodes):
+                n, k = f"{base} {k}", k + 1
+            return n
+        snodes, sstates = [], {}
+        arp_part = arps is not None and arp.has_arpeggio(pb["arp"])
+        if arp_part:
+            # First in the chain; a sample part's placeholder keeps it, with nothing after it yet.
+            astate, phrases = arp.convert(pb, perf_arp, sec, arps, add, APPROXIMATED, DROPPED)
+            refs = []
+            for slot, phrase_name, text in phrases:
+                file_name = (oscairn._UNSAFE.sub("_", phrase_name or "").strip()[:80] or f"Arp {slot + 1}") + ".ophr"
+                ref, path = oscairn.asset(file_name, text.encode())
+                assets[path] = text.encode()
+                if ref not in refs:
+                    refs.append(ref)
+            ans = oscairn.NodeState(arp.PLUGIN_ID, astate)
+            akey = f"node-{len(nodes) + 1}"
+            nodes.append(oscairn.node(akey, unique(f"{pname} Arp"), arp.PLUGIN_ID, "0.1.0", plugins.hint(arp.PLUGIN_ID),
+                                      note_effect=True, assets=refs))
+            states[akey] = ans
+            chain.append(akey)
+            wires.append(oscairn.wire("notes", part_id, "input", akey, False))
+            snodes.append(oscairn.node("node-1", f"{pname} Arp", arp.PLUGIN_ID, "0.1.0", plugins.hint(arp.PLUGIN_ID),
+                                       note_effect=True, assets=refs))
+            sstates["node-1"] = ans
+            if not plugin_id:
+                sec["target"] += " with the arpeggiator"
         if plugin_id:
-            sec["target"] = ENGINE_NAMES[plugin_id]
-            node_name, k = pname, 2
-            while any(x["name"] == node_name for x in nodes):  # node names are unique in a Performance
-                node_name, k = f"{pname} {k}", k + 1
-            n = oscairn.node(key, node_name, plugin_id, "0.1.0", plugins.hint(plugin_id))
-            nodes.append(n)
+            sec["target"] = ENGINE_NAMES[plugin_id] + (" with the arpeggiator" if arp_part else "")
+            key = f"node-{len(nodes) + 1}"
+            nodes.append(oscairn.node(key, unique(pname), plugin_id, "0.1.0", plugins.hint(plugin_id)))
             states[key] = ns
-            chain = [key]
-            wires.append(oscairn.wire("notes", part_id, "input", key, False))
+            wires.append(oscairn.wire("notes", part_id, chain[-1] if chain else "input", key, False))
             wires.append(oscairn.wire("audio", part_id, key, "output", True))
+            chain.append(key)
+            skey = f"node-{len(snodes) + 1}"
+            snodes.append(oscairn.node(skey, pname, plugin_id, "0.1.0", plugins.hint(plugin_id)))
+            sstates[skey] = ns
             sid = oscairn.stable_id("sound", source, str(index))
             sinfo = oscairn.info(sid, pname, f"{name}, part {index + 1}", [engine])
-            sdoc = oscairn.sound_doc(sinfo, oscairn.node("node-1", pname, plugin_id, "0.1.0", plugins.hint(plugin_id)))
-            sounds.append((sdoc, {"node-1": ns}))
+            sdoc = oscairn.sound_doc(sinfo, *snodes)
+            sounds.append((sdoc, sstates))
             origin = {"sound": sid, "revision": sinfo["revision"], "name": pname, "modified": False}
         parts.append(oscairn.part(part_id, pname if plugin_id else f"{pname} (sample part, not converted yet)",
                                   chain, zones[:8], source=origin))
         parts[-1]["mute"] = mute
+        if arps is not None and not arp_part:
+            pb["arp"].finish("no arpeggio is selected in the part", whole=True)
         _finish_part(sec, p, pb)
 
     doc = oscairn.performance_doc(oscairn.info(perf_id, name, f"Converted from {os.path.basename(source)}"),
                                   tempo, nodes, wires, parts)
-    return rep, (doc, states), sounds
+    return rep, (doc, states), sounds, assets
 
 
 def _why(key):

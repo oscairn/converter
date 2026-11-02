@@ -1,4 +1,5 @@
-"""Arpeggios: the instrument's `.arp` files -> Oscairn phrases.
+"""Arpeggios: the instrument's `.arp` files -> Oscairn phrases, and a Part's arpeggio settings ->
+the Oscairn Arpeggiator's state.
 
 Phrases are `oscairn-phrase 1` text (the arpeggiator's `doc/phrase-format.md`,
 `oscairn/arpeggiator`). The plugin is `org.oscairn.arpeggiator`; its state is text, its parameter
@@ -363,3 +364,96 @@ class Library:
                 self.cache[where] = (None, None, [f"{kind} arpeggio {number}: unreadable ({e})"])
         return self.cache[where]
 
+
+# --- The plugin's state ------------------------------------------------------------------
+
+# Parameter IDs of org.oscairn.arpeggiator (fixed; src/plugin.cpp there).
+PARAMS = {name: i + 1 for i, name in enumerate((
+    "Switch", "Hold", "Key Mode", "Velocity Mode", "Trigger", "Loop", "Play Only", "Unit Multiply",
+    "Quantize Value", "Quantize Strength", "Swing", "Velocity Rate", "Gate Rate", "Octave Range", "Output Octave",
+    "Note Low", "Note High", "Velocity Low", "Velocity High", "Change Timing", "Accent Threshold",
+    "Accent Quantize", "Random SFX", "SFX Velocity Offset", "SFX Key Velocity", "Fixed SD/BD", "Sync Quantize",
+    "Slot"))}
+SLOT_VELOCITY, SLOT_GATE = 29, 37
+
+
+def state(values, slots):
+    """The plugin's state text: {parameter ID: value} and {slot 0-7: phrase text}."""
+    out = "oscairn-arpeggiator 1\n" + "".join("param %d %d\n" % (k, v) for k, v in sorted(values.items()))
+    for s, text in sorted(slots.items()):
+        b = text.encode()
+        out += "slot %d %d\n" % (s, len(b)) + text + "\n"
+    return out
+
+
+def has_arpeggio(arp_block):
+    return any(arp_block.peek(f"Arp {n} Number") for n in range(1, 9))
+
+
+def common_settings(c1, c2, carp):
+    """The Performance-level values each part folds in (read from the Common blocks once)."""
+    return {"master": c1["Arpeggio Master Switch"], "swing": c2["Swing Offset"] - 128, "unit": c2["Unit Multiply"],
+            "select": carp["Arpeggio Select"], "sync": carp["Arpeggio Synchro Quantize Value"],
+            "strength": carp["Arpeggio Quantize Strength Offset"] - 128,
+            "gate": carp["Arpeggio Gate Time Rate Offset"] - 128,
+            "velocity": carp["Arpeggio Velocity Rate Offset"] - 128,
+            "octave": carp["Arpeggio Octave Range Offset"] - 64,
+            "shift": carp["Arpeggio Output Octave Shift Offset"] - 64}
+
+
+def convert(pb, perf, sec, library, add, approximated, dropped):
+    """A Part's arpeggio (blocks `pb`, Common values `perf`) -> (state text, [(slot, name, phrase
+    text)]). `add(sec, status, block, param, note, value)` reports."""
+    a, p1, p2 = pb["arp"], pb["p1"], pb["p2"]
+
+    def summed(name, value, offset, lo, hi, what):
+        v = value + offset
+        if not lo <= v <= hi:
+            add(sec, approximated, "part.arp", name, f"{what} sums to {v}, beyond {lo}..{hi}; limited", v)
+        return max(lo, min(hi, v))
+
+    switch = p1["Part Arp Switch"]
+    if switch and not perf["master"]:
+        add(sec, approximated, "common.c1", "Arpeggio Master Switch",
+            "off: folded into the part's arpeggio Switch (no Performance-level switch yet)", 0)
+    unit = a["Arp Unit Multiply"]
+    v = {"Switch": int(bool(switch and perf["master"])), "Hold": a["Arp Hold"], "Key Mode": a["Arp Key Mode"],
+         "Velocity Mode": a["Arp Velocity Mode"], "Trigger": a["Arp Trigger Mode"], "Loop": p1["Arp Loop"],
+         "Play Only": p1["Arp Play Only"], "Unit Multiply": perf["unit"] if unit == 10 else unit,
+         "Quantize Value": max(0, min(6, a["Arp Quantize Value"] - 1)),
+         "Quantize Strength": summed("Arp Quantize Strength", a["Arp Quantize Strength"], perf["strength"], 0, 100,
+                                     "with the Common offset it"),
+         "Swing": summed("Swing", p2["Swing"] - 128, perf["swing"], -120, 120, "with the Common Swing Offset it"),
+         "Velocity Rate": summed("Arp Velocity Rate", a["Arp Velocity Rate"], perf["velocity"], 0, 200,
+                                 "with the Common offset it"),
+         "Gate Rate": summed("Arp Gate Time Rate", a["Arp Gate Time Rate"], perf["gate"], 0, 200,
+                             "with the Common offset it"),
+         "Octave Range": summed("Arp Octave Range", a["Arp Octave Range"] - 64, perf["octave"], -3, 3,
+                                "with the Common offset it"),
+         "Output Octave": summed("Arp Output Octave Shift", a["Arp Output Octave Shift"] - 64, perf["shift"], -10, 10,
+                                 "with the Common offset it"),
+         "Note Low": a["Arp Note Limit Low"], "Note High": a["Arp Note Limit High"],
+         "Velocity Low": a["Arp Velocity Limit Low"], "Velocity High": a["Arp Velocity Limit High"],
+         "Change Timing": a["Arp Change Timing"], "Accent Threshold": a["Arp Accent Velocity Threshold"],
+         "Accent Quantize": p1["Arp Accent Start Quantize"], "Random SFX": p1["Arp Random SFX"],
+         "SFX Velocity Offset": a["Arp Random SFX Velocity Offset"] - 64,
+         "SFX Key Velocity": p1["Arp Random SFX Key On Control"], "Fixed SD/BD": p1["Arp Fixed SD/BD"],
+         "Sync Quantize": perf["sync"], "Slot": max(0, min(7, perf["select"]))}
+    values = {PARAMS[k]: x for k, x in v.items()}
+    slots, phrases = {}, []
+    for n in range(1, 9):
+        values[SLOT_VELOCITY + n - 1] = a[f"Arp {n} Velocity Rate Offset"] - 128
+        values[SLOT_GATE + n - 1] = a[f"Arp {n} Gate Time Rate Offset"] - 128
+        number, extra = a[f"Arp {n} Number"], a[f"Arp {n} Number Extra"]
+        if not number:
+            continue
+        name, text, problems = library.get(number, extra)
+        if text is None:
+            add(sec, dropped, "part.arp", f"Arp {n} Number", "; ".join(problems), number)
+            continue
+        slots[n - 1] = text
+        phrases.append((n - 1, name, text))
+        for why in problems:
+            add(sec, approximated if why.startswith("style") else dropped, "part.arp", f"Arp {n} Number",
+                f"{name}: {why}", number)
+    return state(values, slots), phrases

@@ -12,8 +12,9 @@ description in `perfconv/pfm.py` and `perfconv/layout.json`. Converted output is
 you ask and never belongs in this repository.
 
 Status: early. FM-X and AN-X Parts become playable Octet and Oscairn Analog sounds; AWM2 and
-Drum Parts become SFZ files that wait for Oscairn's sample engine; effects, arpeggios, motion
-sequences, scenes, the Super Knob and controller assignments are reported, not converted.
+Drum Parts become SFZ files that wait for Oscairn's sample engine; arpeggios become the Oscairn
+Arpeggiator in front of each Part; effects, motion sequences, scenes, the Super Knob and
+controller assignments are reported, not converted.
 
 ## Use
 
@@ -36,6 +37,8 @@ user performances; any `.pfm` files or folders of them work too. Options:
 | `--wave-index FILE` | A wave index for any Wave Select, libraries included (below); repeatable |
 | `--user-content [DIR]` | Read user and library waveforms from the instrument plugin's content folder (its default macOS folder if none given) into `DIR/userwaves` and use them; 16-bit linear samples only, compressed ones are reported |
 | `--plugin-dir DIR` | Where `oscairn-fm.clap` and `oscairn-analog.clap` are, for the Performances' plugin path hints (standard CLAP folders are searched too) |
+| `--factory-arps DIR`, `--user-arps DIR` | The instrument plugin's factory and user/library arpeggio folders (default: where it installs them) |
+| `--no-arps` | Leave arpeggios out (reported) |
 | `--no-archive` | Write the library folder only |
 | `--limit N` | Convert at most N performances |
 
@@ -60,6 +63,7 @@ library of its own; a Performance and its Sounds always stay in one archive.
 | FM-X | Octet (`org.oscairn.fm`) Extended sound | Almost one to one: the Extended profile has the documented ranges. Mapping per Octet's plan, section 6, and its decisions in section 11 (`oscairn/dexed`, branch `oscairn`, `docs/oscairn-plan.md`). Controller sets and per-operator controller sensitivities are reported (Performance-level, not converted yet) |
 | AN-X | Oscairn Analog (`org.oscairn.analog`) patch with the reference-matching engine options on | Oscillators (Saw1, Saw2, square, triangle, sine on Surge's Modern oscillator), mixer, both filters with their fitted cutoff tables, filter EG, amplitude level, EG and velocity law, unison, OSC reset, key-on delay, mono/poly, portamento and pitch bend. Mapping per the Surge fork's plan, section 5 and the converter notes in its section 10 log. Oscillator pitch, pitch EG and pitch LFO depths, self sync, wave shaper, FM and ring, wave folder, saturators, drift, ageing, the other velocity sensitivities and the modulators whose depths are set are reported as to do or dropped |
 | AWM2, Drum | SFZ for sfizz, and an empty placeholder Part in the Performance | One `<group>` per element or drum key with its waveform's regions clipped to the element's key and velocity range; coarse and fine tune, pan position, XA cycle and random, key-off and legato triggers, drum alternate groups. Element levels, envelopes, filters and modulation wait for measured scales |
+| Arpeggio | The Oscairn Arpeggiator (`org.oscairn.arpeggiator`) first in the Part's chain, also in front of a sample Part's placeholder | Every Part arpeggio setting, the Part switches, swing and the eight `Arp n Number` phrases, by the value tables in the arpeggiator's `doc/phrase-format.md`. Performance-level values are folded into each Part: the Arpeggio Master Switch into its Switch, Arpeggio Select into its Slot, Synchro Quantize, Unit Multiply Common and the Common offsets (summed and limited to the Part ranges, reported when limited). Phrases are read from your installation (`perfconv/arp.py`: factory, user and library numbers, their `.arp` files and `arpeggio.cfg`), embedded in the plugin state and carried as assets in the archive. Style tracks are reported as approximated; scene arpeggio values with the scenes |
 | Performance | Oscairn Performance | Name, tempo, Parts with their note and velocity limits as zones, mute, and a Sound per converted Part (`from` points at it) |
 
 Part volume and pan stay at unity and centre until their curves are measured; every Part's

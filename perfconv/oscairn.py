@@ -26,11 +26,20 @@ def pads():
                                   for i in range(16)] for b in range(8)]}
 
 
-def node(key, name, plugin_id, version, path_hint):
+def node(key, name, plugin_id, version, path_hint, note_effect=False, assets=()):
+    """A plugin node: an instrument (notes in, stereo out) or a note effect (notes in and out)."""
     return {"key": key, "name": name,
             "plugin": {"format": "clap", "id": plugin_id, "version": version, "pathHint": path_hint},
-            "engine": key, "inputs": [], "outputs": [{"id": 0, "channels": 2, "flags": 1}],
-            "noteInputs": 1, "noteOutputs": 0, "assets": [], "enabled": True}
+            "engine": key, "inputs": [], "outputs": [] if note_effect else [{"id": 0, "channels": 2, "flags": 1}],
+            "noteInputs": 1, "noteOutputs": 1 if note_effect else 0, "assets": list(assets), "enabled": True}
+
+
+def asset(file_name, data):
+    """A file a node uses, kept once by its hash: (reference for the node, path in an archive).
+    Installing the archive copies it into the user's assets at the same path (RFC 0009)."""
+    h = hashlib.sha256(data).hexdigest()
+    path = f"{h[:16]}/{file_name}"
+    return {"library": "user", "path": path, "sha256": h}, "Assets/" + path
 
 
 def wire(kind, part, src, dst, fader):
@@ -121,9 +130,10 @@ def performance_doc(item_info, tempo, nodes, wires, parts):
             "controls": [], "lock": {"plugins": []}}
 
 
-def sound_doc(item_info, sound_node):
+def sound_doc(item_info, *sound_nodes):
+    """A Sound: its nodes, in chain order."""
     return {"format": "oscairn.sound", "version": PERFORMANCE_VERSION, "info": item_info, "libraries": [],
-            "nodes": [sound_node], "wires": [], "part": {"chain": [sound_node["key"]], "splits": []},
+            "nodes": list(sound_nodes), "wires": [], "part": {"chain": [n["key"] for n in sound_nodes], "splits": []},
             "mappings": [], "controls": [], "lock": {"plugins": []}}
 
 
@@ -147,16 +157,22 @@ ENTRY_LIMIT = 65536
 
 
 def _item_files(root, item_path):
+    """An item's files under `root`, and the assets its nodes use (`Assets/...`, written there)."""
     out = []
     for r, _, names in os.walk(os.path.join(root, item_path)):
         out += [os.path.relpath(os.path.join(r, n), root).replace(os.sep, "/") for n in names if not n.startswith(".")]
-    return sorted(out)
+    for doc in ("performance.json", "sound.json"):
+        path = os.path.join(root, item_path, doc)
+        if os.path.isfile(path):
+            with open(path, encoding="utf-8") as f:
+                out += ["Assets/" + a["path"] for n in json.load(f).get("nodes", []) for a in n.get("assets", [])]
+    return sorted(set(out))
 
 
 def write_archive(path, library_id, name, root, items):
     """Packs the given items (folders under `root`) into one library archive. items:
     [(kind, id, name, path in the archive)]."""
-    rel = sorted(f for it in items for f in _item_files(root, it[3]))
+    rel = sorted({f for it in items for f in _item_files(root, it[3])})
     manifest = {"format": "oscairn.library", "version": LIBRARY_VERSION, "id": library_id, "name": name,
                 "kind": "library",
                 "items": [{"kind": k, "id": i, "name": n, "path": p} for k, i, n, p in items],
