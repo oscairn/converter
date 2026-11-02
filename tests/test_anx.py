@@ -46,6 +46,9 @@ class Analog(unittest.TestCase):
         self.assertEqual(v("a_osc2_type"), anx.MODERN)
         self.assertAlmostEqual(v("a_osc2_param2"), -0.186, 6)
         self.assertEqual(root.find("parameters/a_osc2_param2").get("deform_type"), "2")
+        # Surge loads a switchable control without the attribute as switched off: every mix control on
+        for k in range(3):
+            self.assertEqual(root.find(f"parameters/a_osc2_param{k}").get("deactivated"), "0")
         expect = anx.TABLES["osc1Level"]["values"][300] * 10 ** (1.18 / 20)
         self.assertAlmostEqual(v("a_level_o2"), min(1, expect), 5)
         self.assertEqual(v("a_mute_o2"), 0)

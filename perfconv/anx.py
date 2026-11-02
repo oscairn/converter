@@ -146,7 +146,7 @@ def convert(a, pb, section, portamento_master, name):
                                    3: (0, 0, 1, 0), 4: (0, 0, 1, 2)}.get(wave, (1, 0, 0, 0))
         patch.set(p + "param0", saw, deactivated=0)
         patch.set(p + "param1", pulse, deactivated=0)
-        patch.set(p + "param2", tri, deform_type=deform)
+        patch.set(p + "param2", tri, deform_type=deform, deactivated=0)  # no attribute loads as switched off
         patch.set(p + "param3", max(0.0, min(1.0, o["Oscillator Pulse Width"] / 255 + _ageing(age, AGEING_DUTY))))
         patch.set(p + "param4", 0)
         patch.set(p + "param5", 0.2)
