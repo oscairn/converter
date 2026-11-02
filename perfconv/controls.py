@@ -6,8 +6,8 @@ the knob stored at 0-1023, ratios -128..+127): a box moves its destination by
 s x ratio x c(x) in the destination's own units, x being the source's position from 0 to 1 and
 c = 2x for a unipolar box and 2x - 1 for a bipolar one; the result stops at the destination's
 range. s is measured per destination (SCALE); destinations without one are reported, not
-guessed. Only the linear preset curve was measured; boxes with other curves use it and are
-reported as approximated.
+guessed. Only the linear preset curve was measured; boxes with other curves are taken as linear
+and reported (on the whole-sound comparison that was much closer than leaving them out).
 
 What a converted Performance holds:
 - each Part's Assignable Knobs used by its boxes as part controls at their stored positions, the
@@ -31,7 +31,7 @@ PART_VOLUME, OP_LEVEL, FMX_CUTOFF = 55, 106, 102
 # Sources a part control stands for: physical control, name, resting position (None: unknown).
 PHYSICAL = {1: ("wheel:2", "Mod Wheel", 0.0), 3: ("pedal:1", "Foot Controller 1", None),
             4: ("pedal:2", "Foot Controller 2", None), 5: ("footswitch:1", "Foot Switch", 0.0),
-            6: ("strip:1", "Ribbon", 0.5)}
+            6: ("strip:1", "Ribbon", 0.5)}  # centred: resting at 0 broke the bipolar ribbon boxes of factory sounds
 KNOB_FIRST = 8  # sources 8-15: Assignable Knobs 1-8
 # Oscairn's target curves (MacroTarget::map).
 CURVES = {"linear": lambda x: x, "exponential": lambda x: math.expm1(4 * x) / math.expm1(4),
@@ -105,7 +105,7 @@ class Part:
                 add(section, DROPPED, b.label, "Controller Set Source", "no Oscairn control stands for this source", src)
                 continue
             if curve != (0, 0):
-                add(section, APPROXIMATED, b.label, "Controller Set Curve Type", "only the linear preset curve is measured", f"{curve[0]}:{curve[1]}")
+                add(section, APPROXIMATED, b.label, "Controller Set Curve Type", "only the linear preset curve is measured: taken as linear", f"{curve[0]}:{curve[1]}")
             add(section, CONVERTED, b.label, "box")
             if dst == PART_VOLUME:
                 volume_boxes.append((control, x, ratio, bipolar))
