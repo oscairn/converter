@@ -95,9 +95,10 @@ class Documents(unittest.TestCase):
             for key, ns in states.items():
                 node = next(n for n in doc["nodes"] if n["key"] == key)
                 instrument = not node["inputs"] and node["outputs"] and not node["noteOutputs"]
-                self.assertEqual(ns.pool, bool(instrument), (engine, node["plugin"]["id"]))
-                if node["plugin"]["id"] == "org.oscairn.fm":  # each pooled instance takes Octet's plain state
-                    self.assertFalse(ns.state.startswith("octet-contexts"))
+                native = node["plugin"]["id"] in oscairn.NATIVE_CONTEXTS
+                self.assertEqual(ns.pool, bool(instrument) and not native, (engine, node["plugin"]["id"]))
+                if node["plugin"]["id"] == "org.oscairn.fm":  # Octet hosts its own contexts: its snapshot, no pool
+                    self.assertTrue(ns.state.startswith("octet-contexts 1\n"))
 
     def test_schema_when_available(self):
         try:
