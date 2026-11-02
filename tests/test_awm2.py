@@ -1,3 +1,4 @@
+import math
 import os
 import tempfile
 import unittest
@@ -98,6 +99,51 @@ class Provider(unittest.TestCase):
         text = awm2.sfz_text("T", [({"transpose": 2}, [{"sample": "/a b.wav", "lokey": 1, "hikey": 2}])])
         self.assertIn("<group> transpose=2", text)
         self.assertIn("<region> lokey=1 hikey=2 sample=/a b.wav", text)
+
+
+    def test_element_profile_opcodes(self):
+        p = fx.part(0)
+        fx.set_values(p, ("elements", 0, "amp"), "el.amp", _={"Element Level": 100, "AEG Attack Time": 30,
+                                                              "Level Velocity Sensitivity": 64 + 20, "AEG Decay 1 Level": 90})
+        fx.set_values(p, ("elements", 0, "osc"), "el.osc", _={"Element Pan": 40})
+        fx.set_values(p, ("elements", 0, "pitch"), "el.pitch", _={"PEG Attack Level": 128 + 30, "PEG Depth": 64 - 4})
+        fx.set_values(p, ("elements", 0, "filter"), "el.filter", _={"Filter Type": 4, "Filter Cutoff Frequency": 700,
+                                                                    "FEG Depth": 64 + 10})
+        sec = self.sec()
+        g, _ = awm2.convert_elements(p["elements"], sec, self.waves, [(1, 64, 30), (8, 64, 40), None])[0]
+        self.assertEqual(g["volume"], -0.375 * round(40 * math.log10(127 / 100) / 0.375))
+        self.assertEqual((g["oscairn_ampeg_attack"], g["oscairn_ampeg_decay1_level"], g["oscairn_amp_velsens"]), (30, 90, 20))
+        self.assertEqual(g["amp_veltrack"], 0)
+        self.assertEqual(g["oscairn_pan"], 40)
+        self.assertEqual((g["oscairn_pitcheg_attack_level"], g["oscairn_pitcheg_depth"]), (158, -4))
+        self.assertEqual((g["oscairn_fil_type"], g["oscairn_fil_cutoff"], g["oscairn_fileg_depth"]), (4, 700, 10))
+        self.assertEqual(g["oscairn_elfo_mode"], 0)
+        self.assertEqual(g["oscairn_elfo_pitch_oncc1"], 30)  # the mod wheel box only
+        self.assertNotIn("pan", g)
+
+    def test_unbuilt_filter_and_silent_element(self):
+        p = fx.part(0, elements=2)
+        fx.set_values(p, ("elements", 0, "filter"), "el.filter", _={"Filter Type": 1})  # LPF24A: not built yet
+        fx.set_values(p, ("elements", 1, "e1"), "el.e1", Element_Switch=1)
+        fx.set_values(p, ("elements", 1, "amp"), "el.amp", _={"Element Level": 0})
+        sec = self.sec()
+        groups = awm2.convert_elements(p["elements"], sec, self.waves)
+        self.assertEqual(len(groups), 1)
+        self.assertEqual(groups[0][0]["oscairn_fil_type"], 1)
+        self.assertIn(("approximated", "Filter Type"), [(i["status"], i["param"]) for i in sec["items"]])
+
+    def test_profile_header_and_state(self):
+        groups = [({"transpose": 2}, [{"sample": "/x/s/a b.wav", "lokey": 1, "hikey": 2},
+                                       {"sample": "/x/s/sub/c.wav", "lokey": 3, "hikey": 4}])]
+        text = awm2.sfz_text("T", groups)
+        self.assertLess(text.index("<control> oscairn_profile=1"), text.index("<group>"))
+        state = awm2.state("T", groups).decode()
+        lines = state.split("\n")
+        self.assertEqual(lines[:3], ["oscairn-sfizz-1", "4", "/x/s"])
+        patch = state[state.index("\n", len("oscairn-sfizz-1\n4\n/x/s\n")) + 1:-1]
+        self.assertEqual(len(patch.encode()), int(lines[3]))
+        self.assertIn("sample=a b.wav", patch)
+        self.assertIn("sample=sub/c.wav", patch)
 
 
 if __name__ == "__main__":

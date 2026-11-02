@@ -1,12 +1,73 @@
-"""AWM2 and Drum Parts -> SFZ for sfizz.
+"""AWM2 and Drum Parts -> SFZ for Oscairn sfizz (org.oscairn.sfizz, the sfizz fork's plan).
 
-Oscairn's sample engine for these Parts will be a fork of sfizz (oscairn/sfizz); until its
-Oscairn extensions are specified, the converter writes plain multi-region SFZ with opcodes
-sfizz plays: one <group> per element (or drum key) and its waveform's regions clipped to the
-element's key and velocity range. Element levels, envelopes, filters, LFOs, EQ and pitch EGs
-are reported, not guessed: their scales are not measured yet (see RFC 0013).
+One <group> per element (or drum key) with its waveform's regions clipped to the element's key
+and velocity range. Patches start with `<control> oscairn_profile=1`, under which the fork's
+`oscairn_*` opcodes take the element's raw values (its plan, section 3 and decision 3: the
+engine holds the fitted tables): the amplitude envelope with its velocity and key time scaling,
+the level velocity law (with `amp_veltrack=0`), the balance pan, the pitch envelope, the filter
+and its envelope, and the element LFO in reference mode, which acts through controller sets
+from the mod wheel. Element level is `volume` on the reference's 0.375 dB grid. What the fork
+does not build yet (EQ, level and cutoff scaling, the Part LFO, filter types other than
+LPF24D, LPF12+HPF12, HPF24D and HPF12) is reported.
 """
+import math
+import os
+
+from .fmx import FILTER_TYPES
 from .report import APPROXIMATED, Block, DROPPED, TODO, add
+
+PLUGIN_ID = "org.oscairn.sfizz"
+PLUGIN_FILE = "oscairn-sfizz.clap"
+BUILT_FILTERS = {0, 4, 6, 7}  # the fork's types (LPF24D, LPF12+HPF12, HPF24D, HPF12); others pass through
+MOD_WHEEL = 1
+ELFO_DESTINATIONS = {64: "pitch", 65: "amp"}  # Element LFO PMD, AMD
+# (block, key, opcode, offset): opcode value = stored value - offset.
+ELEMENT_OPCODES = [
+    ("amp", "AEG Initial Level", "oscairn_ampeg_initial_level", 0), ("amp", "AEG Attack Time", "oscairn_ampeg_attack", 0),
+    ("amp", "AEG Attack Level", "oscairn_ampeg_attack_level", 0), ("amp", "AEG Decay 1 Time", "oscairn_ampeg_decay1", 0),
+    ("amp", "AEG Decay 1 Level", "oscairn_ampeg_decay1_level", 0), ("amp", "AEG Decay 2 Time", "oscairn_ampeg_decay2", 0),
+    ("amp", "AEG Decay 2 Level", "oscairn_ampeg_decay2_level", 0), ("amp", "AEG Release Time", "oscairn_ampeg_release", 0),
+    ("amp", "AEG Time Velocity Segment", "oscairn_ampeg_veltime_segments", 0),
+    ("amp", "AEG Time Velocity Sensitivity", "oscairn_ampeg_veltime", 64),
+    ("amp", "AEG Time Key Follow Sensitivity", "oscairn_ampeg_keytime", 64),
+    ("amp", "AEG Time Key Follow Center Note", "oscairn_ampeg_keytime_center", 0),
+    ("amp", "AEG Time Key Follow Sensitivity Release Adjustment", "oscairn_ampeg_keytime_release", 0),
+    ("amp", "Level Velocity Sensitivity", "oscairn_amp_velsens", 64), ("amp", "Level Velocity Offset", "oscairn_amp_veloffset", 0),
+    ("amp", "Level Sensitivity Key Curve", "oscairn_amp_velcurve", 0),
+    ("pitch", "PEG Hold Time", "oscairn_pitcheg_hold", 0), ("pitch", "PEG Attack Time", "oscairn_pitcheg_attack", 0),
+    ("pitch", "PEG Decay 1 Time", "oscairn_pitcheg_decay1", 0), ("pitch", "PEG Decay 2 Time", "oscairn_pitcheg_decay2", 0),
+    ("pitch", "PEG Release Time", "oscairn_pitcheg_release", 0), ("pitch", "PEG Hold Level", "oscairn_pitcheg_hold_level", 0),
+    ("pitch", "PEG Attack Level", "oscairn_pitcheg_attack_level", 0),
+    ("pitch", "PEG Decay 1 Level", "oscairn_pitcheg_decay1_level", 0),
+    ("pitch", "PEG Decay 2 Level", "oscairn_pitcheg_decay2_level", 0),
+    ("pitch", "PEG Release Level", "oscairn_pitcheg_release_level", 0), ("pitch", "PEG Depth", "oscairn_pitcheg_depth", 64),
+    ("filter", "Filter Cutoff Frequency", "oscairn_fil_cutoff", 0), ("filter", "Filter Resonance/ Width", "oscairn_fil_resonance", 0),
+    ("filter", "HPF Cutoff Frequency", "oscairn_fil_hpf_cutoff", 0),
+    ("filter", "Filter Cutoff Key Follow Sensitivity", "oscairn_fil_keyfollow", 0), ("filter", "Filter Gain", "oscairn_fil_gain", 0),
+    ("filter", "Filter Cutoff Velocity Sensitivity", "oscairn_fil_velsens", 64),
+    ("filter", "FEG Hold Time", "oscairn_fileg_hold", 0), ("filter", "FEG Attack Time", "oscairn_fileg_attack", 0),
+    ("filter", "FEG Decay 1 Time", "oscairn_fileg_decay1", 0), ("filter", "FEG Decay 2 Time", "oscairn_fileg_decay2", 0),
+    ("filter", "FEG Release Time", "oscairn_fileg_release", 0), ("filter", "FEG Hold Level", "oscairn_fileg_hold_level", 0),
+    ("filter", "FEG Attack Level", "oscairn_fileg_attack_level", 0),
+    ("filter", "FEG Decay 1 Level", "oscairn_fileg_decay1_level", 0),
+    ("filter", "FEG Decay 2 Level", "oscairn_fileg_decay2_level", 0),
+    ("filter", "FEG Release Level", "oscairn_fileg_release_level", 0), ("filter", "FEG Depth", "oscairn_fileg_depth", 64),
+    ("filter", "FEG Time Velocity Sensitivity Segment", "oscairn_fileg_veltime_segments", 0),
+    ("filter", "FEG Time Velocity Sensitivity", "oscairn_fileg_veltime", 64),
+    ("filter", "FEG Time Key Follow Sensitivity", "oscairn_fileg_keytime", 64),
+    ("filter", "FEG Time Key Follow Sensitivity Center Note", "oscairn_fileg_keytime_center", 0),
+    ("filter", "FEG Depth Velocity Sensitivity", "oscairn_fileg_veldepth", 64),
+    ("filter", "FEG Depth Velocity Sensitivity Curve", "oscairn_fileg_veldepth_curve", 0),
+]
+# Read and reported elsewhere, or with no effect while what they shape is off.
+ELEMENT_NOT_BUILT = ("Level Scaling", "Level Key Follow", "Filter Cutoff Scaling", "HPF Cutoff Key Follow", "EQ ",
+                     "Part LFO", "Distance", "Filter Resonance Velocity", "PEG Time", "PEG Depth Velocity",
+                     "Pitch Velocity", "Random Pitch", "Pitch Key Follow", "Fine Tune Key Follow")
+
+
+def grid_db(level):
+    """Element level 1-127 as dB on the reference's 0.375 dB grid (the fork's plan, K1)."""
+    return -0.375 * round(40 * math.log10(127 / level) / 0.375)
 
 COPY = ("pitch_keycenter", "volume", "tune", "pan", "loop_mode", "loop_start", "loop_end", "offset", "end",
         "amplitude", "ampeg_release")
@@ -29,11 +90,44 @@ def _clip(r, lo, hi, lov, hiv):
     return (a, b, c, d) if a <= b and c <= d else None
 
 
-ELEMENT_TODO = "the element's level, envelope, filter and modulation scales are not measured yet (RFC 0013)"
+ELEMENT_TODO = "not converted for the sample engine yet"
 
 
-def convert_elements(elements, section, waves):
-    """AWM2 elements -> list of SFZ groups [(group opcodes, [region opcodes])]."""
+def _profile(blocks, section, boxes):
+    """The element's `oscairn_*` opcodes (and `amp_veltrack=0`) for the group."""
+    amp, pitch, filt, e1 = blocks["amp"], blocks["pitch"], blocks["filter"], blocks["e1"]
+    g = {"amp_veltrack": 0}
+    for block, key, opcode, off in ELEMENT_OPCODES:
+        g[opcode] = blocks[block][key] - off
+    t = filt["Filter Type"]
+    if t in FILTER_TYPES:
+        g["oscairn_fil_type"] = FILTER_TYPES[t]
+        if FILTER_TYPES[t] not in BUILT_FILTERS | {18}:
+            add(section, APPROXIMATED, filt.label, "Filter Type", "not built in the sample engine yet: it passes the signal through", t)
+    else:
+        g["oscairn_fil_type"] = 18
+        add(section, DROPPED, filt.label, "Filter Type", "not a documented filter type: played through", t)
+    # The element LFO in reference mode: it acts only through controller sets (the fork's K18-K19).
+    g["oscairn_elfo_mode"] = 0
+    for k, (src, dst, ratio) in enumerate(boxes):
+        if src == MOD_WHEEL and dst in ELFO_DESTINATIONS and e1.peek(f"Controller Set {k + 1} Switch"):
+            g[f"oscairn_elfo_{ELFO_DESTINATIONS[dst]}_oncc1"] = ratio
+    for k in list(e1.values):
+        if k.startswith("Controller Set"):
+            e1.skip(k)  # which boxes reach the element: read with the boxes
+    for b in (amp, pitch, filt):
+        for k in b.values:
+            if k.startswith(ELEMENT_NOT_BUILT) or k.startswith("LFO"):
+                if k.startswith("LFO"):
+                    b.skip(k)  # in reference mode the element LFO's own settings change nothing (K18)
+                else:
+                    b.drop(k, "not built in the sample engine yet")
+    return g
+
+
+def convert_elements(elements, section, waves, boxes=()):
+    """AWM2 elements -> list of SFZ groups [(group opcodes, [region opcodes])]. `boxes`: the
+    Part's controller boxes as (source, destination, ratio), None for those switched off."""
     groups = []
     xa_groups = {}
     for i, e in enumerate(elements, 1):
@@ -60,10 +154,8 @@ def convert_elements(elements, section, waves):
         if fine:
             g["tune"] = fine
             add(section, APPROXIMATED, pitch.label, "Fine Tune", "taken as cents; the step is not measured", fine)
-        pan = osc["Element Pan"] - 64
-        if pan:
-            g["pan"] = round(pan / 63 * 100, 2)
-            add(section, APPROXIMATED, osc.label, "Element Pan", "linear position; the pan law is not measured", pan)
+        if osc["Element Pan"] != 64:
+            g["oscairn_pan"] = osc.peek("Element Pan")  # the reference's balance law (the fork's K1)
         xa, group_no = osc["XA Control"], osc["Element Group Number"]
         if xa == 1:
             g["trigger"] = "legato"
@@ -73,10 +165,16 @@ def convert_elements(elements, section, waves):
             xa_groups.setdefault((xa, group_no), []).append(g)
         elif xa >= 5:
             add(section, DROPPED, osc.label, "XA Control", "assignable-switch layers need controller mapping", xa)
-        level = amp.peek("Element Level")
+        level = amp["Element Level"]
+        if level == 0:
+            for b in (e1, osc, amp, pitch, filt):
+                for k in b.values:
+                    b.skip(k)
+            continue  # silent
         if level != 127:
-            add(section, TODO, amp.label, "Element Level", "the level curve is not measured yet", level)
-        amp.skip("Element Level")
+            g["volume"] = grid_db(level)
+        g.update(_profile({"e1": e1, "amp": amp, "pitch": pitch, "filter": filt}, section,
+                          [b or (None, None, 0) for b in boxes]))
         osc.drop("Velocity Cross Fade", "crossfade width not measured")
         for b in (e1, osc, amp, pitch, filt):
             b.finish(ELEMENT_TODO)
@@ -117,19 +215,22 @@ def convert_drum(keys, section, waves):
         if fine:
             g["tune"] = fine
             add(section, APPROXIMATED, b.label, "Fine Tune", "taken as cents; the step is not measured", fine)
-        pan = b["Pan"] - 64
-        if pan:
-            g["pan"] = round(pan / 63 * 100, 2)
-            add(section, APPROXIMATED, b.label, "Pan", "linear position; the pan law is not measured", pan)
+        if b["Pan"] != 64:
+            g["oscairn_pan"] = b.peek("Pan")
         alt = b["Alternate Group"]
         if alt:
             g["group"], g["off_by"] = alt, alt  # one key of a group cuts the others off
         if not b["Receive Note Off"]:
             g["loop_mode"] = "one_shot"
-        level = b.peek("Drum Key Level")
+        level = b["Drum Key Level"]
+        if level == 0:
+            for key in b.values:
+                b.skip(key)
+            continue
         if level != 127:
-            add(section, TODO, b.label, "Drum Key Level", "the level curve is not measured yet", level)
-        b.skip("Drum Key Level")
+            g["volume"] = grid_db(level)
+        # the element velocity law, measured on elements (the fork's plan: drum keys "as for elements")
+        g["amp_veltrack"], g["oscairn_amp_velsens"] = 0, b["Level Velocity Sensitivity"] - 64
         b.drop("Drum Key Reverb Send Level", "per-key sends are not converted yet")
         b.drop("Key Assign Mode", "per-key single/multi assign is not converted yet")
         b.finish(ELEMENT_TODO)
@@ -152,8 +253,9 @@ def convert_drum(keys, section, waves):
     return groups
 
 
-def sfz_text(title, groups, header=None):
-    out = [f"// {title}", "// Written by performance-converter for sfizz."]
+def sfz_text(title, groups, header=None, root=None):
+    """The patch; with `root`, sample paths relative to it."""
+    out = [f"// {title}", "// Written by performance-converter for Oscairn sfizz.", "<control> oscairn_profile=1"]
     if header:
         out += ["<global>"] + [f"{k}={v}" for k, v in header.items()]
     for g, regions in groups:
@@ -161,7 +263,17 @@ def sfz_text(title, groups, header=None):
             continue
         out.append("<group> " + " ".join(f"{k}={v}" for k, v in g.items()))
         for r in regions:
-            sample = r["sample"]
+            sample = os.path.relpath(r["sample"], root) if root else r["sample"]
             rest = " ".join(f"{k}={v}" for k, v in r.items() if k != "sample")
             out.append(f"<region> {rest} sample={sample}")
     return "\n".join(out) + "\n"
+
+
+def state(title, groups):
+    """The plugin's state ("oscairn-sfizz-1"): the folder samples resolve from (the deepest one
+    holding them all) and the patch with sample paths relative to it."""
+    samples = [r["sample"] for _, rs in groups for r in rs]
+    root = os.path.commonpath([os.path.dirname(x) for x in samples]) if samples else ""
+    text = sfz_text(title, groups, root=root or None)
+    d, t = root.encode(), text.encode()
+    return f"oscairn-sfizz-1\n{len(d)}\n".encode() + d + f"\n{len(t)}\n".encode() + t + b"\n"
