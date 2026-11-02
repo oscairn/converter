@@ -55,10 +55,12 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None):
         c2.drop(key, "applied to FM-X Parts only") if others else c2.skip(key)
     carp = Block(common, "common.arp", c["arp"])
     perf_arp = arp.common_settings(c1, c2, carp) if arps else None
+    for n in range(1, 9):
+        c1.skip(f"Assignable Knob{n} Link Switch")  # read with the Super Knob (controls.common)
     for b in (c1, c2):
         b.finish("not converted yet")
     carp.finish(_why("arp"), whole=True)
-    for key in ("ctrl", "reverb", "variation", "rotary", "meq", "mfx", "msq", "superknob", "ad", "usb", "sklane"):
+    for key in ("reverb", "variation", "rotary", "meq", "mfx", "msq", "ad", "usb", "sklane"):
         Block(common, "common." + key, c[key]).finish(_why(key), whole=True)
     for i, b in enumerate(c["ins"]):
         Block(common, f"common.ins.{i}", b).finish("A/D input insertion effects are not converted yet", whole=True)
@@ -67,13 +69,11 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None):
     for i, s in enumerate(c["scenes"]):
         Block(common, "common.scene1", s["s1"], f"common.scene[{i + 1}]").finish("scenes are not converted yet", whole=True)
         Block(common, "common.scene2", s["s2"], f"common.scene[{i + 1}]").finish("scenes are not converted yet", whole=True)
-    for i, b in enumerate(c["ctrlbox"]):
-        Block(common, "common.ctrlbox", b, f"common.ctrlbox[{i + 1}]").finish("controller assignments are not converted yet", whole=True)
     for i, lane in enumerate(c["lanes"]):
         _lane(common, "common", lane, i)
 
     nodes, wires, parts, states, sounds, assets = [], [], [], {}, [], {}
-    perf_controls, perf_assignments = [], []
+    perf_controls, perf_assignments, knob_ids = [], [], {}
     sfz_written = []
     for index, p in enumerate(perf["parts"]):
         engine = pfm.ENGINES.get(p["engine"], str(p["engine"]))
@@ -180,16 +180,17 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None):
             sid = oscairn.stable_id("sound", source, str(index))
             sinfo = oscairn.info(sid, pname, f"{name}, part {index + 1}", [engine])
             sdoc = oscairn.sound_doc(sinfo, *snodes)
-            pcs, pas, scs, sas, _ = boxes.documents((key, skey), part_id, len(perf_controls) + 1)
+            pcs, pas, scs, sas, knob_ids[index] = boxes.documents((key, skey), part_id, len(perf_controls) + 1)
             perf_controls += pcs
             perf_assignments += pas
             sdoc["controls"], sdoc["assignments"] = scs, sas
             sounds.append((sdoc, sstates))
             origin = {"sound": sid, "revision": sinfo["revision"], "name": pname, "modified": False}
         if not plugin_id:  # no Sound: only part level targets
-            pcs, pas, _, _, _ = boxes.documents((None, None), part_id, len(perf_controls) + 1)
+            pcs, pas, _, _, knob_ids[index] = boxes.documents((None, None), part_id, len(perf_controls) + 1)
             perf_controls += pcs
             perf_assignments += pas
+        knob_ids[index] = (part_id, knob_ids[index])
         parts.append(oscairn.part(part_id, pname if plugin_id else f"{pname} (sample part, not converted yet)",
                                   chain, zones[:8], source=origin))
         level = level_of(boxes.volume)  # the Part Volume with its controllers at rest
@@ -198,6 +199,11 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None):
             pb["arp"].finish("no arpeggio is selected in the part", whole=True)
         _finish_part(sec, p, pb)
 
+    pcs, pas, ctrl, sk = controls.common(common, c, c1, knob_ids, len(perf_controls) + 1)
+    perf_controls += pcs
+    perf_assignments += pas
+    ctrl.finish("not converted yet")
+    sk.finish("the Super Knob's motion sequence is not converted yet", whole=True)
     doc = oscairn.performance_doc(oscairn.info(perf_id, name, f"Converted from {os.path.basename(source)}"),
                                   tempo, nodes, wires, parts)
     doc["controls"], doc["assignments"] = perf_controls, perf_assignments

@@ -111,3 +111,31 @@ class PartVolume(unittest.TestCase):
         self.assertEqual(t["start"], 0.0)
         self.assertAlmostEqual(t["end"], levels.part_level(127, 127, 127, 64)[0])
 
+
+class Common(unittest.TestCase):
+    def test_super_knob_drives_common_knobs_driving_part_knobs(self):
+        q = fx.part(2)
+        box(q, 0, 8, 106, 10)
+        perf = fx.performance(q)
+        fx.set_values(perf, ("common", "ctrlbox", 0), "common.ctrlbox", _={
+            "Controller Set Switch": 1, "Controller Set Source": 8, "Controller Set Destination": 226,  # Part 1 Knob 1
+            "Controller Set Ratio": 128 + 64})
+        fx.set_values(perf, ("common", "ctrlbox", 1), "common.ctrlbox", _={
+            "Controller Set Switch": 1, "Controller Set Source": 9, "Controller Set Destination": 226,
+            "Controller Set Ratio": 128 + 20})  # not the default box: reported
+        fx.set_values(perf, ("common", "ctrl"), "common.ctrl", _={"Assignable Knob 1 Value": 300})
+        fx.set_values(perf, ("common", "superknob"), "common.superknob", _={
+            "Super Knob Value": 700, "Assignable Knob 1 Destination Left Value": 100,
+            "Assignable Knob 1 Destination Right Value": 900})
+        rep, doc, _, _ = convert(perf)
+        part_knob, common_knob, sk = doc["controls"]
+        self.assertEqual((common_knob["name"], common_knob["part"]), ("Assign 1", 0))
+        self.assertAlmostEqual(common_knob["value"], 300 / 1023)
+        self.assertEqual(common_knob["targets"][0]["kind"], "control")
+        self.assertEqual(common_knob["targets"][0]["control"], part_knob["id"])
+        self.assertEqual(sk["name"], "Super Knob")
+        self.assertAlmostEqual(sk["value"], 700 / 1023)
+        t = sk["targets"][0]
+        self.assertEqual((t["control"], round(t["start"] * 1023), round(t["end"] * 1023)), (common_knob["id"], 100, 900))
+        self.assertIn({"control": "knob:1", "kind": "control", "id": common_knob["id"], "part": 0}, doc["assignments"])
+        self.assertIn(("dropped", "common.ctrlbox[2]"), [(i["status"], i["block"]) for i in rep.items])

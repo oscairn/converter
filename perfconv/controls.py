@@ -17,6 +17,8 @@ What a converted Performance holds:
   and the Part level, since controls are not applied when a Performance loads;
 - each box as a target of its source's control: engine parameters relative to their value
   without the box, the Part Volume as the part's level;
+- the Performance's Assignable Knobs and the Super Knob as Performance controls driving the
+  Parts' knobs (`common`).
 """
 import math
 
@@ -200,3 +202,56 @@ class Part:
             sas.append({"control": physical, "kind": "control", "id": list(self.controls).index(src) + 1})
         return pcs, pas, scs, sas, ids
 
+
+PART_KNOB_FIRST = 226  # common box destinations 226-353: Part 1-16 Assignable Knob 1-8
+
+
+def common(section, c, c1, parts, first_id):
+    """The Performance's Assignable Knobs and the Super Knob. `parts`: {Part index in the file:
+    (Oscairn part ID, {"knob:n": control ID})}. Returns (controls, assignments)."""
+    ctrl = Block(section, "common.ctrl", c["ctrl"])
+    sk = Block(section, "common.superknob", c["superknob"])
+    knobs = {}  # n -> [targets]
+    for k, raw in enumerate(c["ctrlbox"]):
+        b = Block(section, "common.ctrlbox", raw, f"common.ctrlbox[{k + 1}]")
+        if not b["Controller Set Switch"]:
+            for key in b.values:
+                b.skip(key)
+            continue
+        src, dst = b["Controller Set Source"], b["Controller Set Destination"]
+        shape = (b["Controller Set Ratio"] - 128, b["Controller Set Polarity"], b["Controller Set Curve Bank"],
+                 b["Controller Set Curve Type"])
+        b.skip("Controller Set Curve Parameter 1")
+        b.skip("Controller Set Curve Parameter 2")
+        if not (KNOB_FIRST <= src < KNOB_FIRST + 8 and PART_KNOB_FIRST <= dst < PART_KNOB_FIRST + 128):
+            add(section, DROPPED, b.label, "Controller Set Destination", "only Assignable Knobs driving Part knobs are converted", dst)
+            continue
+        part, knob = divmod(dst - PART_KNOB_FIRST, 8)
+        if part not in parts or f"knob:{knob + 1}" not in parts[part][1]:
+            continue  # that Part knob moves nothing converted
+        if shape != (64, 0, 0, 0):
+            # stored Part knob values equal the common knob's whatever the box, so its law is unknown
+            add(section, DROPPED, b.label, "Controller Set Ratio", "only the default +64 unipolar linear box is converted (as the knob itself)", shape[0])
+            continue
+        add(section, CONVERTED, b.label, "box")
+        knobs.setdefault(src - KNOB_FIRST + 1, []).append(target("control", 0.0, 1.0, control=parts[part][1][f"knob:{knob + 1}"]))
+    out, assignments, ids = [], [], {}
+    for n in sorted(knobs):
+        ids[n] = first_id + len(out)
+        out.append({"id": ids[n], "part": 0, "name": f"Assign {n}", "value": ctrl[f"Assignable Knob {n} Value"] / 1023,
+                    "targets": knobs[n]})
+        assignments.append({"control": f"knob:{n}", "kind": "control", "id": ids[n], "part": 0})
+    links = []
+    for n in range(1, 9):
+        linked = c1[f"Assignable Knob{n} Link Switch"]
+        left, right = sk[f"Assignable Knob {n} Destination Left Value"], sk[f"Assignable Knob {n} Destination Right Value"]
+        sk.skip(f"Assignable Knob {n} Destination Mid Value")
+        if linked and n in ids:
+            links.append(target("control", left / 1023, right / 1023, control=ids[n]))
+    if links:
+        if sk["Super Knob Mid Position"]:
+            add(section, APPROXIMATED, "common.superknob", "Super Knob Mid Position", "a target has one range: the mid values are left out", sk.peek("Super Knob Mid Position"))
+        out.append({"id": first_id + len(out), "part": 0, "name": "Super Knob", "value": sk["Super Knob Value"] / 1023, "targets": links})
+    for n in range(1, 9):
+        ctrl.skip(f"Assignable Knob {n} Value")
+    return out, assignments, ctrl, sk
