@@ -3,7 +3,7 @@ its report."""
 import os
 import sys
 
-from . import anx, arp, awm2, fmx, levels, oscairn, pfm
+from . import anx, arp, awm2, controls, fmx, levels, oscairn, pfm
 from .report import APPROXIMATED, Block, DROPPED, TODO, Report, add
 
 def ranges(lo, hi):
@@ -73,6 +73,7 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None):
         _lane(common, "common", lane, i)
 
     nodes, wires, parts, states, sounds, assets = [], [], [], {}, [], {}
+    perf_controls, perf_assignments = [], []
     sfz_written = []
     for index, p in enumerate(perf["parts"]):
         engine = pfm.ENGINES.get(p["engine"], str(p["engine"]))
@@ -85,12 +86,14 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None):
         if not p1["Part Switch"]:
             sec["target"] = "off"
             add(sec, DROPPED, "part.p1", "Part Switch", "the part is switched off", 0)
-            _finish_part(sec, p, pb)
+            _finish_part(sec, p, pb, boxes_read=False)
             continue
         mute = bool(p1["Mute Switch"])
         zones = [oscairn.zone(k, v) for k in ranges(p2["Note Limit Low"], p2["Note Limit High"])
                  for v in ranges(p2["Velocity Limit Low"], p2["Velocity Limit High"])]
-        level, pan = levels.part_level(p2["Volume"], perf_volume, p2["Dry Level"], p2["Pan"])
+        dry, pan_value = p2["Dry Level"], p2["Pan"]
+        level_of = lambda v: levels.part_level(v, perf_volume, dry, pan_value)[0]  # noqa: E731
+        level, pan = levels.part_level(p2["Volume"], perf_volume, dry, pan_value)
         if not levels.measured_dry_level(p2.peek("Dry Level")):
             add(sec, APPROXIMATED, "part.p2", "Dry Level", "between its measured values (0, 64, 100, 127)", p2.peek("Dry Level"))
         if p["engine"] != 2:  # Octet holds Note Shift itself
@@ -101,11 +104,14 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None):
         chain, origin = [], None
         if p["engine"] == 2:
             values = fmx.convert(p["fmx"], pb, sec, portamento_master, offsets, perf_shift)
+            boxes = controls.Part(sec, p["ctrlbox"], p2, [pfm.decode(o["sw"], "fmx.opsw") for o in p["fmx"]["op"]],
+                                  values, fmx.value_range, level_of)
             state = fmx.snapshot(values, pname, pname)
             ns = oscairn.NodeState(fmx.PLUGIN_ID, state)
             plugin_id = fmx.PLUGIN_ID
             # Octet holds these Part values itself (fmx.PART_P2/P3); the rest is Performance-level.
         elif p["engine"] == 3:
+            boxes = controls.Part(sec, p["ctrlbox"], p2, [], None, None, level_of)
             state = anx.convert(p["anx"], pb, sec, portamento_master, pname)
             ns = oscairn.NodeState(anx.PLUGIN_ID, state, pool=True, name=pname)
             plugin_id = anx.PLUGIN_ID
@@ -117,6 +123,7 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None):
             pb["lfo"].finish("the Part LFO is not converted for Oscairn Analog yet")
         else:
             plugin_id = None
+            boxes = controls.Part(sec, p["ctrlbox"], p2, [], None, None, level_of)
             groups = awm2.convert_elements(p["elements"], sec, waves) if p["engine"] == 0 else \
                 awm2.convert_drum(p["keys"], sec, waves)
             regions = sum(len(r) for _, r in groups)
@@ -173,10 +180,19 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None):
             sid = oscairn.stable_id("sound", source, str(index))
             sinfo = oscairn.info(sid, pname, f"{name}, part {index + 1}", [engine])
             sdoc = oscairn.sound_doc(sinfo, *snodes)
+            pcs, pas, scs, sas, _ = boxes.documents((key, skey), part_id, len(perf_controls) + 1)
+            perf_controls += pcs
+            perf_assignments += pas
+            sdoc["controls"], sdoc["assignments"] = scs, sas
             sounds.append((sdoc, sstates))
             origin = {"sound": sid, "revision": sinfo["revision"], "name": pname, "modified": False}
+        if not plugin_id:  # no Sound: only part level targets
+            pcs, pas, _, _, _ = boxes.documents((None, None), part_id, len(perf_controls) + 1)
+            perf_controls += pcs
+            perf_assignments += pas
         parts.append(oscairn.part(part_id, pname if plugin_id else f"{pname} (sample part, not converted yet)",
                                   chain, zones[:8], source=origin))
+        level = level_of(boxes.volume)  # the Part Volume with its controllers at rest
         parts[-1].update(mute=mute, level=level, pan=pan)
         if arps is not None and not arp_part:
             pb["arp"].finish("no arpeggio is selected in the part", whole=True)
@@ -184,6 +200,7 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None):
 
     doc = oscairn.performance_doc(oscairn.info(perf_id, name, f"Converted from {os.path.basename(source)}"),
                                   tempo, nodes, wires, parts)
+    doc["controls"], doc["assignments"] = perf_controls, perf_assignments
     return rep, (doc, states), sounds, assets
 
 
@@ -213,7 +230,7 @@ NO_EFFECT = {
 }
 
 
-def _finish_part(sec, p, pb):
+def _finish_part(sec, p, pb, boxes_read=True):
     for k, prefixes in NO_EFFECT.items():
         for key in pb[k].values:
             if key.startswith(prefixes):
@@ -224,7 +241,7 @@ def _finish_part(sec, p, pb):
         Block(sec, f"part.ins.{i}", b).finish("insertion effects are not converted yet", whole=True)
     for i, b in enumerate(p["scenes"]):
         Block(sec, "part.scene", b, f"part.scene[{i + 1}]").finish("scenes are not converted yet", whole=True)
-    for i, b in enumerate(p["ctrlbox"]):
-        Block(sec, "part.ctrlbox", b, f"part.ctrlbox[{i + 1}]").finish("controller assignments are not converted yet", whole=True)
+    for i, b in enumerate(p["ctrlbox"] if not boxes_read else []):
+        Block(sec, "part.ctrlbox", b, f"part.ctrlbox[{i + 1}]").finish("the part is switched off", whole=True)
     for i, lane in enumerate(p["lanes"]):
         _lane(sec, "part", lane, i)

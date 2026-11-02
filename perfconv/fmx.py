@@ -282,6 +282,11 @@ OP_RANGES = {
 }
 
 
+def value_range(pid):
+    """Octet's range of a parameter the converter writes."""
+    return RANGES[pid] if pid < 1000 else OP_RANGES[pid % 1000]
+
+
 def _apply(values, block, rows, base=0):
     for key, pid, offset in rows:
         values[base + pid] = block[key] - offset
@@ -310,14 +315,16 @@ def convert(f, pb, section, portamento_master, offsets=None, note_shift=0):
         _apply(values, op, OPERATOR, 1000 * n)
         # Controller sensitivities act through the controller sets, which are Performance-level.
         op.drop("Pitch Controller Sensitivity", "controller sets are not converted yet")
-        op.drop("Level Controller Sensitivity", "controller sets are not converted yet")
+        op.drop("Level Controller Sensitivity", "not measured: boxes reach the operator as at the default 7")
         op.finish()
         sw = Block(section, "fmx.opsw", o["sw"], f"fmx.opsw[{n}]")
         for b in range(3):
             values[1000 * n + 63 + b] = sw[f"LFO Box {b + 1} Switch"]
         for k in list(sw.values):
-            if "Controller Set" in k:
-                sw.drop(k, "controller sets are not converted yet")
+            if k.startswith("Controller Set"):
+                sw.skip(k)  # which boxes reach the operator: read with the boxes (controls.py)
+            elif "Controller Set" in k:
+                sw.drop(k, "key controller sets are not converted yet")
         sw.finish()
 
     # Part-level values the engine holds.

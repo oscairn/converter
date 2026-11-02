@@ -1,0 +1,202 @@
+"""Controller boxes, Assignable Knobs and the Super Knob -> Oscairn controls (RFC 0011's control
+tree, docs/performance-format.md: `controls` and `assignments`).
+
+The law, measured on the reference with an FM-X sine probe (a Part box from Assignable Knob 1,
+the knob stored at 0-1023, ratios -128..+127): a box moves its destination by
+s x ratio x c(x) in the destination's own units, x being the source's position from 0 to 1 and
+c = 2x for a unipolar box and 2x - 1 for a bipolar one; the result stops at the destination's
+range. s is measured per destination (SCALE); destinations without one are reported, not
+guessed. Only the linear preset curve was measured; boxes with other curves use it and are
+reported as approximated.
+
+What a converted Performance holds:
+- each Part's Assignable Knobs used by its boxes as part controls at their stored positions, the
+  Sound's own `knob:N` assignments; the mod wheel, ribbon, foot controllers and foot switch as
+  part controls at rest with their physical assignments;
+- every box's effect at its source's stored or resting position folded into the engine state
+  and the Part level, since controls are not applied when a Performance loads;
+- each box as a target of its source's control: engine parameters relative to their value
+  without the box, the Part Volume as the part's level;
+"""
+import math
+
+from .report import APPROXIMATED, CONVERTED, DROPPED, Block, add
+
+# Destination number -> s (destination units per ratio unit at c = 1).
+# Part Volume (0-127), FM-X OP1-8 Output Level (0-99), FM-X Filter Cutoff (0-1023).
+SCALE = {55: 1.0, 106: 0.75, 102: 8.0}
+PART_VOLUME, OP_LEVEL, FMX_CUTOFF = 55, 106, 102
+# Sources a part control stands for: physical control, name, resting position (None: unknown).
+PHYSICAL = {1: ("wheel:2", "Mod Wheel", 0.0), 3: ("pedal:1", "Foot Controller 1", None),
+            4: ("pedal:2", "Foot Controller 2", None), 5: ("footswitch:1", "Foot Switch", 0.0),
+            6: ("strip:1", "Ribbon", 0.5)}
+KNOB_FIRST = 8  # sources 8-15: Assignable Knobs 1-8
+# Oscairn's target curves (MacroTarget::map).
+CURVES = {"linear": lambda x: x, "exponential": lambda x: math.expm1(4 * x) / math.expm1(4),
+          "logarithmic": lambda x: math.log1p(math.expm1(4) * x) / 4, "s-curve": lambda x: x * x * (3 - 2 * x)}
+
+
+def offset(scale, ratio, x, bipolar):
+    return scale * ratio * ((2 * x - 1) if bipolar else 2 * x)
+
+
+def target(kind, start, end, relative=False, base=0.0, curve="linear", **where):
+    t = {"kind": kind, **where, "start": start, "end": end, "curve": curve, "relative": relative, "base": base, "offIn": []}
+    return t
+
+
+def _clamp01(v):
+    return min(1.0, max(0.0, v))
+
+
+def relative_target(node, param, lo, hi, p0, k_units, bipolar, section, label):
+    """A relative parameter target moving `param` by k_units x c(x) around p0 (its value without
+    the box): base and span as fractions of its range."""
+    span = hi - lo
+    k = k_units / span
+    p = (p0 - lo) / span
+    base, width = (p, 2 * k) if bipolar else (p + k, 2 * k)
+    if not 0 <= base <= 1 or abs(width) > 1:
+        add(section, APPROXIMATED, label, str(param), "its range in Oscairn's relative control is narrower", round(k_units, 3))
+    base, width = _clamp01(base), max(-1.0, min(1.0, width))
+    return target("parameter", 0.5 - width / 2, 0.5 + width / 2, relative=True, base=base, node=node, param=param)
+
+
+def best_curve(fn, start, end):
+    """The Oscairn curve whose shape from start to end is closest to fn(x)."""
+    if end == start:
+        return "linear"
+    xs = [i / 20 for i in range(21)]
+    err = {name: sum((start + (end - start) * c(x) - fn(x)) ** 2 for x in xs) for name, c in CURVES.items()}
+    return min(err, key=err.get)
+
+
+class Part:
+    """One Part's boxes. `values`/`ranges`: the engine's parameters (Octet's values by ID) or None;
+    `level_of(volume)`: the part's level at a Part Volume."""
+
+    def __init__(self, section, boxes, p2, opsw, values, ranges, level_of):
+        self.section, self.p2, self.values, self.ranges, self.level_of = section, p2, values, ranges, level_of
+        self.volume = p2.peek("Volume")
+        self.controls = {}  # source -> control
+        self.assignments = []  # (physical, source)
+        self.level_target = None
+        rest, moved = {}, {}  # param -> summed rest offset; param -> number of boxes
+        volume_boxes = []
+        for k, raw in enumerate(boxes):
+            b = Block(section, "part.ctrlbox", raw, f"part.ctrlbox[{k + 1}]")
+            if not b["Controller Set Switch"]:
+                for key in b.values:
+                    b.skip(key)
+                continue
+            src, dst, bipolar, ratio = (b["Controller Set Source"], b["Controller Set Destination"],
+                                        bool(b["Controller Set Polarity"]), b["Controller Set Ratio"] - 128)
+            curve = (b["Controller Set Curve Bank"], b["Controller Set Curve Type"])
+            b.skip("Controller Set Curve Parameter 1")
+            b.skip("Controller Set Curve Parameter 2")
+            params = self._params(dst, k, opsw)
+            if params is None and dst != PART_VOLUME:
+                add(section, DROPPED, b.label, "Controller Set Destination", "no measured law for this destination yet", dst)
+                continue
+            control, x = self._source(src, b)
+            if control is None:
+                add(section, DROPPED, b.label, "Controller Set Source", "no Oscairn control stands for this source", src)
+                continue
+            if curve != (0, 0):
+                add(section, APPROXIMATED, b.label, "Controller Set Curve Type", "only the linear preset curve is measured", f"{curve[0]}:{curve[1]}")
+            add(section, CONVERTED, b.label, "box")
+            if dst == PART_VOLUME:
+                volume_boxes.append((control, x, ratio, bipolar))
+                continue
+            for node_param, lo, hi in params:
+                p0 = values[node_param]
+                k_units = SCALE[dst] * ratio
+                if x is not None:
+                    rest[node_param] = rest.get(node_param, 0) + offset(SCALE[dst], ratio, x, bipolar)
+                moved[node_param] = moved.get(node_param, 0) + 1
+                control["targets"].append(("param", node_param, lo, hi, p0, k_units, bipolar, b.label))
+        for param, n in moved.items():
+            if n > 1:
+                add(section, APPROXIMATED, "part.ctrlbox", str(param), "several boxes move it: Oscairn's last-moved control sets it", n)
+        for param, d in rest.items():
+            lo, hi = self.ranges(param)
+            v = values[param] + d
+            if not lo <= round(v) <= hi:
+                add(section, APPROXIMATED, "part.ctrlbox", str(param), f"its stored controllers take it past {lo}..{hi}", round(v, 2))
+            values[param] = min(hi, max(lo, round(v)))
+        self._volume(volume_boxes)
+
+    def _params(self, dst, box, opsw):
+        """[(engine parameter, lo, hi)] a destination moves, or None."""
+        if self.values is None:
+            return None
+        if dst == OP_LEVEL:
+            ops = [n for n, sw in enumerate(opsw, 1) if sw[f"Controller Set {box + 1} Switch"]]
+            return [(1000 * n + 51, *self.ranges(1000 * n + 51)) for n in ops]
+        if dst == FMX_CUTOFF:
+            return [(61, *self.ranges(61))]
+        return None
+
+    def _source(self, src, b):
+        """(control, resting position) for a source, or (None, None)."""
+        if KNOB_FIRST <= src < KNOB_FIRST + 8:
+            n = src - KNOB_FIRST + 1
+            stored = self.p2.peek(f"Assignable Knob {n} Value")
+            key = f"knob:{n}"
+            if key not in self.controls:
+                self.controls[key] = {"name": f"Assign {n}", "value": stored / 1023, "targets": []}
+                self.assignments.append((key, key))
+            return self.controls[key], stored / 1023
+        if src in PHYSICAL:
+            physical, name, rest = PHYSICAL[src]
+            if physical not in self.controls:
+                self.controls[physical] = {"name": name, "value": rest if rest is not None else 0.0, "targets": []}
+                self.assignments.append((physical, physical))
+            if rest is None:
+                add(self.section, APPROXIMATED, b.label, "Controller Set Source", "its resting position is not known: taken as 0", src)
+                return self.controls[physical], 0.0
+            return self.controls[physical], rest
+        return None, None
+
+    def _volume(self, boxes):
+        """Part Volume boxes: the level at rest, and a part level target for the first one."""
+        if not boxes:
+            return
+        v = self.volume + sum(offset(1.0, r, x, bi) for _, x, r, bi in boxes)
+        self.volume = min(127, max(0, round(v)))
+        if len(boxes) > 1:
+            add(self.section, APPROXIMATED, "part.ctrlbox", "Part Volume", "several boxes move it: Oscairn's last-moved control sets it", len(boxes))
+        control, _, ratio, bipolar = boxes[0]
+        others = sum(offset(1.0, r, x, bi) for c, x, r, bi in boxes[1:])
+        base = self.p2.peek("Volume") + others
+
+        def level(x):
+            return self.level_of(min(127, max(0, round(base + offset(1.0, ratio, x, bipolar)))))
+        start, end = _clamp01(level(0.0)), _clamp01(level(1.0))
+        curve = best_curve(level, start, end)
+        add(self.section, APPROXIMATED, "part.ctrlbox", "Part Volume", f"moving it, the level follows Oscairn's {curve} curve between its ends", ratio)
+        control["targets"].append(("level", start, end, curve))
+
+    def documents(self, node, part_id, first_id):
+        """(Performance controls, Performance assignments, Sound controls, Sound assignments,
+        {source: Performance control ID}). `node`: (Performance node key, Sound node key)."""
+        pcs, pas, scs, sas, ids = [], [], [], [], {}
+        for i, (src, c) in enumerate(self.controls.items()):
+            pid, sid = first_id + i, i + 1
+            ids[src] = pid
+            pt, st = [], []
+            for t in c["targets"]:
+                if t[0] == "param":
+                    _, param, lo, hi, p0, k_units, bipolar, label = t
+                    pt.append(relative_target(node[0], param, lo, hi, p0, k_units, bipolar, self.section, label))
+                    st.append({**pt[-1], "node": node[1]})
+                else:
+                    _, start, end, curve = t
+                    pt.append(target("partLevel", start, end, curve=curve, part=part_id))
+            pcs.append({"id": pid, "part": part_id, "name": c["name"], "value": c["value"], "targets": pt})
+            scs.append({"id": sid, "part": 0, "name": c["name"], "value": c["value"], "targets": st})
+        for physical, src in self.assignments:
+            pas.append({"control": physical, "kind": "control", "id": ids[src], "part": part_id})
+            sas.append({"control": physical, "kind": "control", "id": list(self.controls).index(src) + 1})
+        return pcs, pas, scs, sas, ids
+
