@@ -170,8 +170,8 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True)
             astate, phrases = arp.convert(pb, perf_arp, sec, arps, add, APPROXIMATED, DROPPED, drum=p["engine"] == 1)
             refs = []
             for slot, phrase_name, text in phrases:
-                file_name = (oscairn._UNSAFE.sub("_", phrase_name or "").strip()[:80] or f"Arp {slot + 1}") + ".ophr"
-                ref, path = oscairn.asset(file_name, text.encode())
+                ref, path = arp.phrase_asset(slot, phrase_name, text)
+                ref["optional"] = True  # the arpeggiator embeds its phrases
                 assets[path] = text.encode()
                 if ref not in refs:
                     refs.append(ref)

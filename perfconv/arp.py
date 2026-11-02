@@ -57,6 +57,8 @@ Events are MIDI-like: a variable-length delta, a status byte (running status app
 import os
 import struct
 
+from . import oscairn
+
 PLUGIN_ID = "org.oscairn.arpeggiator"
 PLUGIN_FILE = "oscairn-arpeggiator.clap"
 
@@ -378,12 +380,22 @@ SLOT_VELOCITY, SLOT_GATE = 29, 37
 
 
 def state(values, slots):
-    """The plugin's state text: {parameter ID: value} and {slot 0-7: phrase text}."""
+    """The plugin's state text: {parameter ID: value} and {slot 0-7: phrase text}. Each phrase is
+    also named as the library asset it is a copy of (`asset` line), which the plugin resolves on
+    load and falls back from to the embedded text when it is missing."""
     out = "oscairn-arpeggiator 1\n" + "".join("param %d %d\n" % (k, v) for k, v in sorted(values.items()))
-    for s, text in sorted(slots.items()):
+    for s, (name, text) in sorted(slots.items()):
+        ref, _ = phrase_asset(s, name, text)
         b = text.encode()
+        out += "asset %d %s %s %s\n" % (s, ref["library"], ref["sha256"], ref["path"])
         out += "slot %d %d\n" % (s, len(b)) + text + "\n"
     return out
+
+
+def phrase_asset(slot, name, text):
+    """A phrase as an archive asset: (reference, path in the archive)."""
+    file_name = (oscairn._UNSAFE.sub("_", name or "").strip()[:80] or f"Arp {slot + 1}") + ".ophr"
+    return oscairn.asset(file_name, text.encode())
 
 
 def has_arpeggio(arp_block):
@@ -454,7 +466,7 @@ def convert(pb, perf, sec, library, add, approximated, dropped, drum=False):
         if text is None:
             add(sec, dropped, "part.arp", f"Arp {n} Number", "; ".join(problems), number)
             continue
-        slots[n - 1] = text
+        slots[n - 1] = (name, text)
         phrases.append((n - 1, name, text))
         for why in problems:
             add(sec, approximated if why.startswith("style") else dropped, "part.arp", f"Arp {n} Number",

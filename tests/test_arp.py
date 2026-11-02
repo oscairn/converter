@@ -1,3 +1,4 @@
+import hashlib
 """Arpeggios: synthetic .arp files and indexes built from the layout in perfconv/arp.py."""
 import io
 import json
@@ -240,6 +241,10 @@ class Convert(unittest.TestCase):
         with zipfile.ZipFile(os.path.join(out, "Converted Performances.olib")) as z:
             manifest = json.loads(z.read("library.json"))
             for r in refs:
+                # optional: the arpeggiator plays its embedded copy when the asset is missing
+                self.assertIs(r["optional"], True)
+                self.assertTrue(any(ln.startswith("asset ") and ln.endswith(f" user {r['sha256']} {r['path']}")
+                                    for ln in state.splitlines()))
                 self.assertIn("Assets/" + r["path"], manifest["files"])
                 self.assertTrue(z.read("Assets/" + r["path"]).startswith(b"oscairn-phrase 1\n"))
         sound = [s for s in os.listdir(os.path.join(lib, "Sounds")) if s.startswith("Lead")][0]
@@ -270,4 +275,7 @@ class Convert(unittest.TestCase):
 
 class State(unittest.TestCase):
     def test_state_text(self):
-        self.assertEqual(arp.state({2: 1, 1: 0}, {3: "x\n"}), "oscairn-arpeggiator 1\nparam 1 0\nparam 2 1\nslot 3 2\nx\n\n")
+        h = hashlib.sha256(b"x\n").hexdigest()
+        self.assertEqual(arp.state({2: 1, 1: 0}, {3: ("My Arp", "x\n")}),
+                         "oscairn-arpeggiator 1\nparam 1 0\nparam 2 1\n"
+                         f"asset 3 user {h} {h[:16]}/My Arp.ophr\nslot 3 2\nx\n\n")
