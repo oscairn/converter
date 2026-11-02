@@ -49,6 +49,7 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None):
     c2.drop("Performance Pan", "unmeasured, and Oscairn has no Performance pan")
     # Performance offsets add to each Part's (unmeasured: taken as a sum); Octet holds these.
     offsets = {part: c2.peek(key) - 64 for key, part in fmx.COMMON_OFFSETS.items()}
+    perf_shift = c2["Performance Note Shift"] - 64  # added to every Part's
     others = any(q["engine"] not in (2, 255) and pfm.decode(q["p1"], "part.p1")["Part Switch"] for q in perf["parts"])
     for key in fmx.COMMON_OFFSETS:
         c2.drop(key, "applied to FM-X Parts only") if others else c2.skip(key)
@@ -93,13 +94,13 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None):
         if not levels.measured_dry_level(p2.peek("Dry Level")):
             add(sec, APPROXIMATED, "part.p2", "Dry Level", "between its measured values (0, 64, 100, 127)", p2.peek("Dry Level"))
         if p["engine"] != 2:  # Octet holds Note Shift itself
-            shift = p3["Note Shift"] - 64
+            shift = p3["Note Shift"] - 64 + perf_shift
             if shift:
                 zones = [{**z, "transpose": shift} for z in zones]
         part_id = len(parts) + 1
         chain, origin = [], None
         if p["engine"] == 2:
-            values = fmx.convert(p["fmx"], pb, sec, portamento_master, offsets)
+            values = fmx.convert(p["fmx"], pb, sec, portamento_master, offsets, perf_shift)
             state = fmx.snapshot(values, pname, pname)
             ns = oscairn.NodeState(fmx.PLUGIN_ID, state)
             plugin_id = fmx.PLUGIN_ID

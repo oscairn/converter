@@ -220,7 +220,7 @@ RANGES = {
     241: (-64, 63),
     242: (-64, 63),
     243: (-64, 63),
-    244: (-48, 48),
+    244: (-127, 127),
     245: (-128, 127),
     246: (-99, 99),
     247: (-99, 99),
@@ -229,8 +229,8 @@ RANGES = {
     250: (-99, 99),
     251: (-99, 99),
     252: (-99, 99),
-    253: (-48, 24),
-    254: (-48, 24),
+    253: (-127, 127),
+    254: (-127, 127),
     255: (0, 1),
     256: (0, 1),
     257: (0, 1),
@@ -287,7 +287,7 @@ def _apply(values, block, rows, base=0):
         values[base + pid] = block[key] - offset
 
 
-def convert(f, pb, section, portamento_master, offsets=None):
+def convert(f, pb, section, portamento_master, offsets=None, note_shift=0):
     """f: the part's FM-X engine data (raw blocks); pb: its part blocks (report.Block by name:
     p1, p2, p3, lfo), shared with the Performance converter. Returns the values by Octet ID.
     Engine parameters Octet cannot hold are reported dropped."""
@@ -331,6 +331,7 @@ def convert(f, pb, section, portamento_master, offsets=None):
     for key, pid, _ in PART_P2:
         values[pid] += (offsets or {}).get(key, 0)  # clamped below with the rest
     _apply(values, pb["p3"], PART_P3)
+    values[244] += note_shift  # the Performance's, added to the Part's
     lfo = pb["lfo"]
     _apply(values, lfo, PART_LFO)
     for d in range(3):

@@ -87,8 +87,10 @@ class Mapping(unittest.TestCase):
     def test_out_of_range_values_are_clamped_and_reported(self):
         p = fx.part(2)
         fx.set_values(p, ("p3",), "part.p3", Note_Shift=127)
-        values, sec = convert(p)
-        self.assertEqual(values[244], 48)
+        sec = section()
+        pb = {k: Block(sec, "part." + k, p[k]) for k in ("p1", "p2", "p3", "lfo")}
+        values = fmx.convert(p["fmx"], pb, sec, 0, note_shift=100)  # 63 + 100
+        self.assertEqual(values[244], 127)
         self.assertTrue(any(i["status"] == "approximated" and i["param"] == "244" for i in sec["items"]))
 
 
@@ -146,3 +148,20 @@ class PerformanceOffsets(unittest.TestCase):
         fx.set_values(perf, ("common", "c2"), "common.c2", _={"Resonance": 64 - 3})
         rep, _, _, _ = performance.convert(pfm.write(perf), "x.pfm", Waves(None, None, []), performance.Plugins(), None, None)
         self.assertEqual([(i["status"], i["param"]) for i in rep.items if i["param"] == "Resonance"], [("dropped", "Resonance")])
+
+    def test_performance_note_shift_adds_and_ranges_reach_127(self):
+        from perfconv import performance
+        from perfconv.waves import Waves
+        q, a = fx.part(2), fx.part(3)
+        for x in (q, a):
+            fx.set_values(x, ("p3",), "part.p3", _={"Note Shift": 64 + 40})
+        fx.set_values(q, ("p3",), "part.p3", _={"Pitch Bend Range Upper": 64 + 30})
+        perf = fx.performance(q, a)
+        fx.set_values(perf, ("common", "c2"), "common.c2", _={"Performance Note Shift": 64 + 30})
+        rep, (doc, states), _, _ = performance.convert(pfm.write(perf), "x.pfm", Waves(None, None, []),
+                                                      performance.Plugins(), None, None)
+        text = states["node-1"].state
+        values = {int(x): int(y) for x, y in (ln.split()[1:] for ln in text.splitlines() if ln.startswith("p "))}
+        self.assertEqual((values[244], values[253]), (70, 30))  # past the reference's 48 and 24, not clamped
+        self.assertEqual(doc["parts"][1]["input"]["zones"][0]["transpose"], 70)
+        self.assertFalse([i for i in rep.items if i["param"] == "Performance Note Shift"])
