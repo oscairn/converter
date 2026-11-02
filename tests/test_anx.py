@@ -128,6 +128,14 @@ class TenthSession(unittest.TestCase):
         self.assertEqual(set(anx.OPTIONS), {"analogEnvelopeAttackClamp", "vcaVelocityAmplitudeLaw", "saturatorAlgebraicCurve",
                                             "lfoLongRelease", "filterCutoffRateMatch"})
 
+    def test_amp_velocity_sensitivity_to_255(self):
+        for s, gain in ((192, -24.0), (224, -48.0), (254, -768.0), (255, -1536.0)):
+            p = fx.part(3)
+            fx.set_values(p, ("anx", "common"), "anx.common", _={"Amplitude Level Velocity Sensitivity": 256 + s})
+            v, _, sec = convert(p)
+            self.assertAlmostEqual(v("a_vca_velsense"), gain, 6)
+            self.assertFalse([i for i in sec["items"] if i["param"] == "Amplitude Level Velocity Sensitivity"])
+
 
 class Patch(unittest.TestCase):
     def test_modulation_sources_as_stored(self):

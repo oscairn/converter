@@ -242,11 +242,8 @@ def convert(a, pb, section, portamento_master, name):
     lvl = c["Amplitude Level"]
     patch.set("a_vca_level", table("ampLevel", lvl, section, "anx.common", "Amplitude Level") + vca_gain_db)
     s = c["Amplitude Level Velocity Sensitivity"] - 256
-    if s > 0:  # plan 10, ninth session: Velocity > VCA Gain = -12 k dB, k = 2^((S - 128)/64)
-        g = -12 * 2 ** ((s - 128) / 64)
-        patch.set("a_vca_velsense", max(-48.0, g))
-        if g < -48:
-            add(section, APPROXIMATED, "anx.common", "Amplitude Level Velocity Sensitivity", "clamped to -48 dB", s)
+    if s > 0:  # Velocity > VCA Gain = -12 k dB: k = 2^((S - 128)/64), 128 / (256 - S) above +192 (plan 10, ninth and tenth sessions)
+        patch.set("a_vca_velsense", -12 * (2 ** ((s - 128) / 64) if s <= 192 else 128 / (256 - s)))
     elif s < 0:
         add(section, DROPPED, "anx.common", "Amplitude Level Velocity Sensitivity", "negative sensitivity not covered (plan 10, ninth session)", s)
     patch.set("a_env1_attack", table("ampAttack", c["Amplitude EG Attack Time"], section, "anx.common", "Amplitude EG Attack Time"))
