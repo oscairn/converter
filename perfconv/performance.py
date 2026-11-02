@@ -124,8 +124,10 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True)
             values = fmx.convert(p["fmx"], pb, sec, portamento_master, offsets, perf_shift)
             boxes = controls.Part(sec, p["ctrlbox"], p2, [pfm.decode(o["sw"], "fmx.opsw") for o in p["fmx"]["op"]],
                                   values, fmx.value_range, level_of)
-            state = fmx.snapshot(values, pname, pname)
-            ns = oscairn.NodeState(fmx.PLUGIN_ID, state, pool=fmx.PLUGIN_ID not in oscairn.NATIVE_CONTEXTS, name=pname)
+            pooled = fmx.PLUGIN_ID not in oscairn.NATIVE_CONTEXTS
+            # pooled, each instance loads Octet's plain CLAP state (the patch); its contexts form needs draft 5
+            state = fmx.patch_text(values, pname) if pooled else fmx.snapshot(values, pname, pname)
+            ns = oscairn.NodeState(fmx.PLUGIN_ID, state, pool=pooled, name=pname)
             plugin_id = fmx.PLUGIN_ID
             # Octet holds these Part values itself (fmx.PART_P2/P3); the rest is Performance-level.
         elif p["engine"] == 3:

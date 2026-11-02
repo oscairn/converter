@@ -96,6 +96,8 @@ class Documents(unittest.TestCase):
                 node = next(n for n in doc["nodes"] if n["key"] == key)
                 instrument = not node["inputs"] and node["outputs"] and not node["noteOutputs"]
                 self.assertEqual(ns.pool, bool(instrument), (engine, node["plugin"]["id"]))
+                if node["plugin"]["id"] == "org.oscairn.fm":  # each pooled instance takes Octet's plain state
+                    self.assertFalse(ns.state.startswith("octet-contexts"))
 
     def test_schema_when_available(self):
         try:
