@@ -25,7 +25,7 @@ parameter (ID 1) first and each mode's parameter i as ID mode << 8 | i.
 import math
 
 from . import pfm
-from .report import APPROXIMATED, Block, add
+from .report import APPROXIMATED, DROPPED, Block, add
 
 PLUGIN_FILE = "oscairn-effects.clap"
 EQ = "org.oscairn.effects.eq"
@@ -223,3 +223,68 @@ def part(sec, p, pb):
         for k in TWO_BAND_KEYS:
             p3.skip(k)
     return chain
+
+
+MASTER_KEYS = [("Master EQ Low Gain", "Master EQ Low Frequency", "Master EQ Low Q", "Master EQ Low Shape")] + \
+    [(f"Master EQ {b} Gain", f"Master EQ {b} Frequency", f"Master EQ {b} Q", None) for b in ("Low Mid", "Mid", "High Mid")] + \
+    [("Master EQ High Gain", "Master EQ High Frequency", "Master EQ High Q", "Master EQ High Shape")]
+
+
+def send_gain(v):
+    """A send or return level as a gain. shortcut: not measured; taken as the Part Volume's law,
+    40 log10(v / 127) dB, until the send and return laws are measured."""
+    return (v / 127) ** 2
+
+
+def common(sec, c, c1, c2):
+    """The Performance's effects: {"master": master EQ state or None, "reverb"/"variation": (type,
+    state or None, return gain, pan value) or None}. Blocks are read and finished here."""
+    out = {"master": None, "reverb": None, "variation": None}
+    meq = Block(sec, "common.meq", c["meq"])
+    if c1["Master EQ Switch"] and any(meq.peek(k[0]) != 64 for k in MASTER_KEYS):
+        values, clamped = master_eq([(meq[g], meq[f], meq[q], meq[s] if s else None) for g, f, q, s in MASTER_KEYS])
+        _clamped(sec, "common.meq", clamped)
+        out["master"] = state(EQ, MASTER_EQ, values)
+    meq.finish("the Master EQ is off or flat" if not out["master"] else "")
+    mfx = Block(sec, "common.mfx", c["mfx"])
+    if c1["Master Effect Switch"]:
+        t = mfx["Master Effect Type"]
+        add(sec, DROPPED, "common.mfx", "Master Effect Type", f"type {type_name(t)} is not built in the effects plugins yet", t)
+        mfx.finish("the Master Effect is not built yet", whole=True)
+    else:
+        mfx.finish("the Master Effect is off", whole=True)
+    for key in ("Master Effect Side Chain Part", "Master Effect Envelope Follower Gain",
+                "Master Effect Envelope Follower Attack", "Master Effect Envelope Follower Release"):
+        c2.drop(key, "the Master Effect is not built yet")
+    rot = Block(sec, "common.rotary", c["rotary"])
+    if c2["VCM Rotary Speaker Switch"]:
+        rot.finish(f"type {type_name(rot.peek('VCM Rotary Speaker Type'))} is not built in the effects plugins yet",
+                   whole=True)
+    else:
+        for key in rot.values:
+            rot.skip(key)
+    for kind, name in (("reverb", "Reverb"), ("variation", "Variation")):
+        b = Block(sec, "common." + kind, c[kind])
+        t = b.peek(f"{name} Type")
+        gain, pan = send_gain(c2[f"{name} Return"]), c2[f"{name} Pan"]
+        if not c1[f"{name} Switch"] or not t:
+            for key in b.values:
+                b.skip(key)
+            continue
+        built = None
+        if kind == "variation" and t == VCM_EQ_501:
+            b.skip("Variation Type")
+            b.skip("Variation Preset Number")
+            values, clamped = five_band([b[f"Variation Parameter {n}"] for n in range(1, 15)])
+            _clamped(sec, b.label, clamped)
+            built = state(EQ, FIVE_BAND, values)
+            add(sec, APPROXIMATED, "common.c2", "Variation Return", "the send and return laws are not measured yet",
+                c2.peek("Variation Return"))
+            b.finish("unused by this type")
+        else:
+            b.skip(f"{name} Type")
+            add(sec, DROPPED, b.label, f"{name} Type", f"type {type_name(t)} is not built in the effects plugins yet; "
+                "its bus is kept, muted and without sends", t)
+            b.finish(f"the {name} is not built yet", whole=True)
+        out[kind] = (t, built, gain, pan)
+    return out

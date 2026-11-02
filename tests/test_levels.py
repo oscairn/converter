@@ -64,7 +64,7 @@ class InThePerformance(unittest.TestCase):
         perf = fx.performance(loud, quiet)
         fx.set_values(perf, ("common", "c2"), "common.c2", Performance_Volume=64)
         rep, doc = self.convert(perf)
-        a, b = doc["parts"]
+        a, b = [p for p in doc["parts"] if p["input"]["kind"] != "bus"]
         self.assertAlmostEqual(db(a["level"]), -12.00)
         self.assertAlmostEqual(a["pan"], -1.0)
         self.assertEqual(b["level"], 0.0)  # stored at volume 0: silent

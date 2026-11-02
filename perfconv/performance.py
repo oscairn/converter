@@ -58,10 +58,16 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True)
     perf_arp = arp.common_settings(c1, c2, carp) if arps else None
     for n in range(1, 9):
         c1.skip(f"Assignable Knob{n} Link Switch")  # read with the Super Knob (controls.common)
+    fx = effects.common(common, c, c1, c2) if with_effects else None
+    if fx and not fx["reverb"]:
+        c2.skip("Send Variation To Reverb")
+    elif fx:
+        c2.drop("Send Variation To Reverb", "the Reverb type is not built yet")
     for b in (c1, c2):
         b.finish("not converted yet")
     carp.finish(_why("arp"), whole=True)
-    for key in ("reverb", "variation", "rotary", "meq", "mfx", "msq", "ad", "usb", "sklane"):
+    for key in ("msq", "ad", "usb", "sklane") if fx else ("reverb", "variation", "rotary", "meq", "mfx", "msq", "ad",
+                                                         "usb", "sklane"):
         Block(common, "common." + key, c[key]).finish(_why(key), whole=True)
     for i, b in enumerate(c["ins"]):
         Block(common, f"common.ins.{i}", b).finish("A/D input insertion effects are not converted yet", whole=True)
@@ -73,7 +79,7 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True)
     for i, lane in enumerate(c["lanes"]):
         _lane(common, "common", lane, i)
 
-    nodes, parts, states, sounds, assets, inner_zones = [], [], {}, [], {}, {}
+    nodes, parts, states, sounds, assets, inner_zones, part_sends = [], [], {}, [], {}, {}, {}
     perf_controls, perf_assignments, knob_ids = [], [], {}
     sfz_written = []
     for index, p in enumerate(perf["parts"]):
@@ -95,6 +101,18 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True)
         dry, pan_value = p2["Dry Level"], p2["Pan"]
         level_of = lambda v: levels.part_level(v, perf_volume, dry, pan_value)[0]  # noqa: E731
         level, pan = levels.part_level(p2["Volume"], perf_volume, dry, pan_value)
+        sends = []
+        if fx:  # Oscairn's sends are after the part's fader, which holds its Dry Level and pan
+            dry_pan = levels.part_level(127, 127, dry, pan_value)[0]
+            for kind, key in (("reverb", "Reverb Send"), ("variation", "Variation Send")):
+                if not fx[kind] or not fx[kind][1]:
+                    p2.drop(key, f"the {kind.capitalize()} is off" if not fx[kind] else
+                            f"the {kind.capitalize()} type is not built yet")
+                elif p2[key] and not dry_pan:
+                    add(sec, DROPPED, "part.p2", key, "at Dry Level 0 Oscairn's send after the fader is silent", p2.peek(key))
+                elif p2.peek(key):
+                    sends.append((kind, effects.send_gain(p2.peek(key)) / dry_pan))
+                    add(sec, APPROXIMATED, "part.p2", key, "the send law is not measured yet", p2.peek(key))
         if not levels.measured_dry_level(p2.peek("Dry Level")):
             add(sec, APPROXIMATED, "part.p2", "Dry Level", "between its measured values (0, 64, 100, 127)", p2.peek("Dry Level"))
         if p["engine"] != 2:  # Octet holds Note Shift itself
@@ -214,6 +232,7 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True)
                                   chain, zones[:8], source=origin))
         level = level_of(boxes.volume)  # the Part Volume with its controllers at rest
         parts[-1].update(mute=mute, level=level, pan=pan)
+        part_sends[part_id] = sends
         if arps is not None and not arp_part:
             pb["arp"].finish("no arpeggio is selected in the part", whole=True)
         _finish_part(sec, p, pb, effects_read=bool(plugin_id) and with_effects)
@@ -223,6 +242,8 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True)
     perf_assignments += pas
     ctrl.finish("not converted yet")
     sk.finish("the Super Knob's motion sequence is not converted yet", whole=True)
+    if fx:
+        _buses(fx, parts, part_sends, nodes, states, plugins)
     wires = oscairn.part_wires(parts, nodes)
     for w in wires:  # shortcut: Oscairn keeps no zones on a wire inside a chain once the part is edited
         w["zones"] = inner_zones.get((w["part"], w["from"], w["to"]), w["zones"]) if w["kind"] == "notes" else w["zones"]
@@ -230,6 +251,42 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True)
                                   tempo, nodes, wires, parts)
     doc["controls"], doc["assignments"] = perf_controls, perf_assignments
     return rep, (doc, states), sounds, assets
+
+
+def _buses(fx, parts, part_sends, nodes, states, plugins):
+    """Reverb and Variation as shared buses fed by the parts' sends, and the Master EQ on a bus every
+    part and both of them play through (RFC 0016). A bus whose type is not built yet is kept muted,
+    with no sends, to mark it."""
+    # TODO: node roles (reverb, variation, master-eq ...) once the Performance format has them
+    def bus(name, label, state, level=1.0, pan=0.0, mute=False):
+        part_id = len(parts) + 1
+        chain = []
+        if state:
+            key = f"node-{len(nodes) + 1}"
+            nodes.append(oscairn.effect_node(key, label, effects.EQ, "0.1.0", plugins.hint(effects.EQ)))
+            states[key] = oscairn.NodeState(effects.EQ, state)
+            chain.append(key)
+        p = oscairn.part(part_id, name, chain, [], level, pan)
+        p["input"] = {"kind": "bus", "port": 0, "zones": [], "devices": [], "maxNotes": 0}
+        p["mute"] = mute
+        parts.append(p)
+        return part_id
+
+    players = list(parts)
+    ids = {}
+    for kind, name in (("reverb", "Reverb"), ("variation", "Variation")):
+        if fx[kind]:
+            t, state, gain, pan_value = fx[kind]
+            loud, pan = levels.pan(pan_value)
+            ids[kind] = bus(name if state else f"{name} (type {effects.type_name(t)}, not built yet)", name, state,
+                            gain * loud, pan, mute=not state)
+    for p in players:
+        p["sends"] = [{"bus": ids[k], "level": g} for k, g in part_sends.get(p["id"], []) if k in ids]
+    if fx["master"]:
+        master = bus("Master", "Master EQ", fx["master"])
+        for p in parts:
+            if p["id"] != master:
+                p["bus"] = master
 
 
 def _why(key):

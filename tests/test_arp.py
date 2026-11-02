@@ -194,7 +194,7 @@ class Convert(unittest.TestCase):
         lib = os.path.join(out, "library")
         folder = os.path.join(lib, "Performances", os.listdir(os.path.join(lib, "Performances"))[0])
         doc = json.load(open(os.path.join(folder, "performance.json")))
-        lead, kit_part, plain_part = doc["parts"]
+        lead, kit_part, plain_part = [p for p in doc["parts"] if p["input"]["kind"] != "bus"]
         nodes = {n["key"]: n for n in doc["nodes"]}
         a, engine = lead["chain"]
         self.assertEqual((nodes[a]["plugin"]["id"], nodes[a]["noteOutputs"], nodes[a]["outputs"]), (arp.PLUGIN_ID, 1, []))

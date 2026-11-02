@@ -125,5 +125,56 @@ class InThePart(unittest.TestCase):
         self.assertIn("part.ins.0", [i["block"] for i in rep.parts[0]["items"]])
 
 
+class InThePerformance(unittest.TestCase):
+    convert = InThePart.convert
+
+    def buses(self, doc):
+        return {p["name"]: p for p in doc["parts"] if p["input"]["kind"] == "bus"}
+
+    def test_unbuilt_reverb_and_variation_are_muted_buses_without_sends(self):
+        p = fx.part(2, "Lead")
+        fx.set_values(p, ("p2",), "part.p2", _={"Reverb Send": 40})
+        rep, doc, _, _ = self.convert(fx.performance(p))
+        buses = self.buses(doc)
+        self.assertEqual(sorted(buses), ["Reverb (type 01 00, not built yet)", "Variation (type 03 00, not built yet)"])
+        self.assertTrue(all(b["mute"] and not b["chain"] for b in buses.values()))
+        self.assertEqual(doc["parts"][0]["sends"], [])
+        self.assertIn(("common.reverb", "Reverb Type"), [(i["block"], i["param"]) for i in rep.items])
+        self.assertIn(("Reverb Send", "the Reverb type is not built yet"),
+                      [(i["param"], i["note"]) for i in rep.parts[0]["items"]])
+
+    def test_master_eq_bus(self):
+        p = fx.part(2, "Lead")
+        perf = fx.performance(p)
+        fx.set_values(perf["common"], ("meq",), "common.meq", _={"Master EQ Mid Gain": 70, "Master EQ Mid Frequency": 40})
+        fx.set_values(perf["common"], ("c1",), "common.c1", _={"Master Effect Switch": 1})
+        rep, doc, states, _ = self.convert(perf)
+        master = self.buses(doc)["Master"]
+        self.assertEqual(states[master["chain"][0]].state.splitlines()[1], "1=4")
+        self.assertIn("1031=6.0\n1032=2000.0\n", states[master["chain"][0]].state)  # band 3: +6 dB at index 40
+        self.assertTrue(all(q["bus"] == master["id"] for q in doc["parts"] if q is not master))
+        fader = [w for w in doc["wires"] if w["part"] == 1 and w["fader"]]
+        self.assertEqual([w["to"] for w in fader], master["chain"])
+        self.assertIn(("common.mfx", "Master Effect Type"), [(i["block"], i["param"]) for i in rep.items])
+
+    def test_variation_eq_bus_with_sends(self):
+        p = fx.part(2, "Lead")
+        fx.set_values(p, ("p2",), "part.p2", _={"Variation Send": 127, "Dry Level": 64, "Pan": 64})
+        perf = fx.performance(p)
+        fx.set_values(perf["common"], ("variation",), "common.variation", _={"Variation Type": effects.VCM_EQ_501})
+        fx.set_values(perf["common"], ("c2",), "common.c2", _={"Variation Return": 127})
+        _, doc, states, _ = self.convert(perf)
+        var = self.buses(doc)["Variation"]
+        self.assertFalse(var["mute"])
+        self.assertEqual(states[var["chain"][0]].state.splitlines()[1], "1=1")
+        (send,) = doc["parts"][0]["sends"]
+        self.assertEqual(send["bus"], var["id"])
+        # after the fader (Dry Level 64, centred): the send makes up for both
+        self.assertAlmostEqual(send["level"], 1 / (10 ** (-6.02 / 20) * math.cos(math.pi / 4)))
+        sw = [w for w in doc["wires"] if w["send"] == var["id"]]
+        self.assertEqual(len(sw), 1)
+        self.assertAlmostEqual(sw[0]["level"], send["level"] * doc["parts"][0]["level"])
+
+
 if __name__ == "__main__":
     unittest.main()
