@@ -152,6 +152,18 @@ class TenthSession(unittest.TestCase):
         self.assertEqual(self.portamento(3)[:2], ("0", True))
         self.assertFalse([i for i in self.portamento(3)[2]["items"] if i["param"] == "Portamento Time Mode"])
 
+    def test_noise_tone_tilt(self):
+        p = fx.part(3)
+        fx.set_values(p, ("anx", "common"), "anx.common", _={"Noise Generator Out Level": 100, "Noise Generator Tone": 104})
+        v, _, sec = convert(p)
+        self.assertAlmostEqual(v("a_noise_tilt"), (4.48 + 7.74) / 2, 6)
+        self.assertAlmostEqual(v("a_noise_tilt_freq"), (26.13 + 38.44) / 2, 6)
+        self.assertFalse([i for i in sec["items"] if i["param"] == "Noise Generator Tone"])
+        p = fx.part(3)
+        fx.set_values(p, ("anx", "common"), "anx.common", _={"Noise Generator Out Level": 100})
+        _, root, _ = convert(p)
+        self.assertIsNone(root.find("parameters").find("a_noise_tilt"))  # tone 64: no tilt
+
 
 class Patch(unittest.TestCase):
     def test_modulation_sources_as_stored(self):
