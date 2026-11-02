@@ -44,11 +44,51 @@ def asset(file_name, data):
     return {"library": "user", "path": path, "sha256": h}, "Assets/" + path
 
 
-def wire(kind, part, src, dst, fader):
+def wire(kind, part, src, dst, fader, level=1, pan=0, mute=False, zones=(), send=0):
     w = {"kind": kind, "owner": "part", "part": part, "from": src, "to": dst, "fromPort": 0, "toPort": 0,
-         "channels": [], "level": 1, "pan": 0, "mute": False, "solo": False, "zones": [], "send": 0,
+         "channels": [], "level": level, "pan": pan, "mute": mute, "solo": False, "zones": list(zones), "send": send,
          "split": 0, "lane": 0, "fader": fader, "enabled": True}
     return w
+
+
+def part_wires(parts, nodes):
+    """Every part's own wires, as Oscairn compiles them from its parts (it reads them as written,
+    so they must agree with the parts): the input into the first node, node to node along main
+    ports and notes, the last node to its output or into the bus it plays through with the part's
+    level, pan and mute (its fader), and a wire per send into the bus with the send's level times
+    the part's. A bus's entry is its first node, or for an empty bus where that bus plays.
+    Chains are plain lists of node keys (no splits)."""
+    by_key = {n["key"]: n for n in nodes}
+    by_id = {p["id"]: p for p in parts}
+
+    def entry(bus_id):
+        bus = by_id[bus_id]
+        first = next((k for k in bus["chain"] if by_key[k]["inputs"]), None)
+        if first:
+            return first
+        return entry(bus["bus"]) if bus["bus"] else "output"
+
+    wires = []
+    for p in parts:
+        kind = p["input"]["kind"]
+        ends = [("input", kind == "audio", kind == "notes", p["input"]["zones"] if kind == "notes" else [])]
+        for key in p["chain"]:
+            n = by_key[key]
+            for src, audio, notes, zones in ends:
+                if audio and n["inputs"]:
+                    wires.append(wire("audio", p["id"], src, key, False))
+                if notes and n["noteInputs"]:
+                    wires.append(wire("notes", p["id"], src, key, False, zones=zones))
+            ends = [(key, bool(n["outputs"]), bool(n["noteOutputs"]), [])]
+        for src, audio, _, _ in ends:
+            if not audio:
+                continue
+            wires.append(wire("audio", p["id"], src, entry(p["bus"]) if p["bus"] else "output", True,
+                              level=p["level"], pan=p["pan"], mute=p["mute"]))
+            for s in p["sends"]:
+                wires.append(wire("audio", p["id"], src, entry(s["bus"]), False, level=s["level"] * p["level"],
+                                  mute=p["mute"], send=s["bus"]))
+    return wires
 
 
 def zone(keys=(0, 127), velocities=(1, 127), transpose=0):

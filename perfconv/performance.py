@@ -73,7 +73,7 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None):
     for i, lane in enumerate(c["lanes"]):
         _lane(common, "common", lane, i)
 
-    nodes, wires, parts, states, sounds, assets = [], [], [], {}, [], {}
+    nodes, parts, states, sounds, assets, inner_zones = [], [], {}, [], {}, {}
     perf_controls, perf_assignments, knob_ids = [], [], {}
     sfz_written = []
     for index, p in enumerate(perf["parts"]):
@@ -164,7 +164,6 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None):
                                       note_effect=True, assets=refs))
             states[akey] = ans
             chain.append(akey)
-            wires.append(oscairn.wire("notes", part_id, "input", akey, False))
             snodes.append(oscairn.node("node-1", f"{pname} Arp", arp.PLUGIN_ID, "0.1.0", plugins.hint(arp.PLUGIN_ID),
                                        note_effect=True, assets=refs))
             sstates["node-1"] = ans
@@ -176,14 +175,13 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None):
             key = f"node-{len(nodes) + 1}"
             nodes.append(oscairn.node(key, unique(pname), plugin_id, "0.1.0", plugins.hint(plugin_id)))
             states[key] = ns
-            wires.append(oscairn.wire("notes", part_id, chain[-1] if chain else "input", key, False))
             if arp_part:
                 # The Part's note limits and Note Shift act on what its arpeggio plays (measured: every
                 # part's arpeggio hears every key), so they go on the wire after it; the part's input
                 # keeps only its velocity limits.
                 shift = zones[0]["transpose"] if zones else 0
-                wires[-1]["zones"] = [oscairn.zone(k, (1, 127), shift) for k in ranges(p2["Note Limit Low"], p2["Note Limit High"])]
-            wires.append(oscairn.wire("audio", part_id, key, "output", True))
+                inner_zones[(part_id, chain[-1], key)] = [oscairn.zone(k, (1, 127), shift)
+                                                          for k in ranges(p2["Note Limit Low"], p2["Note Limit High"])]
             chain.append(key)
             skey = f"node-{len(snodes) + 1}"
             snodes.append(oscairn.node(skey, pname, plugin_id, "0.1.0", plugins.hint(plugin_id)))
@@ -217,6 +215,9 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None):
     perf_assignments += pas
     ctrl.finish("not converted yet")
     sk.finish("the Super Knob's motion sequence is not converted yet", whole=True)
+    wires = oscairn.part_wires(parts, nodes)
+    for w in wires:  # shortcut: Oscairn keeps no zones on a wire inside a chain once the part is edited
+        w["zones"] = inner_zones.get((w["part"], w["from"], w["to"]), w["zones"]) if w["kind"] == "notes" else w["zones"]
     doc = oscairn.performance_doc(oscairn.info(perf_id, name, f"Converted from {os.path.basename(source)}"),
                                   tempo, nodes, wires, parts)
     doc["controls"], doc["assignments"] = perf_controls, perf_assignments

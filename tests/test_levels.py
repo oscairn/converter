@@ -68,6 +68,10 @@ class InThePerformance(unittest.TestCase):
         self.assertAlmostEqual(db(a["level"]), -12.00)
         self.assertAlmostEqual(a["pan"], -1.0)
         self.assertEqual(b["level"], 0.0)  # stored at volume 0: silent
+        # Oscairn plays the wires as written: the fader wire carries the part's level and pan
+        fader = {w["part"]: w for w in doc["wires"] if w["fader"]}
+        self.assertEqual((fader[a["id"]]["level"], fader[a["id"]]["pan"]), (a["level"], a["pan"]))
+        self.assertEqual(fader[b["id"]]["level"], 0.0)
         for sec in rep.parts:
             self.assertFalse(any(it["param"] in ("Volume", "Pan") for it in sec["items"]), sec["items"])
 

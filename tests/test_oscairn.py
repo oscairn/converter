@@ -137,5 +137,36 @@ class Documents(unittest.TestCase):
         self.assertEqual(len(oscairn.stable_id("x")), 16)
 
 
+class Wires(unittest.TestCase):
+    """Part wires as Oscairn compiles them from the parts (it reads them as written)."""
+
+    def nodes(self):
+        synth = oscairn.node("s", "Synth", "org.oscairn.fm", "0.1.0", "/x")
+        arp = oscairn.node("a", "Arp", "org.oscairn.arpeggiator", "0.1.0", "/x", note_effect=True)
+        fx = {**oscairn.node("e", "EQ", "org.oscairn.effects.eq", "0.1.0", "/x"),
+              "inputs": [{"id": 0, "channels": 2, "flags": 1}], "noteInputs": 0}
+        return [synth, arp, fx]
+
+    def test_fader_and_zones_on_the_wires(self):
+        z = [oscairn.zone((36, 60), (1, 127))]
+        p = {**oscairn.part(1, "Lead", ["a", "s", "e"], z), "level": 0.25, "pan": -0.5, "mute": True}
+        got = [(w["kind"], w["from"], w["to"], w["fader"], w["level"], w["pan"], w["mute"], w["zones"])
+               for w in oscairn.part_wires([p], self.nodes())]
+        self.assertEqual(got, [("notes", "input", "a", False, 1, 0, False, z),
+                               ("notes", "a", "s", False, 1, 0, False, []),
+                               ("audio", "s", "e", False, 1, 0, False, []),
+                               ("audio", "e", "output", True, 0.25, -0.5, True, [])])
+
+    def test_buses_and_sends(self):
+        lead = {**oscairn.part(1, "Lead", ["s"], []), "level": 0.5, "bus": 3, "sends": [{"bus": 2, "level": 0.4}]}
+        rev = {**oscairn.part(2, "Reverb", [], []), "input": {"kind": "bus", "port": 0, "zones": [], "devices": [],
+                                                            "maxNotes": 0}, "bus": 3}
+        master = {**oscairn.part(3, "Master", ["e"], []), "input": rev["input"]}
+        got = [(w["part"], w["from"], w["to"], w["fader"], w["send"], w["level"])
+               for w in oscairn.part_wires([lead, rev, master], self.nodes()) if w["kind"] == "audio"]
+        self.assertEqual(got, [(1, "s", "e", True, 0, 0.5), (1, "s", "e", False, 2, 0.2),  # the empty bus: its destination
+                               (3, "e", "output", True, 0, 1)])
+
+
 if __name__ == "__main__":
     unittest.main()
