@@ -287,10 +287,12 @@ def convert(a, pb, section, portamento_master, name):
     fingered = p3["Portamento Mode"] == 0
     patch.set("a_polymode", (3 if fingered and porta else 1) if mono else 0)
     if porta:
-        patch.set("a_portamento", table("portamentoTime", p3["Portamento Time"], section, "part.p3", "Portamento Time"))
-        if p3["Portamento Time Mode"]:
-            add(section, APPROXIMATED, "part.p3", "Portamento Time Mode", "only Rate 1 is measured", p3.peek("Portamento Time Mode"))
-        p3.skip("Portamento Time Mode")
+        # Rate 1, Time 1, Rate 2, Time 2: constant rate or time, the "2" modes with the octave limit (plan 10, tenth session)
+        mode = p3["Portamento Time Mode"]
+        patch.set("a_portamento", table("portamentoTime", p3["Portamento Time"], section, "part.p3", "Portamento Time"),
+                  porta_const_rate=int(mode in (0, 2)))
+        if mode >= 2:
+            patch.set("a_portamento_octave_limit", 1)
     else:
         p3.skip("Portamento Time")
         p3.skip("Portamento Time Mode")

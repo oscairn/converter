@@ -136,6 +136,22 @@ class TenthSession(unittest.TestCase):
             self.assertAlmostEqual(v("a_vca_velsense"), gain, 6)
             self.assertFalse([i for i in sec["items"] if i["param"] == "Amplitude Level Velocity Sensitivity"])
 
+    def portamento(self, mode):
+        p = fx.part(3)
+        fx.set_values(p, ("p1",), "part.p1", _={"Mono/Poly Mode": 0, "Portamento Switch": 1})
+        fx.set_values(p, ("p3",), "part.p3", _={"Portamento Time Mode": mode, "Portamento Time": 64})
+        _, root, sec = convert(p, master=1)
+        params = root.find("parameters")
+        limit = params.find("a_portamento_octave_limit")
+        return params.find("a_portamento").get("porta_const_rate"), limit is not None and limit.get("value") == "1", sec
+
+    def test_portamento_time_modes(self):
+        self.assertEqual(self.portamento(0)[:2], ("1", False))  # Rate 1: constant rate
+        self.assertEqual(self.portamento(1)[:2], ("0", False))  # Time 1: constant time
+        self.assertEqual(self.portamento(2)[:2], ("1", True))   # Rate 2: and an octave at most
+        self.assertEqual(self.portamento(3)[:2], ("0", True))
+        self.assertFalse([i for i in self.portamento(3)[2]["items"] if i["param"] == "Portamento Time Mode"])
+
 
 class Patch(unittest.TestCase):
     def test_modulation_sources_as_stored(self):
