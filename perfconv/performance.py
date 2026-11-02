@@ -3,7 +3,7 @@ its report."""
 import os
 import sys
 
-from . import anx, arp, awm2, controls, fmx, levels, oscairn, pfm
+from . import anx, arp, awm2, controls, effects, fmx, levels, oscairn, pfm
 from .report import APPROXIMATED, Block, DROPPED, TODO, Report, add
 
 def ranges(lo, hi):
@@ -27,14 +27,14 @@ class Plugins:
 
 
 PLUGIN_FILES = {fmx.PLUGIN_ID: "oscairn-fm.clap", anx.PLUGIN_ID: "oscairn-analog.clap", arp.PLUGIN_ID: arp.PLUGIN_FILE,
-                awm2.PLUGIN_ID: awm2.PLUGIN_FILE}
+                awm2.PLUGIN_ID: awm2.PLUGIN_FILE, effects.EQ: effects.PLUGIN_FILE}
 ENGINE_NAMES = {fmx.PLUGIN_ID: "Octet", anx.PLUGIN_ID: "Oscairn Analog", awm2.PLUGIN_ID: "Oscairn sfizz"}
 
 
-def convert(data, source, waves, plugins, sfz_dir, arps=None):
+def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True):
     """Returns (report, performance (doc, node states) or None, [sound (doc, node states)],
     {archive path: bytes} of the assets its nodes use). `arps`: an arp.Library, or None to leave
-    arpeggios out (reported)."""
+    arpeggios out (reported). `with_effects` False leaves effects out (reported), for comparisons."""
     perf = pfm.read(data)
     c = perf["common"]
     name = pfm.decode(c["name"], "common.name") or os.path.basename(source)
@@ -186,6 +186,14 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None):
             skey = f"node-{len(snodes) + 1}"
             snodes.append(oscairn.node(skey, pname, plugin_id, "0.1.0", plugins.hint(plugin_id)))
             sstates[skey] = ns
+            if with_effects:
+                for label, text in effects.part(sec, p, pb):
+                    ekey, eskey = f"node-{len(nodes) + 1}", f"node-{len(snodes) + 1}"
+                    nodes.append(oscairn.effect_node(ekey, unique(f"{pname} {label}"), effects.EQ, "0.1.0",
+                                                     plugins.hint(effects.EQ)))
+                    snodes.append(oscairn.effect_node(eskey, f"{pname} {label}", effects.EQ, "0.1.0", plugins.hint(effects.EQ)))
+                    states[ekey] = sstates[eskey] = oscairn.NodeState(effects.EQ, text)
+                    chain.append(ekey)
             sid = oscairn.stable_id("sound", source, str(index))
             sinfo = oscairn.info(sid, pname, f"{name}, part {index + 1}", [engine])
             sdoc = oscairn.sound_doc(sinfo, *snodes)
@@ -208,7 +216,7 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None):
         parts[-1].update(mute=mute, level=level, pan=pan)
         if arps is not None and not arp_part:
             pb["arp"].finish("no arpeggio is selected in the part", whole=True)
-        _finish_part(sec, p, pb)
+        _finish_part(sec, p, pb, effects_read=bool(plugin_id) and with_effects)
 
     pcs, pas, ctrl, sk = controls.common(common, c, c1, knob_ids, len(perf_controls) + 1)
     perf_controls += pcs
@@ -250,14 +258,14 @@ NO_EFFECT = {
 }
 
 
-def _finish_part(sec, p, pb, boxes_read=True):
+def _finish_part(sec, p, pb, boxes_read=True, effects_read=False):
     for k, prefixes in NO_EFFECT.items():
         for key in pb[k].values:
             if key.startswith(prefixes):
                 pb[k].skip(key)
     for k, b in pb.items():
         b.finish(_why(k), whole=True) if k in ("arp", "keyctrl") else b.finish("not converted yet")
-    for i, b in enumerate(p["ins"]):
+    for i, b in enumerate(p["ins"] if not effects_read else []):
         Block(sec, f"part.ins.{i}", b).finish("insertion effects are not converted yet", whole=True)
     for i, b in enumerate(p["scenes"]):
         Block(sec, "part.scene", b, f"part.scene[{i + 1}]").finish("scenes are not converted yet", whole=True)

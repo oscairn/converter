@@ -36,6 +36,12 @@ def node(key, name, plugin_id, version, path_hint, note_effect=False, assets=())
             "noteInputs": 1, "noteOutputs": 1 if note_effect else 0, "assets": list(assets), "enabled": True}
 
 
+def effect_node(key, name, plugin_id, version, path_hint):
+    """An audio effect: stereo in and out, no notes."""
+    n = node(key, name, plugin_id, version, path_hint)
+    return {**n, "inputs": [{"id": 0, "channels": 2, "flags": 1}], "noteInputs": 0}
+
+
 def asset(file_name, data):
     """A file a node uses, kept once by its hash: (reference for the node, path in an archive).
     Installing the archive copies it into the user's assets at the same path (RFC 0009)."""

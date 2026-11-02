@@ -1,0 +1,129 @@
+import math
+import os
+import tempfile
+import unittest
+
+from perfconv import effects, oscairn, performance, pfm
+from perfconv.waves import Waves
+from tests import fixtures as fx
+
+
+class Laws(unittest.TestCase):
+    def test_five_band(self):
+        # frequency index 12 and 124 are the ends of the documented 31.5 Hz - 20 kHz range
+        self.assertAlmostEqual(effects.vcm_hz(12), 31.62, places=2)
+        self.assertAlmostEqual(effects.vcm_hz(124), 19952.6, places=1)
+        self.assertAlmostEqual(effects.vcm_hz(32), 100.0)
+        self.assertAlmostEqual(effects.vcm_q(0), 0.5)
+        self.assertAlmostEqual(effects.vcm_q(60), 16.0)
+        self.assertAlmostEqual(effects.vcm_db(300), 12.0)
+        self.assertAlmostEqual(effects.vcm_db(0), -18.0)
+
+    def test_two_band(self):
+        self.assertAlmostEqual(effects.two_band_hz(48), 63.1, places=1)
+        self.assertAlmostEqual(effects.two_band_hz(244), 17782.8, places=1)
+        v, out = effects.two_band((5, 3), (48, 244), (88, 40), (120, 1), 64)
+        self.assertEqual(v, [5, v[1], 12.0, 12.0, 3, v[5], -12.0, 0.1, 0.0])
+        self.assertEqual(out, [])
+
+    def test_three_band(self):
+        # the documented ends of the scale: 50.1 Hz at 46, 139.7 Hz at 83, 503.8 Hz at 131,
+        # which the closed form meets within its 1.52%
+        for i, hz in ((46, 50.1), (83, 139.7), (131, 503.8)):
+            self.assertAlmostEqual(effects.three_band_hz(i) / hz, 1, delta=0.0152)
+        self.assertAlmostEqual(effects.three_band_q(0), 0.7)
+        self.assertAlmostEqual(effects.three_band_q(31), 10.3)
+        v, _ = effects.three_band(54, 96, 141, 32, 0, 231, 64)
+        self.assertAlmostEqual(v[0], 2 * effects.three_band_hz(54))
+        self.assertEqual((v[1], v[3], v[6]), (12.0, -12.0, 0.0))
+        # the high shelf's corner is above its half-gain point by the 12 dB shelf's factor
+        h, c = effects.three_band_high_half_gain_hz(231), effects.three_band_high_corner_hz(231)
+        self.assertAlmostEqual(math.tan(math.pi * c / 44100) / math.tan(math.pi * h / 44100), 10 ** 0.3)
+
+    def test_master(self):
+        self.assertAlmostEqual(effects.master_hz(40), 2000.0)
+        v, out = effects.master_eq([(76, 41, 7, 0), (52, 14, 120, None), (64, 28, 7, None), (64, 44, 7, None),
+                                    (64, 60, 7, 1)])
+        self.assertEqual(len(v), 17)
+        self.assertEqual((v[0], v[2], v[3], v[4]), (12, 0.7, 0, -12))
+        self.assertEqual(v[16], 1)
+        self.assertEqual(out, [("Band 1 Frequency", effects.master_hz(41))])  # past the low shelf's 2 kHz
+        self.assertEqual(v[1], 2000)
+
+    def test_state(self):
+        text = effects.state(effects.EQ, effects.TWO_BAND, [5, 1000.0])
+        self.assertEqual(text, "oscairn-effects-1 org.oscairn.effects.eq\n1=2\n512=5.0\n513=1000.0\n")
+
+
+def ins(part, i, t, on=1, **params):
+    letter = "AB"[i]
+    fx.set_values(part, ("ins", i), f"part.ins.{i}", _={f"Insertion-{letter} Type": t,
+                                                        **{f"Insertion-{letter} Parameter {n}": v for n, v in params.items()}})
+    fx.set_values(part, ("p1",), "part.p1", _={f"Insertion FX {letter} Switch": on})
+
+
+class InThePart(unittest.TestCase):
+    def convert(self, perf, **kw):
+        rep, (doc, states), sounds, _ = performance.convert(pfm.write(perf), "x.pfm", Waves(None, None, []),
+                                                            performance.Plugins(), None, None, **kw)
+        return rep, doc, states, sounds
+
+    def chain(self, doc, states, part=0):
+        by_key = {n["key"]: n for n in doc["nodes"]}
+        return [(by_key[k]["plugin"]["id"], states[k].state.splitlines()[1] if by_key[k]["plugin"]["id"] == effects.EQ else None)
+                for k in doc["parts"][part]["chain"]]
+
+    def test_insertion_eq_and_unbuilt_type(self):
+        p = fx.part(2, "Lead")
+        ins(p, 0, effects.VCM_EQ_501, **{"1": 52, "3": 7, "4": 60, "6": 7, "7": 76, "9": 7, "10": 100, "12": 100,
+                                         **{str(n): 180 for n in (2, 5, 8, 11, 13, 14)}})
+        ins(p, 1, 0x02 * 128 + 0x01)  # a delay type: not built yet
+        rep, doc, states, sounds = self.convert(fx.performance(p))
+        self.assertEqual(self.chain(doc, states), [("org.oscairn.fm", None), (effects.EQ, "1=1")])
+        eq = states[doc["parts"][0]["chain"][1]].state
+        self.assertIn("256=316.22776601683796\n", eq)  # Parameter 1, index 52
+        self.assertIn("269=0.0\n", eq)  # output level 180: 0 dB
+        items = [(i["block"], i["note"]) for i in rep.parts[0]["items"]]
+        self.assertIn(("part.ins.1", "type 02 01 is not built in the effects plugins yet; 1 values away from defaults, "
+                                     "e.g. Insertion-B Type"), items)
+        self.assertFalse(any(b == "part.ins.0" for b, _ in items), items)
+        # the Sound carries the chain too, wired as Oscairn wires it
+        sdoc, _ = sounds[0]
+        self.assertEqual([n["plugin"]["id"] for n in sdoc["nodes"]], ["org.oscairn.fm", effects.EQ])
+        audio = [(w["from"], w["to"], w["fader"]) for w in doc["wires"] if w["kind"] == "audio"]
+        self.assertEqual(audio, [tuple(doc["parts"][0]["chain"]) + (False,), (doc["parts"][0]["chain"][1], "output", True)])
+
+    def test_connection_order(self):
+        p = fx.part(3, "Pad")
+        ins(p, 0, effects.VCM_EQ_501, **{"14": 200})
+        ins(p, 1, effects.VCM_EQ_501, **{"14": 160})
+        fx.set_values(p, ("p3",), "part.p3", _={"Insertion Connection Type": 2})
+        _, doc, states, _ = self.convert(fx.performance(p))
+        outs = [states[k].state.split("269=")[1].split("\n")[0] for k in doc["parts"][0]["chain"][1:]]
+        self.assertEqual(outs, ["-2.0", "2.0"])  # B (Parameter 14 = 160) first
+
+    def test_part_eqs(self):
+        flat, shaped = fx.part(2, "Flat"), fx.part(2, "Shaped")
+        fx.set_values(flat, ("p3",), "part.p3", _={"3-band EQ Low Frequency": 80})  # flat: no effect
+        fx.set_values(shaped, ("p3",), "part.p3", _={"3-band EQ Mid Gain": 96, "2-band EQ 2 Type": 5,
+                                                    "2-band EQ 2 Frequency": 200, "2-band EQ 2 Gain": 70})
+        rep, doc, states, _ = self.convert(fx.performance(flat, shaped))
+        self.assertEqual(self.chain(doc, states, 0), [("org.oscairn.fm", None)])
+        self.assertEqual(self.chain(doc, states, 1), [("org.oscairn.fm", None), (effects.EQ, "1=3"), (effects.EQ, "1=2")])
+        three, two = (states[k].state for k in doc["parts"][1]["chain"][1:])
+        self.assertIn("771=12.0\n", three)  # mid gain (96 - 64) x 0.375
+        self.assertIn("516=5.0\n", two)  # band 2: peak
+        self.assertIn("518=3.0\n", two)  # +3 dB
+        for sec in rep.parts:
+            self.assertFalse([i for i in sec["items"] if "EQ" in i["param"]], sec["items"])
+
+    def test_effects_can_be_left_out(self):
+        p = fx.part(2, "Lead")
+        ins(p, 0, effects.VCM_EQ_501)
+        rep, doc, states, _ = self.convert(fx.performance(p), with_effects=False)
+        self.assertEqual(self.chain(doc, states), [("org.oscairn.fm", None)])
+        self.assertIn("part.ins.0", [i["block"] for i in rep.parts[0]["items"]])
+
+
+if __name__ == "__main__":
+    unittest.main()
