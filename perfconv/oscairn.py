@@ -8,8 +8,10 @@ under nodes/ as "<path> <sha256>\\n" in path order.
 import hashlib
 import json
 import os
+import platform
 import re
 import shutil
+import sys
 import zipfile
 
 PERFORMANCE_VERSION = 11
@@ -231,14 +233,75 @@ def _item_files(root, item_path):
     return sorted(set(out))
 
 
-def write_archive(path, library_id, name, root, items):
+def _platform():
+    """This device's platform as Oscairn names it (macos-arm64, linux-x86_64 ...)."""
+    system = {"darwin": "macos", "win32": "windows"}.get(sys.platform, "linux")
+    machine = {"aarch64": "arm64", "amd64": "x86_64"}.get(platform.machine().lower(), platform.machine().lower())
+    return f"{system}-{machine}"
+
+
+def _build_files(build):
+    """A plugin build's files as Oscairn packs and hashes them: [(path in the bundle, file)], a
+    single-file build as [("", build)]; hidden files left out, links refused."""
+    if os.path.isfile(build) and not os.path.islink(build):
+        return [("", build)]
+    out = []
+    for r, dirs, names in os.walk(build):
+        dirs[:] = [d for d in dirs if not d.startswith(".")]
+        for n in dirs + names:
+            if os.path.islink(os.path.join(r, n)):
+                raise ValueError(f"a link in a plugin build: {os.path.join(r, n)}")
+        out += [(os.path.relpath(os.path.join(r, n), build).replace(os.sep, "/"), os.path.join(r, n))
+                for n in names if not n.startswith(".")]
+    return sorted(out, key=lambda e: e[0].split("/"))
+
+
+def build_digest(build):
+    """A build's digest as a Performance's lock and an archive's manifest give it: a file's SHA-256,
+    or for a bundle the SHA-256 of each file's path and SHA-256, one per line, in path order."""
+    files = _build_files(build)
+    if files == [("", build)]:
+        return _sha256_file(build)
+    return hashlib.sha256("".join(f"{r}\n{_sha256_file(f)}\n" for r, f in files).encode()).hexdigest()
+
+
+def _plugin_entries(root, items, builds):
+    """The manifest's `plugins` and {archive path: file} for each CLAP plugin the items use that
+    `builds` ({plugin ID: path}) has, as this device's build."""
+    used = set()
+    for it in items:
+        for doc in ("performance.json", "sound.json"):
+            p = os.path.join(root, it[3], doc)
+            if os.path.isfile(p):
+                with open(p, encoding="utf-8") as f:
+                    used |= {(n["plugin"]["format"], n["plugin"]["id"], n["plugin"]["version"]) for n in json.load(f).get("nodes", [])}
+    plugins, files, here = [], {}, _platform()
+    for fmt, pid, version in sorted(used):
+        build = (builds or {}).get(pid)
+        if fmt != "clap" or not build:
+            continue
+        leaf = os.path.basename(os.path.normpath(build))
+        at = f"Plugins/clap/{re.sub(r'[^A-Za-z0-9.@_-]', '_', pid + '@' + version)}/{here}/{leaf}"
+        for r, f in _build_files(build):
+            files[at + ("/" + r if r else "")] = f
+        plugins.append({"format": fmt, "id": pid, "version": version, "name": os.path.splitext(leaf)[0],
+                        "builds": [{"platform": here, "path": at, "sha256": build_digest(build)}]})
+    return plugins, files
+
+
+def write_archive(path, library_id, name, root, items, plugins=None):
     """Packs the given items (folders under `root`) into one library archive. items:
-    [(kind, id, name, path in the archive)]."""
+    [(kind, id, name, path in the archive)]. `plugins`: {plugin ID: build path} of builds to carry,
+    each one the items use (shortcut: as this device's platform only, even for a universal binary;
+    add builds per platform when one is converted for another device)."""
     rel = sorted({f for it in items for f in _item_files(root, it[3])})
+    packed, builds = _plugin_entries(root, items, plugins)
+    files = {r: _sha256_file(os.path.join(root, r)) for r in rel}
+    files.update({r: _sha256_file(f) for r, f in builds.items()})
     manifest = {"format": "oscairn.library", "version": LIBRARY_VERSION, "id": library_id, "name": name,
                 "kind": "library",
                 "items": [{"kind": k, "id": i, "name": n, "path": p} for k, i, n, p in items],
-                "plugins": [], "files": {r: _sha256_file(os.path.join(root, r)) for r in rel}}
+                "plugins": packed, "files": files}
     text = _compact(manifest) + "\n"
     if len(text.encode()) > MANIFEST_LIMIT or len(rel) + 1 > ENTRY_LIMIT:
         raise ValueError(f"{path}: too many files for one archive; split it (write_archives)")
@@ -247,11 +310,13 @@ def write_archive(path, library_id, name, root, items):
         z.writestr("library.json", text)
         for r in rel:
             z.write(os.path.join(root, r), r)
+        for r, f in builds.items():
+            z.write(f, r)
     os.replace(tmp, path)
     return manifest
 
 
-def write_archives(base, library_id, name, root, groups, budget=MANIFEST_LIMIT * 3 // 4):
+def write_archives(base, library_id, name, root, groups, budget=MANIFEST_LIMIT * 3 // 4, plugins=None):
     """Packs groups of items (a Performance with its Sounds, kept together) into as few archives
     as fit Oscairn's manifest limit: `base.olib`, or `base 1.olib`, `base 2.olib` ... Returns
     the paths."""
@@ -272,6 +337,6 @@ def write_archives(base, library_id, name, root, groups, budget=MANIFEST_LIMIT *
         one = len(chunks) == 1
         path = f"{base}.olib" if one else f"{base} {k}.olib"
         write_archive(path, library_id if one else stable_id(library_id, str(k)),
-                      name if one else f"{name} ({k} of {len(chunks)})", root, items)
+                      name if one else f"{name} ({k} of {len(chunks)})", root, items, plugins)
         paths.append(path)
     return paths

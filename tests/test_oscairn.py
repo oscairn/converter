@@ -126,6 +126,36 @@ class Documents(unittest.TestCase):
                 self.assertEqual(hashlib.sha256(z.read(n)).hexdigest(), sha)
         self.assertEqual((manifest["format"], manifest["version"], manifest["kind"]), ("oscairn.library", 3, "library"))
 
+    def test_archive_carries_the_plugins_its_items_use(self):
+        # docs/library-archive.md: Plugins/<format>/<id>@<version>/<platform>/<bundle>, each build's
+        # digest (a file's SHA-256, or a bundle's file paths and SHA-256s in path order), every file listed.
+        folder = self.write_performance()
+        root = os.path.join(self.tmp.name, "lib")
+        os.makedirs(os.path.join(root, "Performances"))
+        os.rename(folder, os.path.join(root, "Performances", "P.oscairn"))
+        bundle = os.path.join(self.tmp.name, "oscairn-fm.clap")
+        os.makedirs(os.path.join(bundle, "Contents", "MacOS"))
+        for rel, data in [("Contents/MacOS/fm", b"code"), ("Contents/Info.plist", b"plist"), (".DS_Store", b"x")]:
+            with open(os.path.join(bundle, rel), "wb") as f:
+                f.write(data)
+        unused = os.path.join(self.tmp.name, "other.clap")
+        with open(unused, "wb") as f:
+            f.write(b"other")
+        path = os.path.join(self.tmp.name, "x.olib")
+        oscairn.write_archive(path, "lib-id", "Lib", root, [("performance", "0123456789abcdef", "Lead", "Performances/P.oscairn")],
+                              {"org.oscairn.fm": bundle, "org.oscairn.analog": unused})
+        sha = lambda b: hashlib.sha256(b).hexdigest()
+        at = f"Plugins/clap/org.oscairn.fm@0.1.0/{oscairn._platform()}/oscairn-fm.clap"
+        with zipfile.ZipFile(path) as z:
+            manifest = json.loads(z.read("library.json"))
+            self.assertEqual(sorted(manifest["files"]), sorted(n for n in z.namelist() if n != "library.json"))
+            self.assertEqual(z.read(at + "/Contents/MacOS/fm"), b"code")
+        self.assertNotIn(at + "/.DS_Store", manifest["files"])
+        digest = sha(f"Contents/Info.plist\n{sha(b'plist')}\nContents/MacOS/fm\n{sha(b'code')}\n".encode())
+        self.assertEqual(manifest["plugins"], [{"format": "clap", "id": "org.oscairn.fm", "version": "0.1.0", "name": "oscairn-fm",
+                                                "builds": [{"platform": oscairn._platform(), "path": at, "sha256": digest}]}])
+        self.assertEqual(oscairn.build_digest(unused), sha(b"other"))
+
     def test_archives_split_to_fit_the_manifest_limit(self):
         root = os.path.join(self.tmp.name, "lib")
         groups = []
@@ -154,7 +184,7 @@ class Documents(unittest.TestCase):
         def chunks(groups):
             got = []
             with mock.patch.object(oscairn, "_item_files", lambda root, path: files[path]), \
-                    mock.patch.object(oscairn, "write_archive", lambda path, *a: got.append(a[-1])):
+                    mock.patch.object(oscairn, "write_archive", lambda path, *a: got.append(a[3])):
                 oscairn.write_archives("/nowhere/x", "id", "x", "/nowhere", groups)
             return [len(c) for c in got]
 

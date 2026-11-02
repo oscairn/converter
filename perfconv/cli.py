@@ -65,6 +65,8 @@ def main(argv=None):
                    help="its user and library arpeggio folder (default: where it keeps them)")
     c.add_argument("--no-arps", action="store_true", help="leave arpeggios out (reported)")
     c.add_argument("--no-effects", action="store_true", help="leave effects out (reported), as for comparisons")
+    c.add_argument("--pack-plugins", action="store_true",
+                   help="carry the engines' builds (from --plugin-dir or the standard CLAP folders) in the archive")
     c.add_argument("--no-archive", action="store_true", help="write the library folder only")
     c.add_argument("--limit", type=int, help="convert at most this many performances")
     args = ap.parse_args(argv)
@@ -118,7 +120,8 @@ def main(argv=None):
     if not args.no_archive:
         lib_id = oscairn.stable_id("library", args.name)
         base = os.path.join(out, oscairn._UNSAFE.sub("_", args.name))
-        for path in oscairn.write_archives(base, lib_id, args.name, staging, items):
+        for path in oscairn.write_archives(base, lib_id, args.name, staging, items,
+                                           plugins=plugins.paths if args.pack_plugins else None):
             print(f"archive: {path}")
     s = report.summary(reports)
     with open(os.path.join(out, "report.json"), "w") as f:

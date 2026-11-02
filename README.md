@@ -41,6 +41,7 @@ user performances; any `.pfm` files or folders of them work too. Options:
 | `--factory-arps DIR`, `--user-arps DIR` | The instrument plugin's factory and user/library arpeggio folders (default: where it installs them) |
 | `--no-arps` | Leave arpeggios out (reported) |
 | `--no-effects` | Leave effects out (reported), as for comparisons with effects off |
+| `--pack-plugins` | Carry the engines' builds the Performances use (from `--plugin-dir`, else the standard CLAP folders) in the archive, as this machine's platform; installing puts them into Oscairn's plugin store, unsigned, so Oscairn asks to install anyway |
 | `--no-archive` | Write the library folder only |
 | `--limit N` | Convert at most N performances |
 
