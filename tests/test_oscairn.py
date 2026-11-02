@@ -120,6 +120,10 @@ class Documents(unittest.TestCase):
         self.assertEqual(oscairn.write_archives(os.path.join(self.tmp.name, "One"), "id", "One", root, groups),
                          [os.path.join(self.tmp.name, "One.olib")])
 
+    def test_limits_are_the_readers(self):
+        # docs/library-archive.md: a manifest over 64 MiB or more than 1,048,576 entries is refused
+        self.assertEqual((oscairn.MANIFEST_LIMIT, oscairn.ENTRY_LIMIT), (64 << 20, 1 << 20))
+
     def test_folder_names_are_safe(self):
         name = oscairn.folder_name("../A:B\\C", "0123456789abcdef", ".oscairn")
         self.assertNotIn("/", name)

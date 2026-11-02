@@ -154,8 +154,8 @@ def folder_name(name, item_id, suffix):
     return f"{base[:80]} {item_id}{suffix}"
 
 
-MANIFEST_LIMIT = 4 << 20  # Oscairn refuses a larger library.json
-ENTRY_LIMIT = 65536
+MANIFEST_LIMIT = 64 << 20  # Oscairn refuses a larger library.json
+ENTRY_LIMIT = 1 << 20  # or more entries
 
 
 def _item_files(root, item_path):
