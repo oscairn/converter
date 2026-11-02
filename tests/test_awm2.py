@@ -123,14 +123,23 @@ class Provider(unittest.TestCase):
 
     def test_unbuilt_filter_and_silent_element(self):
         p = fx.part(0, elements=2)
-        fx.set_values(p, ("elements", 0, "filter"), "el.filter", _={"Filter Type": 1})  # LPF24A: not built yet
+        fx.set_values(p, ("elements", 0, "filter"), "el.filter", _={"Filter Type": 20})  # does not load on the reference
         fx.set_values(p, ("elements", 1, "e1"), "el.e1", Element_Switch=1)
         fx.set_values(p, ("elements", 1, "amp"), "el.amp", _={"Element Level": 0})
         sec = self.sec()
         groups = awm2.convert_elements(p["elements"], sec, self.waves)
         self.assertEqual(len(groups), 1)
-        self.assertEqual(groups[0][0]["oscairn_fil_type"], 1)
+        self.assertEqual(groups[0][0]["oscairn_fil_type"], 20)
         self.assertIn(("approximated", "Filter Type"), [(i["status"], i["param"]) for i in sec["items"]])
+
+    def test_filter_codes_are_written_as_stored(self):
+        for code in (10, 17, 19, 21):  # the sfizz fork reads the reference's codes (its decision 22)
+            p = fx.part(0)
+            fx.set_values(p, ("elements", 0, "filter"), "el.filter", _={"Filter Type": code})
+            sec = self.sec()
+            (g, _), = awm2.convert_elements(p["elements"], sec, self.waves)
+            self.assertEqual(g["oscairn_fil_type"], code)
+            self.assertFalse([i for i in sec["items"] if i["param"] == "Filter Type"])
 
     def test_profile_header_and_state(self):
         groups = [({"transpose": 2}, [{"sample": "/x/s/a b.wav", "lokey": 1, "hikey": 2},

@@ -7,18 +7,21 @@ engine holds the fitted tables): the amplitude envelope with its velocity and ke
 the level velocity law (with `amp_veltrack=0`), the balance pan, the pitch envelope, the filter
 and its envelope, and the element LFO in reference mode, which acts through controller sets
 from the mod wheel. Element level is `volume` on the reference's 0.375 dB grid. What the fork
-does not build yet (EQ, level and cutoff scaling, the Part LFO, filter types other than
-LPF24D, LPF12+HPF12, HPF24D and HPF12) is reported.
+does not build yet (EQ, level and cutoff scaling, the Part LFO) is reported. Filter types are
+written as the stored code, which the fork reads (its decision 22).
 """
 import math
 import os
 
-from .fmx import FILTER_TYPES
 from .report import APPROXIMATED, Block, DROPPED, TODO, add
 
 PLUGIN_ID = "org.oscairn.sfizz"
 PLUGIN_FILE = "oscairn-sfizz.clap"
-BUILT_FILTERS = {0, 4, 6, 7}  # the fork's types (LPF24D, LPF12+HPF12, HPF24D, HPF12); others pass through
+# Filter codes the reference does not load (9, 20), passes untouched (18) or plays flat with the
+# filter gain only (21): the sfizz fork's decision 22. Codes 0-21 are written as stored.
+PASSING_FILTERS = {9: "does not load on the reference: passes the signal through",
+                   20: "does not load on the reference: passes the signal through",
+                   18: "passes the signal untouched (the reference's late low-pass, the fork's K27, is not modelled)"}
 MOD_WHEEL = 1
 ELFO_DESTINATIONS = {64: "pitch", 65: "amp"}  # Element LFO PMD, AMD
 # (block, key, opcode, offset): opcode value = stored value - offset.
@@ -100,10 +103,10 @@ def _profile(blocks, section, boxes):
     for block, key, opcode, off in ELEMENT_OPCODES:
         g[opcode] = blocks[block][key] - off
     t = filt["Filter Type"]
-    if t in FILTER_TYPES:
-        g["oscairn_fil_type"] = FILTER_TYPES[t]
-        if FILTER_TYPES[t] not in BUILT_FILTERS | {18}:
-            add(section, APPROXIMATED, filt.label, "Filter Type", "not built in the sample engine yet: it passes the signal through", t)
+    if 0 <= t <= 21:
+        g["oscairn_fil_type"] = t
+        if t in PASSING_FILTERS:
+            add(section, APPROXIMATED, filt.label, "Filter Type", PASSING_FILTERS[t], t)
     else:
         g["oscairn_fil_type"] = 18
         add(section, DROPPED, filt.label, "Filter Type", "not a documented filter type: played through", t)
