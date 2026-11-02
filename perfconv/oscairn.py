@@ -59,6 +59,11 @@ def wire(kind, part, src, dst, fader, level=1, pan=0, mute=False, zones=(), send
     return w
 
 
+def wire_ref(w):
+    """How a scene's `offWires` names a wire."""
+    return {k: w[k] for k in ("kind", "part", "from", "to", "fromPort", "toPort", "send", "split", "lane", "fader")}
+
+
 def part_wires(parts, nodes):
     """Every part's own wires, as Oscairn compiles them from its parts (it reads them as written,
     so they must agree with the parts): the input into the first node, node to node along main

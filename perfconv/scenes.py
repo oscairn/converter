@@ -11,28 +11,32 @@ the kinds converted:
 * Arp/MS FX: the arpeggiator's Swing, Unit Multiply, Gate Rate and Velocity Rate, the Part's and
   the Performance's scene values summed as the Part's own are.
 * Super Knob: the Super Knob control's value.
+* Keyboard Control: each Part's switch as its input note wire on or off (scope `enabled`, the
+  wires off in `offWires`); a Part with it off takes no new notes from the keyboard.
 
-Motion sequences, AEG and filter values, Super Knob links, keyboard control and note ranges are
-reported. A Performance with no memorize switch on gets no scenes: selecting one changes nothing.
+Motion sequences, AEG and filter values, Super Knob links and note ranges are reported. A
+Performance with no memorize switch on gets no scenes: selecting one changes nothing.
 """
-from . import arp, effects, levels
+from . import arp, effects, levels, oscairn
 from .report import APPROXIMATED, DROPPED, Block, add
 
 KINDS = {"mix": "Scene Mixing Memorize Switch", "arp": "Scene Arpeggio Memorize Switch",
-         "fx": "Scene Arp/MS FX Memorize Switch", "sk": "Scene Super Knob Memorize Switch"}
+         "fx": "Scene Arp/MS FX Memorize Switch", "sk": "Scene Super Knob Memorize Switch",
+         "kc": "Scene Keyboard Control Switch Memorize Switch"}
 NOT_CONVERTED = {"Scene Motion Seq Memorize Switch": "motion sequences", "Scene AEG Memorize Switch": "AEG and filter values",
                  "Scene Super Knob Link Memorize Switch": "Super Knob links",
-                 "Scene Keyboard Control Switch Memorize Switch": "keyboard control",
                  "Scene Note Range Memorize Switch": "note ranges"}
 PART_KEYS = {"mix": ("Part Mute", "Volume", "Pan", "Reverb Send", "Variation Send", "Dry Level"),
-             "fx": ("Swing", "Arp Unit Multiply", "Arp Gate Time Rate", "Arp Velocity Rate")}
+             "fx": ("Swing", "Arp Unit Multiply", "Arp Gate Time Rate", "Arp Velocity Rate"),
+             "kc": ("Keyboard Control Switch",)}
 COMMON_KEYS = {"arp": ("Scene Arpeggio Select",), "sk": ("Scene Super Knob Value",),
                "fx": ("Swing", "Unit Multiply", "Arpeggio Gate Time Rate Offset", "Arpeggio Velocity Rate Offset")}
 
 
 def convert(sec, c, master, parts, buses, super_knob):
     """`parts`: per Part {"id", "sec", "scenes" (its 8 raw scene blocks), "offset" (its controller boxes' Part Volume offset at rest), "arp" (the arpeggiator's node key
-    or None), "arp_switch"}. `buses`: {"reverb"/"variation": bus part ID} for built buses.
+    or None), "arp_switch", "inputs" (its note wires from the input)}. `buses`: {"reverb"/"variation": bus part ID}
+    for built buses.
     `super_knob`: the Super Knob control's ID or None. `master`: the Performance's (level, pan).
     Returns the scenes."""
     s1 = [Block(sec, "common.scene1", s["s1"], f"common.scene[{i + 1}]") for i, s in enumerate(c["scenes"])]
@@ -92,6 +96,11 @@ def convert(sec, c, master, parts, buses, super_knob):
                     if not lo <= x <= hi:
                         add(p["sec"], APPROXIMATED, v.label, name, f"sums to {x}, beyond {lo}..{hi}; limited", x)
                     scene["values"].append({"node": p["arp"], "param": arp.PARAMS[name], "value": max(lo, min(hi, x))})
+        if on["kc"]:
+            scene["scope"].append("enabled")
+            for p, pb in zip(parts, pblocks):
+                if not pb[i]["Keyboard Control Switch"]:
+                    scene["offWires"] += [oscairn.wire_ref(w) for w in p["inputs"]]
         if on["sk"] and not super_knob:
             b.drop("Scene Super Knob Value", "the Super Knob drives nothing converted")
         elif on["sk"]:

@@ -107,5 +107,24 @@ class Scenes(unittest.TestCase):
         self.assertEqual(inputs, {1: True, 2: False})
         self.assertNotIn("Keyboard Control Switch", [i["param"] for i in rep.items])
 
+    def test_keyboard_control_in_scenes(self):
+        a, b = fx.part(2, "A"), fx.part(3, "B")
+        fx.set_values(a, ("scenes", 0), "part.scene", _={"Keyboard Control Switch": 1})
+        fx.set_values(b, ("scenes", 1), "part.scene", _={"Keyboard Control Switch": 1})
+        perf = fx.performance(a, b)
+        for i in (0, 1):
+            scene(perf, i, s1={"Scene Keyboard Control Switch Memorize Switch": 1})
+        rep, doc = self.convert(perf)
+        one, two, three = doc["scenes"][:3]
+        self.assertEqual((one["scope"], two["scope"], three["scope"]), (["enabled"], ["enabled"], []))
+        self.assertEqual([(w["part"], w["kind"], w["from"], w["to"]) for w in one["offWires"]],
+                         [(2, "notes", "input", doc["parts"][1]["chain"][0])])
+        self.assertEqual([w["part"] for w in two["offWires"]], [1])
+        wire = next(w for w in doc["wires"] if w["part"] == 2 and w["from"] == "input")
+        self.assertEqual(one["offWires"][0], {k: wire[k] for k in one["offWires"][0]})
+        self.assertEqual(set(one["offWires"][0]), {"kind", "part", "from", "to", "fromPort", "toPort", "send", "split", "lane", "fader"})
+        self.assertNotIn("Scene Keyboard Control Switch Memorize Switch", [i["param"] for i in rep.items])
+
+
 if __name__ == "__main__":
     unittest.main()
