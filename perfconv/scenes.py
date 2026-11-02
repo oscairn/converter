@@ -1,0 +1,112 @@
+"""Scene 1-8 -> Oscairn scenes (the Performance format's `scenes`, RFC 0011's model).
+
+A scene stores what its memorize switches name. Each becomes an Oscairn scene whose scope holds
+the kinds converted:
+
+* Mixing: each Part's level, pan and mute (scope `mix` and `mutes`), its level from the scene's
+  Part Volume, Dry Level and Pan by the same laws as the Part's own (perfconv/levels.py), with the
+  Part's controller boxes at rest; its sends into built buses.
+* Arpeggio: the arpeggiator's Slot (the scene's Arpeggio Select) and Switch (the Part's switch
+  and the scene's Arpeggio Master Switch), as parameters.
+* Arp/MS FX: the arpeggiator's Swing, Unit Multiply, Gate Rate and Velocity Rate, the Part's and
+  the Performance's scene values summed as the Part's own are.
+* Super Knob: the Super Knob control's value.
+
+Motion sequences, AEG and filter values, Super Knob links, keyboard control and note ranges are
+reported. A Performance with no memorize switch on gets no scenes: selecting one changes nothing.
+"""
+from . import arp, effects, levels
+from .report import APPROXIMATED, DROPPED, Block, add
+
+KINDS = {"mix": "Scene Mixing Memorize Switch", "arp": "Scene Arpeggio Memorize Switch",
+         "fx": "Scene Arp/MS FX Memorize Switch", "sk": "Scene Super Knob Memorize Switch"}
+NOT_CONVERTED = {"Scene Motion Seq Memorize Switch": "motion sequences", "Scene AEG Memorize Switch": "AEG and filter values",
+                 "Scene Super Knob Link Memorize Switch": "Super Knob links",
+                 "Scene Keyboard Control Switch Memorize Switch": "keyboard control",
+                 "Scene Note Range Memorize Switch": "note ranges"}
+PART_KEYS = {"mix": ("Part Mute", "Volume", "Pan", "Reverb Send", "Variation Send", "Dry Level"),
+             "fx": ("Swing", "Arp Unit Multiply", "Arp Gate Time Rate", "Arp Velocity Rate")}
+COMMON_KEYS = {"arp": ("Scene Arpeggio Select",), "sk": ("Scene Super Knob Value",),
+               "fx": ("Swing", "Unit Multiply", "Arpeggio Gate Time Rate Offset", "Arpeggio Velocity Rate Offset")}
+
+
+def convert(sec, c, perf_volume, parts, buses, super_knob):
+    """`parts`: per Part {"id", "sec", "scenes" (its 8 raw scene blocks), "offset" (its controller boxes' Part Volume offset at rest), "arp" (the arpeggiator's node key
+    or None), "arp_switch"}. `buses`: {"reverb"/"variation": bus part ID} for built buses.
+    `super_knob`: the Super Knob control's ID or None. Returns the scenes."""
+    s1 = [Block(sec, "common.scene1", s["s1"], f"common.scene[{i + 1}]") for i, s in enumerate(c["scenes"])]
+    s2 = [Block(sec, "common.scene2", s["s2"], f"common.scene[{i + 1}]") for i, s in enumerate(c["scenes"])]
+    pblocks = [[Block(p["sec"], "part.scene", b, f"part.scene[{i + 1}]") for i, b in enumerate(p["scenes"])] for p in parts]
+    any_on = any(b.peek(k) for b in s1 for k in b.values if "Memorize" in k)
+    out = []
+    for i in range(8):
+        a, b = s1[i], s2[i]
+        on = {kind: bool(a[key]) and any_on for kind, key in KINDS.items()}
+        scene = {"id": i + 1, "name": f"Scene {i + 1}", "scope": [], "off": [], "offWires": [], "parts": [], "wires": [],
+                 "values": [], "controls": [], "glide": 0, "curve": "linear", "launch": "now"}
+        for key, what in NOT_CONVERTED.items():
+            if a[key]:
+                add(sec, DROPPED, a.label, key, f"{what} in scenes are not converted yet", 1)
+        if on["mix"]:
+            scene["scope"] += ["mix", "mutes"]
+            for p, pb in zip(parts, pblocks):
+                v = pb[i]
+                level = levels.part_level(min(127, max(0, v["Volume"] + p["offset"])), perf_volume, v["Dry Level"], v["Pan"])[0]
+                pan = levels.part_level(127, 127, 127, v["Pan"])[1]
+                dry_pan = levels.part_level(127, 127, v["Dry Level"], v["Pan"])[0]
+                sends = []
+                for kind, key in (("reverb", "Reverb Send"), ("variation", "Variation Send")):
+                    if kind in buses and v[key] and dry_pan:
+                        sends.append({"bus": buses[kind], "level": effects.send_gain(v[key]) / dry_pan})
+                    elif v.changed(key) and kind not in buses:
+                        v.skip(key)  # the bus is not built: nothing to send to
+                scene["parts"].append({"part": p["id"], "level": level, "pan": pan, "mute": bool(v["Part Mute"]),
+                                       "solo": False, "sends": sends, "lanes": []})
+            for key in ("Reverb Return", "Variation Return", "Pan"):
+                b.drop(key, "the Performance pan is not converted; returns of buses not built yet" if key == "Pan" else
+                       "returns in scenes are not converted yet")
+        if on["arp"]:
+            scene["scope"].append("parameters")
+            for p in parts:
+                if p["arp"]:
+                    switch = int(bool(p["arp_switch"] and a["Scene Arpeggio Master Switch"]))
+                    scene["values"] += [{"node": p["arp"], "param": arp.PARAMS["Slot"], "value": max(0, min(7, b["Scene Arpeggio Select"]))},
+                                        {"node": p["arp"], "param": arp.PARAMS["Switch"], "value": switch}]
+        if on["fx"]:
+            if "parameters" not in scene["scope"]:
+                scene["scope"].append("parameters")
+            for p, pb in zip(parts, pblocks):
+                if not p["arp"]:
+                    continue
+                v = pb[i]
+                unit = v["Arp Unit Multiply"]
+                vals = {"Swing": (v["Swing"] - 128 + b["Swing"] - 128, -120, 120),
+                        "Unit Multiply": (b["Unit Multiply"] if unit == 10 else unit, 0, 10),
+                        "Gate Rate": (v["Arp Gate Time Rate"] + b["Arpeggio Gate Time Rate Offset"] - 128, 0, 200),
+                        "Velocity Rate": (v["Arp Velocity Rate"] + b["Arpeggio Velocity Rate Offset"] - 128, 0, 200)}
+                for name, (x, lo, hi) in vals.items():
+                    if not lo <= x <= hi:
+                        add(p["sec"], APPROXIMATED, v.label, name, f"sums to {x}, beyond {lo}..{hi}; limited", x)
+                    scene["values"].append({"node": p["arp"], "param": arp.PARAMS[name], "value": max(lo, min(hi, x))})
+        if on["sk"] and not super_knob:
+            b.drop("Scene Super Knob Value", "the Super Knob drives nothing converted")
+        elif on["sk"]:
+            if "parameters" not in scene["scope"]:
+                scene["scope"].append("parameters")
+            scene["controls"].append({"control": super_knob, "value": b["Scene Super Knob Value"] / 1023})
+        # values of kinds this scene does not memorize, or not converted (reported above), do nothing
+        for blk, keys in [(b, COMMON_KEYS)] + [(pb[i], PART_KEYS) for pb in pblocks]:
+            for kind, names in keys.items():
+                if not on.get(kind):
+                    for k in names:
+                        blk.skip(k)
+            for k in list(blk.values):
+                if k not in blk.seen and not any(k in names for kind, names in keys.items() if on.get(kind)):
+                    blk.skip(k)
+            blk.finish("not converted yet")
+        for k in a.values:  # master and link switches act only through the memorize switches read above
+            if "Memorize" not in k:
+                a.skip(k)
+        a.finish("not converted yet")
+        out.append(scene)
+    return out if any_on else []

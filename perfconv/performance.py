@@ -3,7 +3,7 @@ its report."""
 import os
 import sys
 
-from . import anx, arp, awm2, controls, effects, fmx, levels, oscairn, pfm
+from . import anx, arp, awm2, controls, effects, fmx, levels, oscairn, pfm, scenes
 from .report import APPROXIMATED, Block, DROPPED, TODO, Report, add
 
 def ranges(lo, hi):
@@ -63,6 +63,7 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True)
         c2.skip("Send Variation To Reverb")
     elif fx:
         c2.drop("Send Variation To Reverb", "the Reverb type is not built yet")
+    scene_select = c2["Scene Select"]
     for b in (c1, c2):
         b.finish("not converted yet")
     carp.finish(_why("arp"), whole=True)
@@ -73,13 +74,10 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True)
         Block(common, f"common.ins.{i}", b).finish("A/D input insertion effects are not converted yet", whole=True)
     for b in c["skseq"]:
         Block(common, "common.skseq", b).finish("Super Knob sequences are not converted yet", whole=True)
-    for i, s in enumerate(c["scenes"]):
-        Block(common, "common.scene1", s["s1"], f"common.scene[{i + 1}]").finish("scenes are not converted yet", whole=True)
-        Block(common, "common.scene2", s["s2"], f"common.scene[{i + 1}]").finish("scenes are not converted yet", whole=True)
     for i, lane in enumerate(c["lanes"]):
         _lane(common, "common", lane, i)
 
-    nodes, parts, states, sounds, assets, inner_zones, part_sends = [], [], {}, [], {}, {}, {}
+    nodes, parts, states, sounds, assets, inner_zones, part_sends, scene_parts = [], [], {}, [], {}, {}, {}, []
     perf_controls, perf_assignments, knob_ids = [], [], {}
     sfz_written = []
     for index, p in enumerate(perf["parts"]):
@@ -233,6 +231,8 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True)
         level = level_of(boxes.volume)  # the Part Volume with its controllers at rest
         parts[-1].update(mute=mute, level=level, pan=pan)
         part_sends[part_id] = sends
+        scene_parts.append({"id": part_id, "sec": sec, "scenes": p["scenes"], "offset": boxes.volume - p2.peek("Volume"),
+                            "arp": chain[0] if arp_part else None, "arp_switch": p1.peek("Part Arp Switch")})
         if arps is not None and not arp_part:
             pb["arp"].finish("no arpeggio is selected in the part", whole=True)
         _finish_part(sec, p, pb, effects_read=bool(plugin_id) and with_effects)
@@ -242,14 +242,16 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True)
     perf_assignments += pas
     ctrl.finish("not converted yet")
     sk.finish("the Super Knob's motion sequence is not converted yet", whole=True)
-    if fx:
-        _buses(fx, parts, part_sends, nodes, states, plugins)
+    built = _buses(fx, parts, part_sends, nodes, states, plugins) if fx else {}
+    super_knob = next((x["id"] for x in perf_controls if x["part"] == 0 and x["name"] == "Super Knob"), None)
+    perf_scenes = scenes.convert(common, c, perf_volume, scene_parts, built, super_knob)
     wires = oscairn.part_wires(parts, nodes)
     for w in wires:  # shortcut: Oscairn keeps no zones on a wire inside a chain once the part is edited
         w["zones"] = inner_zones.get((w["part"], w["from"], w["to"]), w["zones"]) if w["kind"] == "notes" else w["zones"]
     doc = oscairn.performance_doc(oscairn.info(perf_id, name, f"Converted from {os.path.basename(source)}"),
                                   tempo, nodes, wires, parts)
     doc["controls"], doc["assignments"] = perf_controls, perf_assignments
+    doc["scenes"], doc["scene"] = perf_scenes, scene_select + 1 if perf_scenes else 0
     return rep, (doc, states), sounds, assets
 
 
@@ -282,11 +284,13 @@ def _buses(fx, parts, part_sends, nodes, states, plugins):
                             gain * loud, pan, mute=not state)
     for p in players:
         p["sends"] = [{"bus": ids[k], "level": g} for k, g in part_sends.get(p["id"], []) if k in ids]
+    built = {k: v for k, v in ids.items() if fx[k][1]}
     if fx["master"]:
         master = bus("Master", "Master EQ", fx["master"])
         for p in parts:
             if p["id"] != master:
                 p["bus"] = master
+    return built
 
 
 def _why(key):
@@ -324,8 +328,8 @@ def _finish_part(sec, p, pb, boxes_read=True, effects_read=False):
         b.finish(_why(k), whole=True) if k in ("arp", "keyctrl") else b.finish("not converted yet")
     for i, b in enumerate(p["ins"] if not effects_read else []):
         Block(sec, f"part.ins.{i}", b).finish("insertion effects are not converted yet", whole=True)
-    for i, b in enumerate(p["scenes"]):
-        Block(sec, "part.scene", b, f"part.scene[{i + 1}]").finish("scenes are not converted yet", whole=True)
+    for i, b in enumerate(p["scenes"] if not boxes_read else []):  # a converted part's are read with the scenes
+        Block(sec, "part.scene", b, f"part.scene[{i + 1}]").finish("the part is switched off", whole=True)
     for i, b in enumerate(p["ctrlbox"] if not boxes_read else []):
         Block(sec, "part.ctrlbox", b, f"part.ctrlbox[{i + 1}]").finish("the part is switched off", whole=True)
     for i, lane in enumerate(p["lanes"]):

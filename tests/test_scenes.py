@@ -1,0 +1,100 @@
+import os
+import tempfile
+import unittest
+
+from perfconv import arp, levels, performance, pfm
+from perfconv.waves import Waves
+from tests import fixtures as fx
+from tests.test_arp import SIMPLE
+from tests.test_controls import box
+
+
+def scene(perf, i, s1=None, s2=None):
+    if s1:
+        fx.set_values(perf["common"]["scenes"][i], ("s1",), "common.scene1", _=s1)
+    if s2:
+        fx.set_values(perf["common"]["scenes"][i], ("s2",), "common.scene2", _=s2)
+
+
+class Scenes(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.fac, self.usr = (os.path.join(self.tmp.name, d) for d in ("fac", "usr"))
+        for d in (self.fac, self.usr):
+            os.makedirs(d)
+        with open(os.path.join(self.fac, "000007-Arpeggio.arp"), "wb") as f:
+            f.write(SIMPLE)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def convert(self, perf):
+        rep, (doc, _), _, _ = performance.convert(pfm.write(perf), "x.pfm", Waves(None, None, []), performance.Plugins(),
+                                                  None, arp.Library(self.fac, self.usr))
+        return rep, doc
+
+    def test_no_memorize_switch_no_scenes(self):
+        perf = fx.performance(fx.part(2))
+        scene(perf, 1, s2={"Scene Arpeggio Select": 3})  # stored, but nothing memorizes it
+        rep, doc = self.convert(perf)
+        self.assertEqual((doc["scenes"], doc["scene"]), ([], 0))
+        self.assertFalse([i for i in rep.items if i["block"].startswith("common.scene")], rep.items)
+
+    def test_mixing(self):
+        a, b = fx.part(2, "A"), fx.part(3, "B")
+        fx.set_values(b, ("scenes", 1), "part.scene", _={"Volume": 127, "Pan": 1, "Part Mute": 1})
+        perf = fx.performance(a, b)
+        scene(perf, 1, s1={"Scene Mixing Memorize Switch": 1})
+        fx.set_values(perf["common"], ("c2",), "common.c2", _={"Scene Select": 1})
+        _, doc = self.convert(perf)
+        self.assertEqual(len(doc["scenes"]), 8)
+        self.assertEqual(doc["scene"], 2)
+        one, two = doc["scenes"][:2]
+        self.assertEqual((one["scope"], one["parts"]), ([], []))
+        self.assertEqual(two["scope"], ["mix", "mutes"])
+        pa, pb = two["parts"]
+        self.assertEqual((pa["part"], pa["mute"]), (1, False))
+        self.assertAlmostEqual(pa["level"], levels.part_level(100, 127, 127, 64)[0])  # the scene's defaults
+        self.assertEqual((pb["part"], pb["mute"], pb["pan"]), (2, True, -1.0))
+        self.assertAlmostEqual(pb["level"], levels.part_level(127, 127, 127, 1)[0])
+
+    def test_arpeggio_select_and_switch(self):
+        p = fx.part(2, "Lead")
+        fx.set_values(p, ("arp",), "part.arp", _={"Arp 1 Number": 7, "Arp 3 Number": 7})
+        fx.set_values(p, ("p1",), "part.p1", _={"Part Arp Switch": 1})
+        perf = fx.performance(p)
+        scene(perf, 0, s1={"Scene Arpeggio Memorize Switch": 1, "Scene Arpeggio Master Switch": 1},
+              s2={"Scene Arpeggio Select": 2})
+        scene(perf, 4, s1={"Scene Arpeggio Memorize Switch": 1, "Scene Arpeggio Master Switch": 0})
+        _, doc = self.convert(perf)
+        node = doc["parts"][0]["chain"][0]
+        vals = lambda s: {(v["node"], v["param"]): v["value"] for v in doc["scenes"][s]["values"]}  # noqa: E731
+        self.assertEqual(doc["scenes"][0]["scope"], ["parameters"])
+        self.assertEqual(vals(0), {(node, arp.PARAMS["Slot"]): 2, (node, arp.PARAMS["Switch"]): 1})
+        self.assertEqual(vals(4)[(node, arp.PARAMS["Switch"])], 0)
+
+    def test_super_knob_and_unconverted_kinds(self):
+        q = fx.part(2)
+        box(q, 0, 8, 106, 10)
+        perf = fx.performance(q)
+        fx.set_values(perf, ("common", "ctrlbox", 0), "common.ctrlbox", _={
+            "Controller Set Switch": 1, "Controller Set Source": 8, "Controller Set Destination": 226,  # Part 1 Knob 1
+            "Controller Set Ratio": 128 + 64})
+        fx.set_values(perf, ("common", "superknob"), "common.superknob", _={"Assignable Knob 1 Destination Right Value": 900})
+        scene(perf, 2, s1={"Scene Super Knob Memorize Switch": 1, "Scene AEG Memorize Switch": 1},
+              s2={"Scene Super Knob Value": 1023})
+        rep, doc = self.convert(perf)
+        sk = next(x["id"] for x in doc["controls"] if x["name"] == "Super Knob")
+        self.assertEqual(doc["scenes"][2]["controls"], [{"control": sk, "value": 1.0}])
+        self.assertIn(("common.scene[3]", "Scene AEG Memorize Switch"), [(i["block"], i["param"]) for i in rep.items])
+
+    def test_super_knob_driving_nothing_is_reported(self):
+        perf = fx.performance(fx.part(2))
+        scene(perf, 0, s1={"Scene Super Knob Memorize Switch": 1}, s2={"Scene Super Knob Value": 100})
+        rep, doc = self.convert(perf)
+        self.assertEqual(doc["scenes"][0]["controls"], [])
+        self.assertIn(("common.scene[1]", "Scene Super Knob Value"), [(i["block"], i["param"]) for i in rep.items])
+
+
+if __name__ == "__main__":
+    unittest.main()
