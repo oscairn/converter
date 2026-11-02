@@ -274,6 +274,8 @@ def state(title, groups):
     holding them all) and the patch with sample paths relative to it."""
     samples = [r["sample"] for _, rs in groups for r in rs]
     root = os.path.commonpath([os.path.dirname(x) for x in samples]) if samples else ""
-    text = sfz_text(title, groups, root=root or None)
+    # sfizz refuses a patch without regions, which would fail the whole Performance; an empty
+    # patch loads and plays nothing
+    text = sfz_text(title, groups, root=root or None) if samples else ""
     d, t = root.encode(), text.encode()
     return f"oscairn-sfizz-1\n{len(d)}\n".encode() + d + f"\n{len(t)}\n".encode() + t + b"\n"

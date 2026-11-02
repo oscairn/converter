@@ -145,6 +145,9 @@ class Provider(unittest.TestCase):
         self.assertIn("sample=a b.wav", patch)
         self.assertIn("sample=sub/c.wav", patch)
 
+    def test_part_without_regions_has_an_empty_patch(self):
+        self.assertEqual(awm2.state("T", [({"transpose": 0}, [])]), b"oscairn-sfizz-1\n0\n\n0\n\n")
+
 
 if __name__ == "__main__":
     unittest.main()
