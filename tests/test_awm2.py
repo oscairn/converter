@@ -146,6 +146,7 @@ class Provider(unittest.TestCase):
                                        {"sample": "/x/s/sub/c.wav", "lokey": 3, "hikey": 4}])]
         text = awm2.sfz_text("T", groups)
         self.assertLess(text.index("<control> oscairn_profile=1"), text.index("<group>"))
+        self.assertIn("<control> oscairn_profile=1 set_cc7=127\n", text)  # sfizz's volume at full: the part holds the Part Volume
         state = awm2.state("T", groups).decode()
         lines = state.split("\n")
         self.assertEqual(lines[:3], ["oscairn-sfizz-1", "4", "/x/s"])
