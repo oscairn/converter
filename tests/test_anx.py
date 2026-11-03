@@ -99,6 +99,11 @@ class Analog(unittest.TestCase):
         self.assertAlmostEqual(v("a_keyon_delay"), math.log2(0.375), 6)  # 8th dotted at 120 BPM
         self.assertEqual(root.find("parameters/a_keyon_delay").get("temposync"), "1")
 
+    def test_amp_envelope_in_analog_mode(self):
+        # Every amp EG table was fitted with the envelope in analog mode; digital plays a 7 ms attack as 30 ms.
+        v, _, _ = convert(fx.part(3))
+        self.assertEqual(v("a_env1_mode"), 1)
+
     def test_short_attacks_under_the_table(self):
         p = fx.part(3)
         for index, want in ((0, -4.959), (52, (-4.485 - 4.106) / 2), (96, anx.TABLES["ampAttack"]["values"][96])):

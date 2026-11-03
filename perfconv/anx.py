@@ -289,6 +289,7 @@ def convert(a, pb, section, portamento_master, name):
         patch.set("a_vca_velsense", -12 * (2 ** ((s - 128) / 64) if s <= 192 else 128 / (256 - s)))
     elif s < 0:
         add(section, DROPPED, "anx.common", "Amplitude Level Velocity Sensitivity", "negative sensitivity not covered (plan 10, ninth session)", s)
+    patch.set("a_env1_mode", 1)  # analog, as every amp EG table was fitted (plan 10)
     patch.set("a_env1_attack", attack(c["Amplitude EG Attack Time"], section, "anx.common", "Amplitude EG Attack Time"))
     patch.set("a_env1_decay", table("ampDecay", c["Amplitude EG Decay Time"], section, "anx.common", "Amplitude EG Decay Time"))
     patch.set("a_env1_release", table("ampRelease", c["Amplitude EG Release Time"], section, "anx.common", "Amplitude EG Release Time"))
