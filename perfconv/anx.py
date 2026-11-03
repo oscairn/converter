@@ -328,7 +328,9 @@ def convert(a, pb, section, portamento_master, name):
     p1, p3 = pb["p1"], pb["p3"]
     mono, porta = p1["Mono/Poly Mode"] == 0, p1["Portamento Switch"] and portamento_master
     fingered = p3["Portamento Mode"] == 0
-    patch.set("a_polymode", (3 if fingered and porta else 1) if mono else 0)
+    # Mono plays legato: a key down while another is held glides without restarting the envelopes
+    # (measured: no dip or re-brightening at the second note), so Surge's single-trigger modes.
+    patch.set("a_polymode", (4 if fingered and porta else 2) if mono else 0)
     if porta:
         # Rate 1, Time 1, Rate 2, Time 2: constant rate or time, the "2" modes with the octave limit (plan 10, tenth session)
         mode = p3["Portamento Time Mode"]

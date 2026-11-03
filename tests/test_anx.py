@@ -112,10 +112,10 @@ class Analog(unittest.TestCase):
         fx.set_values(p, ("p1",), "part.p1", _={"Mono/Poly Mode": 0})
         fx.set_values(p, ("p3",), "part.p3", Portamento_Mode=0, Portamento_Time=40)
         v, _, _ = convert(p, master=1)
-        self.assertEqual(v("a_polymode"), 3)
+        self.assertEqual(v("a_polymode"), 4)  # Mono (Single Trigger & Fingered Portamento)
         self.assertAlmostEqual(v("a_portamento"), anx.TABLES["portamentoTime"]["values"][40], 5)
         v, _, _ = convert(p, master=0)
-        self.assertEqual(v("a_polymode"), 1)
+        self.assertEqual(v("a_polymode"), 2)  # Mono (Single Trigger)
 
     def test_unmeasured_values_are_reported_not_guessed(self):
         p = fx.part(3)
