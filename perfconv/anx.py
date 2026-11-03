@@ -283,7 +283,9 @@ def convert(a, pb, section, portamento_master, name):
     for k in LFO:
         (c.drop if filter_lfo_used else c.skip)("Filter Cutoff LFO " + k)
 
-    # Amplitude.
+    # Amplitude. The scene volume at 0 dB, not Surge's -3 dB default: the amp level table was fitted
+    # with it there (a converted level probe matches its reference within 0.1 dB).
+    patch.set("a_volume", 1.0)
     lvl = c["Amplitude Level"]
     patch.set("a_vca_level", table("ampLevel", lvl, section, "anx.common", "Amplitude Level") + vca_gain_db)
     s = c["Amplitude Level Velocity Sensitivity"] - 256

@@ -91,6 +91,7 @@ class Analog(unittest.TestCase):
         fx.set_values(p, ("anx", "common"), "anx.common", _={"Amplitude Level": 431})
         v, _, _ = convert(p)
         self.assertAlmostEqual(v("a_vca_level"), -3.866, delta=0.005)
+        self.assertEqual(v("a_volume"), 1.0)  # the scene at 0 dB, as the table was fitted
 
     def test_key_on_delay_tempo_sync(self):
         p = fx.part(3)
