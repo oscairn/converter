@@ -28,24 +28,24 @@ class Levels(unittest.TestCase):
         self.assertIsNone(levels.dry_level_db(0))
 
     def test_equal_power_pan_as_a_balance(self):
-        gain, p = levels.pan(64)
-        self.assertAlmostEqual(db(gain), -3.0103, places=3)
-        self.assertEqual(p, 0.0)
-        gain, p = levels.pan(1)  # hard left: left at full level, right silent
-        self.assertAlmostEqual((gain, p), (1.0, -1.0))
-        for value in (20, 32, 96, 110):  # each channel as cos / sin, through Oscairn's balance
+        # The engines' levels are fitted at centre pan, so centre is unity, not -3.01 dB.
+        self.assertEqual(levels.pan(64), (1.0, 0.0))
+        gain, p = levels.pan(1)  # hard left: left 3.01 dB over centre, right silent
+        self.assertAlmostEqual(db(gain), 3.0103, places=3)
+        self.assertEqual(p, -1.0)
+        centre = math.cos(math.pi / 4)
+        for value in (20, 32, 96, 110):  # each channel as cos / sin against centre, through Oscairn's balance
             gain, p = levels.pan(value)
             theta = math.pi / 2 * (value - 1) / 126
-            self.assertAlmostEqual(gain * min(1, 1 - p), math.cos(theta))
-            self.assertAlmostEqual(gain * min(1, 1 + p), math.sin(theta))
+            self.assertAlmostEqual(gain * min(1, 1 - p), math.cos(theta) / centre)
+            self.assertAlmostEqual(gain * min(1, 1 + p), math.sin(theta) / centre)
         # 32: left +2.34, right -5.47 dB against centre (measured)
         gain, p = levels.pan(32)
-        centre = math.cos(math.pi / 4)
-        self.assertAlmostEqual(db(gain * min(1, 1 - p) / centre), 2.34, delta=0.05)
-        self.assertAlmostEqual(db(gain * min(1, 1 + p) / centre), -5.47, delta=0.05)
+        self.assertAlmostEqual(db(gain * min(1, 1 - p)), 2.34, delta=0.05)
+        self.assertAlmostEqual(db(gain * min(1, 1 + p)), -5.47, delta=0.05)
 
     def test_volumes_add(self):
-        level, _ = levels.part_level(127, 64, 1)
+        level, _ = levels.part_level(127, 64, 64)
         self.assertAlmostEqual(db(level), -6.02)
         level, _ = levels.part_level(0, 127, 64)
         self.assertEqual(level, 0.0)
@@ -72,7 +72,7 @@ class InThePerformance(unittest.TestCase):
         fx.set_values(perf, ("common", "c2"), "common.c2", Performance_Volume=64)
         rep, doc = self.convert(perf)
         a, b = [p for p in doc["parts"] if p["input"]["kind"] != "bus"]
-        self.assertAlmostEqual(a["level"], 1.0)  # Performance Volume is the master's, not the part's
+        self.assertAlmostEqual(db(a["level"]), 3.0103, places=3)  # Performance Volume is the master's, not the part's
         self.assertAlmostEqual(db(doc["master"]["level"]), -12.00)
         self.assertEqual(doc["master"]["pan"], 0.0)
         self.assertAlmostEqual(a["pan"], -1.0)
@@ -86,7 +86,7 @@ class InThePerformance(unittest.TestCase):
 
     def test_default_part_at_volume_100_centred(self):
         _, doc = self.convert(fx.performance(fx.part(2)))
-        self.assertAlmostEqual(db(doc["parts"][0]["level"]), -4.13 - 3.0103, places=3)
+        self.assertAlmostEqual(db(doc["parts"][0]["level"]), -4.13, places=3)  # no pan law at centre
 
     def test_performance_pan_is_the_masters_balance(self):
         perf = fx.performance(fx.part(2))

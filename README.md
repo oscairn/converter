@@ -78,7 +78,8 @@ written until the part is edited.
 
 Each Part's level and pan come from its Part Volume, Dry Level and Part Pan by the reference's
 measured curves (`perfconv/levels.py`): the volumes add in dB, Part Pan is equal-power, written
-as Oscairn's balance pan with the louder side's gain in the level. Performance Volume, by its
+as Oscairn's balance pan with the louder side's gain against centre in the level (the engines'
+levels are fitted at centre pan, so a centred Part plays at its Part Volume alone). Performance Volume, by its
 measured curve, is the Performance's master level, after every part and bus; Performance Pan
 (not measured) is taken as the master's balance and reported. A scene that stores the mix holds
 the master with its own Pan.

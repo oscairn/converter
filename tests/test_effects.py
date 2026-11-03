@@ -169,8 +169,8 @@ class InThePerformance(unittest.TestCase):
         self.assertEqual(states[var["chain"][0]].state.splitlines()[1], "1=1")
         (send,) = doc["parts"][0]["sends"]
         self.assertEqual(send["bus"], var["id"])
-        # after the fader (Dry Level 64, centred): the send makes up for both
-        self.assertAlmostEqual(send["level"], 1 / (10 ** (-6.02 / 20) * math.cos(math.pi / 4)))
+        # after the fader (Dry Level 64, centred: unity pan): the send makes up for the Dry Level
+        self.assertAlmostEqual(send["level"], 1 / 10 ** (-6.02 / 20))
         sw = [w for w in doc["wires"] if w["send"] == var["id"]]
         self.assertEqual(len(sw), 1)
         self.assertAlmostEqual(sw[0]["level"], send["level"] * doc["parts"][0]["level"])

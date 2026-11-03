@@ -5,11 +5,14 @@ Measured on the reference (Octet's plan, decision 69; the Surge fork's plan, ten
 sfizz fork's plan for sample Parts): Part Volume and Performance Volume are close to
 40 log10(v / 127) dB and add; Performance Volume departs from it near the top. Between the
 measured values the law is used, moved by the measured departure interpolated between its
-neighbours. Part Pan is equal-power, theta = (pi / 2)(P - 1) / 126, left cos, right sin.
+neighbours. Part Pan is equal-power, theta = (pi / 2)(P - 1) / 126, left cos, right sin: centred,
+each side is 3.01 dB below a hard-panned side. Every engine's level was fitted against reference
+probes at centre pan (the Surge fork's amp level table, the sfizz fork's K28), so centre is the
+engines' own level and the pan law is taken relative to it: unity at centre, +3.01 dB hard left.
 
 Oscairn's part pan is a balance (left times min(1, 1 - pan), right times min(1, 1 + pan)) and
-its level a linear gain, so the equal-power pan becomes the louder side's gain in the level and
-the quieter side's ratio to it in the pan: exact for each channel. Performance Volume is the
+its level a linear gain, so the equal-power pan becomes the louder side's gain against centre in
+the level and the quieter side's ratio to it in the pan: exact for each channel. Performance Volume is the
 master level (a gain, applied after every part and bus); Performance Pan is not measured and is
 taken as a balance, (P - 64) / 63, so centred it changes nothing.
 """
@@ -59,7 +62,8 @@ def pan(p):
     theta = math.pi / 2 * (max(1, min(127, p)) - 1) / 126
     left, right = math.cos(theta), math.sin(theta)
     loud = max(left, right)
-    return loud, round((right - left) / loud, 12)  # centre exactly 0, not cos - sin's rounding
+    # rounded: centre exactly 1 and 0, not cos - sin's rounding
+    return round(loud / math.cos(math.pi / 4), 12), round((right - left) / loud, 12)
 
 
 def master(performance_volume, performance_pan):
