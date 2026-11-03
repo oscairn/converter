@@ -140,8 +140,8 @@ Set `OSCAIRN_PERFORMANCE_SCHEMA` to Oscairn's `docs/performance.schema.json` (an
 - More effect types as the effects fork builds them (each a mode of a category plugin), node roles
   once the Performance format has them, and the Master Effect.
 - Performance format 11 is written (master level and pan, optional arp phrase assets with their
-  `asset` lines). Not yet: summed controls (one relative target per box around the parameter's
-  base, Part Volume on a power curve), aftertouch, breath and `button:1`/`button:2` sources, node
+  `asset` lines; Part Volume controls on a power or dB curve). Not yet: summed controls (one
+  relative target per box around the parameter's base), aftertouch, breath and `button:1`/`button:2` sources, node
   roles, the Tempo Cross Delay (`org.oscairn.effects.delay`), the measured three-band and printed
   Master EQ frequency tables (decided), sfizz state v2 (not on the fork's branch yet), HP 24 dB
   Driven for HPF24 (decision pending). Controls are still written in the format 10 style (one control per

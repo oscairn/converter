@@ -26,9 +26,8 @@ from .report import APPROXIMATED, CONVERTED, DROPPED, Block, add
 
 # Destination number -> s (destination units per ratio unit at c = 1).
 # Part Volume (0-127), FM-X OP1-8 Output Level (0-99), FM-X Filter Cutoff (0-1023).
-# TODO(format 11): summed controls for several boxes on one destination, the dB curve for Part
-# Volume targets, and aftertouch, breath and button:N sources, once Oscairn's Performance format
-# has them
+# TODO(format 11): summed controls for several boxes on one destination, and aftertouch, breath
+# and button:N sources, once Oscairn's Performance format has them
 SCALE = {55: 1.0, 106: 0.75, 102: 8.0}
 PART_VOLUME, OP_LEVEL, FMX_CUTOFF = 55, 106, 102
 # Sources a part control stands for: physical control, name, resting position (None: unknown).
@@ -65,6 +64,16 @@ def relative_target(node, param, lo, hi, p0, k_units, bipolar, section, label):
         add(section, APPROXIMATED, label, str(param), "its range in Oscairn's relative control is narrower", round(k_units, 3))
     base, width = _clamp01(base), max(-1.0, min(1.0, width))
     return target("parameter", 0.5 - width / 2, 0.5 + width / 2, relative=True, base=base, node=node, param=param)
+
+
+def level_curve(fn, start, end):
+    """For a part level (RFC 0011): the dB or power curve, its parameter on a grid, whose shape from
+    start to end is closest to fn(x)."""
+    xs = [i / 20 for i in range(21)]
+    shapes = [({"kind": "power", "exponent": e / 100}, lambda x, e=e / 100: x ** e) for e in range(10, 1001)]
+    shapes += [({"kind": "db", "min": m / 4, "max": 0}, lambda x, m=m / 4: 10 ** (m * (1 - x) / 20) if x > 0 else 0.0)
+               for m in range(-576, 0)]
+    return min(shapes, key=lambda s: sum((start + (end - start) * s[1](x) - fn(x)) ** 2 for x in xs))[0]
 
 
 def best_curve(fn, start, end):
@@ -181,8 +190,8 @@ class Part:
         def level(x):
             return self.level_of(min(127, max(0, round(base + offset(1.0, ratio, x, bipolar)))))
         start, end = _clamp01(level(0.0)), _clamp01(level(1.0))
-        curve = best_curve(level, start, end)
-        add(self.section, APPROXIMATED, "part.ctrlbox", "Part Volume", f"moving it, the level follows Oscairn's {curve} curve between its ends", ratio)
+        curve = level_curve(level, start, end)
+        add(self.section, APPROXIMATED, "part.ctrlbox", "Part Volume", f"moving it, the level follows Oscairn's {curve['kind']} curve between its ends", ratio)
         control["targets"].append(("level", start, end, curve))
 
     def documents(self, node, part_id, first_id):

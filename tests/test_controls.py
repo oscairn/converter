@@ -125,6 +125,22 @@ class PartVolume(unittest.TestCase):
         self.assertEqual((t["kind"], t["part"]), ("partLevel", 1))
         self.assertEqual(t["start"], 0.0)
         self.assertAlmostEqual(t["end"], levels.part_level(127, 127, 64)[0])
+        # Part Volume from 0 is a square law of the knob (40 log10(v / 127) dB): power 2 (RFC 0011)
+        self.assertEqual(t["curve"]["kind"], "power")
+        self.assertAlmostEqual(t["curve"]["exponent"], 2.0, delta=0.05)
+
+    def test_a_part_volume_knob_from_a_level_is_a_level_curve(self):
+        p = fx.part(3)
+        fx.set_values(p, ("p2",), "part.p2", _={"Volume": 32, "Assignable Knob 1 Value": 0})
+        box(p, 0, 8, 55, 40)
+        _, doc, _, _ = convert(fx.performance(p))
+        t = doc["controls"][0]["targets"][0]
+        self.assertIn(t["curve"]["kind"], ("db", "power"))
+        for x in (0.25, 0.5, 0.75):  # within 1 dB of the Part Volume law along the knob
+            want = levels.part_level(round(32 + 80 * x), 127, 64)[0]
+            c = t["curve"]
+            shape = x ** c["exponent"] if c["kind"] == "power" else 10 ** ((c["min"] + (c["max"] - c["min"]) * x) / 20)
+            self.assertAlmostEqual(20 * math.log10((t["start"] + (t["end"] - t["start"]) * shape) / want), 0, delta=1.0)
 
 
 class Common(unittest.TestCase):
