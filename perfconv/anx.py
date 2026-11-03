@@ -52,6 +52,10 @@ SPREAD = [0, 0, 0.132, 0.132, 0.186, 0.261, 0.291, 0.342, 0.385, 0.439, 0.486, 0
 # Key-on delay note lengths 5-21 in beats (16th ... 4th x 8).
 NOTE_BEATS = [0.25, 1 / 3, 0.375, 0.5, 2 / 3, 0.75, 1, 4 / 3, 1.5, 2, 8 / 3, 3, 4, 5, 6, 7, 8]
 MODERN = 8  # Surge oscillator type
+# Envelope attack under index 96, where the amp attack table stops at its first knot (about 50 ms):
+# Surge's attack per index from averaged reference renders (five or more per index, 40-96; within
+# the 5 ms floor, plan 10). The reference stays at about 7 ms below 40 (6.7 ms at index 0).
+SHORT_ATTACK = {40: -4.959, 48: -4.485, 56: -4.106, 64: -3.807, 72: -3.471, 80: -2.953, 88: -2.446, 96: -2.053}
 
 
 def table(name, index, section, label, key):
@@ -61,6 +65,14 @@ def table(name, index, section, label, key):
     if not lo <= index <= hi:
         add(section, APPROXIMATED, label, key, f"index outside the fitted table's checked range {lo}-{hi}", index)
     return t["values"][max(0, min(len(t["values"]) - 1, index))]
+
+
+def attack(index, section, label, key):
+    """An envelope attack time: the amp attack table, or the short-attack knots under it."""
+    if index >= 96:
+        return table("ampAttack", index, section, label, key)
+    add(section, APPROXIMATED, label, key, "under the amp attack table: averaged renders, within the 5 ms floor", index)
+    return _knots({k: (v,) for k, v in SHORT_ATTACK.items()}, index)[0]
 
 
 def _knots(table_, x):
@@ -258,7 +270,7 @@ def convert(a, pb, section, portamento_master, name):
     # Filter EG -> Surge's filter EG in analog mode: attack on the amp table, decay and release on
     # the pitch EG tables, which it shares (plan 10, fifth session).
     patch.set("a_env2_mode", 1)
-    patch.set("a_env2_attack", table("ampAttack", c["Filter Cutoff EG Attack Time"], section, "anx.common", "Filter Cutoff EG Attack Time"))
+    patch.set("a_env2_attack", attack(c["Filter Cutoff EG Attack Time"], section, "anx.common", "Filter Cutoff EG Attack Time"))
     patch.set("a_env2_decay", table("pitchEgDecay", c["Filter Cutoff EG Decay Time"], section, "anx.common", "Filter Cutoff EG Decay Time"))
     patch.set("a_env2_release", table("pitchEgRelease", c["Filter Cutoff EG Release Time"], section, "anx.common", "Filter Cutoff EG Release Time"))
     fs = c["Filter Cutoff EG Sustain Level"]
@@ -277,7 +289,7 @@ def convert(a, pb, section, portamento_master, name):
         patch.set("a_vca_velsense", -12 * (2 ** ((s - 128) / 64) if s <= 192 else 128 / (256 - s)))
     elif s < 0:
         add(section, DROPPED, "anx.common", "Amplitude Level Velocity Sensitivity", "negative sensitivity not covered (plan 10, ninth session)", s)
-    patch.set("a_env1_attack", table("ampAttack", c["Amplitude EG Attack Time"], section, "anx.common", "Amplitude EG Attack Time"))
+    patch.set("a_env1_attack", attack(c["Amplitude EG Attack Time"], section, "anx.common", "Amplitude EG Attack Time"))
     patch.set("a_env1_decay", table("ampDecay", c["Amplitude EG Decay Time"], section, "anx.common", "Amplitude EG Decay Time"))
     patch.set("a_env1_release", table("ampRelease", c["Amplitude EG Release Time"], section, "anx.common", "Amplitude EG Release Time"))
     sus = c["Amplitude EG Sustain Level"]

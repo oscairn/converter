@@ -99,6 +99,14 @@ class Analog(unittest.TestCase):
         self.assertAlmostEqual(v("a_keyon_delay"), math.log2(0.375), 6)  # 8th dotted at 120 BPM
         self.assertEqual(root.find("parameters/a_keyon_delay").get("temposync"), "1")
 
+    def test_short_attacks_under_the_table(self):
+        p = fx.part(3)
+        for index, want in ((0, -4.959), (52, (-4.485 - 4.106) / 2), (96, anx.TABLES["ampAttack"]["values"][96])):
+            fx.set_values(p, ("anx", "common"), "anx.common", _={"Amplitude EG Attack Time": index, "Filter Cutoff EG Attack Time": index})
+            v, _, _ = convert(p)
+            self.assertAlmostEqual(v("a_env1_attack"), want, 5)
+            self.assertAlmostEqual(v("a_env2_attack"), want, 5)
+
     def test_mono_fingered_portamento(self):
         p = fx.part(3)
         fx.set_values(p, ("p1",), "part.p1", _={"Mono/Poly Mode": 0})
