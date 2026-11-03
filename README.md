@@ -143,8 +143,9 @@ Set `OSCAIRN_PERFORMANCE_SCHEMA` to Oscairn's `docs/performance.schema.json` (an
   `asset` lines; Part Volume controls on a power or dB curve). Not yet: summed controls (one
   relative target per box around the parameter's base), aftertouch, breath and `button:1`/`button:2` sources, node
   roles, the Tempo Cross Delay (`org.oscairn.effects.delay`), the measured three-band and printed
-  Master EQ frequency tables (decided), sfizz state v2 (not on the fork's branch yet), HP 24 dB
-  Driven for HPF24 (decision pending). Controls are still written in the format 10 style (one control per
+  Master EQ frequency tables (decided), an option for sfizz's 1.84 dB reference output level
+  (decided: off by default), sfizz state v2 (not on the fork's branch yet), HP 24 dB Driven for
+  HPF24 (decision pending). Controls are still written in the format 10 style (one control per
   source, the last-moved setting several boxes), which format 11 reads.
 - Instruments are written as Oscairn's instrument pool (`pool 1`), as Oscairn hosts engines
   without its sound contexts draft 5 that way; an engine that adopts draft 5 goes in
