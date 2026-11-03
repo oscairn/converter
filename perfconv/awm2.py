@@ -259,9 +259,9 @@ def convert_drum(keys, section, waves):
 def sfz_text(title, groups, header=None, root=None):
     """The patch; with `root`, sample paths relative to it."""
     # The Part Volume is the Oscairn part's level, so sfizz's volume (CC 7, default 100: -4.15 dB) is at 127.
+    # oscairn_ref_level plays the reference's output staging, 1.84 dB under sfizz's (its plan, K28).
     out = [f"// {title}", "// Written by performance-converter for Oscairn sfizz.", "<control> oscairn_profile=1 set_cc7=127"]
-    if header:
-        out += ["<global>"] + [f"{k}={v}" for k, v in header.items()]
+    out += ["<global> " + " ".join(f"{k}={v}" for k, v in {"oscairn_ref_level": 1, **(header or {})}.items())]
     for g, regions in groups:
         if not regions:
             continue
