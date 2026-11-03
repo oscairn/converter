@@ -106,7 +106,7 @@ class Analog(unittest.TestCase):
 
     def test_short_attacks_under_the_table(self):
         p = fx.part(3)
-        for index, want in ((0, -4.959), (52, (-4.485 - 4.106) / 2), (96, anx.TABLES["ampAttack"]["values"][96])):
+        for index, want in ((0, -6.601), (20, (-6.601 - 4.590) / 2), (52, (-4.396 - 3.921) / 2), (96, anx.TABLES["ampAttack"]["values"][96])):
             fx.set_values(p, ("anx", "common"), "anx.common", _={"Amplitude EG Attack Time": index, "Filter Cutoff EG Attack Time": index})
             v, _, _ = convert(p)
             self.assertAlmostEqual(v("a_env1_attack"), want, 5)

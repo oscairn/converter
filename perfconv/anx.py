@@ -53,9 +53,11 @@ SPREAD = [0, 0, 0.132, 0.132, 0.186, 0.261, 0.291, 0.342, 0.385, 0.439, 0.486, 0
 NOTE_BEATS = [0.25, 1 / 3, 0.375, 0.5, 2 / 3, 0.75, 1, 4 / 3, 1.5, 2, 8 / 3, 3, 4, 5, 6, 7, 8]
 MODERN = 8  # Surge oscillator type
 # Envelope attack under index 96, where the amp attack table stops at its first knot (about 50 ms):
-# Surge's attack per index from averaged reference renders (five or more per index, 40-96; within
-# the 5 ms floor, plan 10). The reference stays at about 7 ms below 40 (6.7 ms at index 0).
-SHORT_ATTACK = {40: -4.959, 48: -4.485, 56: -4.106, 64: -3.807, 72: -3.471, 80: -2.953, 88: -2.446, 96: -2.053}
+# Surge's analog-mode attack whose onset-to-90 % time at note 96 matches the reference's mean of five
+# or more renders per knot (1 ms RMS). Below 40 the reference jitters by 1-2 ms between repeats
+# (8-32 average 5 ms); index 0 is 2.0 ms. Index 96 is the table's first value.
+SHORT_ATTACK = {0: -6.601, 40: -4.590, 48: -4.396, 56: -3.921, 64: -3.518, 72: -3.352, 80: -2.942, 88: -2.396,
+                96: -2.053}
 
 
 def table(name, index, section, label, key):
@@ -71,7 +73,7 @@ def attack(index, section, label, key):
     """An envelope attack time: the amp attack table, or the short-attack knots under it."""
     if index >= 96:
         return table("ampAttack", index, section, label, key)
-    add(section, APPROXIMATED, label, key, "under the amp attack table: averaged renders, within the 5 ms floor", index)
+    add(section, APPROXIMATED, label, key, "under the amp attack table: from averaged renders", index)
     return _knots({k: (v,) for k, v in SHORT_ATTACK.items()}, index)[0]
 
 
