@@ -122,6 +122,18 @@ class Provider(unittest.TestCase):
         self.assertEqual(g["oscairn_elfo_pitch_oncc1"], 30)  # the mod wheel box only
         self.assertNotIn("pan", g)
 
+    def test_pitch_envelope_sensitivities(self):
+        p = fx.part(0)
+        fx.set_values(p, ("elements", 0, "pitch"), "el.pitch", _={
+            "PEG Time Velocity Sensitivity Segment": 2, "PEG Time Velocity Sensitivity": 64 + 10,
+            "PEG Time Key Follow Sensitivity": 64 - 7, "PEG Time Key Follow Sensitivity Center Note": 60,
+            "PEG Depth Velocity Sensitivity": 64 + 3, "PEG Depth Velocity Sensitivity Curve": 4})
+        sec = self.sec()
+        g, _ = awm2.convert_elements(p["elements"], sec, self.waves)[0]
+        self.assertEqual([g[f"oscairn_pitcheg_{k}"] for k in ("veltime_segments", "veltime", "keytime", "keytime_center",
+                                                                "veldepth", "veldepth_curve")], [2, 10, -7, 60, 3, 4])
+        self.assertFalse([i for i in sec["items"] if i["param"].startswith("PEG")])
+
     def test_unbuilt_filter_and_silent_element(self):
         p = fx.part(0, elements=2)
         fx.set_values(p, ("elements", 0, "filter"), "el.filter", _={"Filter Type": 20})  # does not load on the reference

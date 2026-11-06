@@ -62,10 +62,16 @@ ELEMENT_OPCODES = [
     ("filter", "FEG Time Key Follow Sensitivity Center Note", "oscairn_fileg_keytime_center", 0),
     ("filter", "FEG Depth Velocity Sensitivity", "oscairn_fileg_veldepth", 64),
     ("filter", "FEG Depth Velocity Sensitivity Curve", "oscairn_fileg_veldepth_curve", 0),
+    ("pitch", "PEG Time Velocity Sensitivity Segment", "oscairn_pitcheg_veltime_segments", 0),
+    ("pitch", "PEG Time Velocity Sensitivity", "oscairn_pitcheg_veltime", 64),
+    ("pitch", "PEG Time Key Follow Sensitivity", "oscairn_pitcheg_keytime", 64),
+    ("pitch", "PEG Time Key Follow Sensitivity Center Note", "oscairn_pitcheg_keytime_center", 0),
+    ("pitch", "PEG Depth Velocity Sensitivity", "oscairn_pitcheg_veldepth", 64),
+    ("pitch", "PEG Depth Velocity Sensitivity Curve", "oscairn_pitcheg_veldepth_curve", 0),
 ]
 # Read and reported elsewhere, or with no effect while what they shape is off.
 ELEMENT_NOT_BUILT = ("Level Scaling", "Level Key Follow", "Filter Cutoff Scaling", "HPF Cutoff Key Follow", "EQ ",
-                     "Part LFO", "Distance", "Filter Resonance Velocity", "PEG Time", "PEG Depth Velocity",
+                     "Part LFO", "Distance", "Filter Resonance Velocity",
                      "Pitch Velocity", "Random Pitch", "Pitch Key Follow", "Fine Tune Key Follow")
 
 
