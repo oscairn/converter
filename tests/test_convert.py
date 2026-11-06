@@ -5,10 +5,12 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 import zipfile
 from contextlib import redirect_stdout
+from unittest import mock
 
 from perfconv import clapinfo, cli, pfm, report
 from tests import fixtures as fx
@@ -163,6 +165,8 @@ class Samples(Cli):
 FAKE_CLAP = r"""
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #ifndef ID
 #define ID "org.oscairn.fm"
@@ -200,7 +204,14 @@ static uint32_t count(const void *f) { return 1; }
 static const D *get(const void *f, uint32_t i) { return i == 0 ? &desc : 0; }
 static const P *create(const void *f, const void *host, const char *id) { return strcmp(id, ID) == 0 ? &plugin : 0; }
 static const F factory = {count, get, create};
-static bool init(const char *p) { return true; }
+static bool init(const char *p) {
+#ifdef STDOUT
+    printf("junk"); fflush(stdout);
+#endif
+#ifdef EXIT
+    exit(0);
+#endif
+    return true; }
 static void deinit(void) {}
 static const void *get_factory(const char *id) { return strcmp(id, "clap.plugin-factory") == 0 ? &factory : 0; }
 typedef struct { V v; bool (*init)(const char *); void (*deinit)(void); const void *(*get_factory)(const char *); } E;
@@ -245,6 +256,23 @@ class Versions(Cli):
         self.assertEqual({f: clapinfo.descriptors(os.path.join(d, f))["org.oscairn.fm"]["contexts"]
                           for f in ("none.clap", "empty.clap", "eight.clap")},
                          {"none.clap": False, "empty.clap": False, "eight.clap": True})
+
+    @unittest.skipUnless(shutil.which("cc"), "needs a C compiler")
+    def test_a_build_that_writes_to_stdout_or_exits_is_read_or_given_up(self):
+        d = os.path.join(self.tmp.name, "builds")
+        build_fake_clap(d, "noisy.clap", "STDOUT")
+        build_fake_clap(d, "quits.clap", "EXIT")
+        self.assertEqual(clapinfo.descriptors(os.path.join(d, "noisy.clap"))["org.oscairn.fm"]["version"], "2.3.4")
+        with mock.patch("sys.stderr", io.StringIO()) as err:
+            self.assertIsNone(clapinfo.descriptors(os.path.join(d, "quits.clap")))
+        self.assertIn("cannot read its descriptors", err.getvalue())
+
+    def test_the_child_has_a_memory_limit_where_the_system_enforces_one(self):
+        r = subprocess.run([sys.executable, "-c", "import resource; print(resource.getrlimit(resource.RLIMIT_AS))"],
+                           capture_output=True, text=True, preexec_fn=clapinfo._limit)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        if sys.platform.startswith("linux"):
+            self.assertEqual(r.stdout.strip(), str((clapinfo.MEMORY_LIMIT, clapinfo.MEMORY_LIMIT)))
 
     @unittest.skipUnless(shutil.which("cc"), "needs a C compiler")
     def test_a_sample_part_is_pooled_or_not_as_its_build_declares(self):

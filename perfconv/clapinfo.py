@@ -99,21 +99,37 @@ def read(build):
         entry.deinit()
 
 
+MEMORY_LIMIT = 4 << 30  # the child's address space, in bytes
+
+
+def _limit():
+    """Caps the child's address space where the system enforces it (Linux; macOS refuses RLIMIT_AS)."""
+    try:
+        import resource
+        resource.setrlimit(resource.RLIMIT_AS, (MEMORY_LIMIT, MEMORY_LIMIT))
+    except (ImportError, ValueError, OSError):
+        pass
+
+
 def descriptors(build, timeout=20):
     """{plugin ID: {"version", "contexts"}} a build declares, read in a child process; None if it cannot be loaded
     here (another platform's build, a crash, a hang). The reason goes to stderr."""
     try:
         r = subprocess.run([sys.executable, "-I", os.path.abspath(__file__), build], capture_output=True,
-                           text=True, timeout=timeout)
+                           text=True, timeout=timeout, preexec_fn=_limit if os.name == "posix" else None)
     except subprocess.TimeoutExpired:
         print(f"{build}: reading its descriptors timed out", file=sys.stderr)
         return None
-    if r.returncode:
-        print(f"{build}: cannot read its descriptors: {r.stderr.strip().splitlines()[-1:] or r.returncode}", file=sys.stderr)
-        return None
-    return json.loads(r.stdout.strip().splitlines()[-1])
+    try:
+        if not r.returncode:
+            return json.loads(r.stdout.strip().splitlines()[-1])
+    except (IndexError, ValueError):
+        pass  # the build exited in init, or wrote over the JSON line
+    print(f"{build}: cannot read its descriptors: {r.stderr.strip().splitlines()[-1:] or r.returncode}", file=sys.stderr)
+    return None
 
 
 if __name__ == "__main__":
+    print()  # the JSON on a line of its own, whatever the build wrote before it
     json.dump(read(sys.argv[1]), sys.stdout)
     print()
