@@ -43,6 +43,7 @@ user performances; any `.pfm` files or folders of them work too. Options:
 | `--no-arps` | Leave arpeggios out (reported) |
 | `--no-effects` | Leave effects out (reported), as for comparisons with effects off |
 | `--pack-plugins` | Carry the engines' builds the Performances use (from `--plugin-dir`, else the standard CLAP folders) in the archive, as this machine's platform; installing puts them into Oscairn's plugin store, unsigned, so Oscairn asks to install anyway |
+| `--pack-samples` | Carry the sample Parts' samples in the archive as assets (`Assets/<hash>/<file>`, RFC 0009), so the library plays on a device without the wave provider; installing puts them into Oscairn's user library |
 | `--no-archive` | Write the library folder only |
 | `--limit N` | Convert at most N performances |
 
@@ -57,7 +58,7 @@ DIR/summary.txt                   totals, and the parameters dropped or approxim
 ```
 
 A file that cannot be read is reported and skipped; the run goes on. A run is one archive.
-Only past what Oscairn reads (a 64 MiB manifest, 1,048,576 entries) is it split into
+Only past what Oscairn reads (a 64 MiB manifest, 1,048,576 entries, 8 GiB in all) is it split into
 `NAME 1.olib`, `NAME 2.olib` ..., each a library of its own; a Performance and its Sounds always
 stay in one archive.
 
@@ -67,7 +68,7 @@ stay in one archive.
 | --- | --- | --- |
 | FM-X | Octet (`org.oscairn.fm`) Extended sound | Almost one to one: the Extended profile has the documented ranges (Note Shift and bend ranges to ±127, decision 79). Mapping per Octet's plan, section 6, and its decisions in section 11 (`oscairn/dexed`, branch `oscairn`, `docs/oscairn-plan.md`). The Performance's AEG, FEG depth, cutoff and resonance offsets and Note Shift add to the Part's. Per-operator controller sensitivities and key controller sets are reported |
 | AN-X | Oscairn Analog (`org.oscairn.analog`) patch with the reference-matching engine options on | Oscillators (Saw1, Saw2, square, triangle, sine on Surge's Modern oscillator), mixer, both filters with their fitted cutoff tables, filter EG, amplitude level, EG and velocity law, unison, OSC reset, key-on delay, mono/poly, portamento in all four time modes (the "2" modes with the octave limit), pitch bend, amp velocity sensitivity up to +255, the noise tone as the tilt filter, and ageing folded into cutoff and pulse width; all five reference options (attack clamp, velocity law, algebraic saturator, long LFO release, cutoff rate match). Mapping per the Surge fork's plan, section 5 and its section 10 log. Oscillator pitch, pitch EG and pitch LFO depths, self sync, wave shaper, FM and ring, wave folder, saturators, drift, the other velocity sensitivities and the modulators whose depths are set are reported as to do or dropped |
-| AWM2, Drum | Oscairn sfizz (`org.oscairn.sfizz`), the patch under the fork's `oscairn_profile` | One `<group>` per element or drum key with its waveform's regions clipped to the element's key and velocity range; level on the reference's 0.375 dB grid, balance pan, the amplitude envelope with velocity and key time scaling, the level velocity law, the pitch envelope, the filter (every type, as the stored code the fork reads; the codes the reference passes through are reported) and its envelope, the element LFO in reference mode driven by the mod wheel's boxes; coarse and fine tune, XA cycle and random, key-off and legato triggers, drum alternate groups. Mapping per the sfizz fork's plan (`oscairn/sfizz`, `doc/oscairn-plan.md`). The plugin's state names the folder its samples are in, so the samples stay where the wave provider keeps them (they are not archive assets yet) |
+| AWM2, Drum | Oscairn sfizz (`org.oscairn.sfizz`), the patch under the fork's `oscairn_profile` | One `<group>` per element or drum key with its waveform's regions clipped to the element's key and velocity range; level on the reference's 0.375 dB grid, balance pan, the amplitude envelope with velocity and key time scaling, the level velocity law, the pitch envelope, the filter (every type, as the stored code the fork reads; the codes the reference passes through are reported) and its envelope, the element LFO in reference mode driven by the mod wheel's boxes; coarse and fine tune, XA cycle and random, key-off and legato triggers, drum alternate groups. Mapping per the sfizz fork's plan (`oscairn/sfizz`, `doc/oscairn-plan.md`). The plugin's state (version 2) names the folder its samples are in, so they stay where the wave provider keeps them; with `--pack-samples` its base is the user library instead, the patch names each sample by its asset path and the archive carries them |
 | Arpeggio | The Oscairn Arpeggiator (`org.oscairn.arpeggiator`) first in the Part's chain | Every Part arpeggio setting, the Part switches, swing and the eight `Arp n Number` phrases, by the value tables in the arpeggiator's `doc/phrase-format.md`. Performance-level values are folded into each Part: the Arpeggio Master Switch into its Switch, Arpeggio Select into its Slot, Synchro Quantize, Unit Multiply Common and the Common offsets (summed and limited to the Part ranges, reported when limited). Phrases are read from your installation (`perfconv/arp.py`: factory, user and library numbers, their `.arp` files and `arpeggio.cfg`), embedded in the plugin state and carried as assets in the archive, named in the state by `asset` lines and referenced as optional (the plugin plays its embedded copy when one is missing). Fixed SD/BD is set only on Drum Parts (it does nothing on others). With an arpeggio, the Part's note limits and Note Shift go on the wire after the arpeggiator, as every Part's arpeggio hears every key and its limits act on what it plays; the input keeps the velocity limits. Style tracks are reported as approximated; scene arpeggio values with the scenes |
 | Effects | Oscairn FX EQ (`org.oscairn.effects.eq`) where the type is built, placed per RFC 0016 (`perfconv/effects.py`) | Insertion A and B in the part's chain in the Part's connection order, then the 3-band and 2-band Part EQs; Reverb and Variation as shared buses fed by the parts' sends (after the fader, so a send makes up for Dry Level and pan) with the returns as their level and pan; the Master EQ on a bus every part and both buses play through. Built: VCM EQ 501 (five-band mode), the Part EQs and the Master EQ, by the value laws the effects fork measured (its plan, section 15; the three-band and Master scales by their closed forms). Other insertion types are left out, other Reverb and Variation types keep a muted bus without sends, and the Master Effect, rotary speaker and A/D input are reported. Parallel insertions play A then B; elements routed to Thru or to the other insertion are reported. Send and return laws are not measured yet |
 | Scenes | Oscairn scenes (`perfconv/scenes.py`) | Each scene's scope holds what its memorize switches name: the Parts' levels, pans, mutes and sends; the arpeggiators' Slot and Switch; their swing, unit multiply, gate and velocity rates; the Super Knob's value; each Part's Keyboard Control as its input note wire on or off. Motion sequences, AEG and filter values, Super Knob links and note ranges are reported. No memorize switch on: no scenes |
@@ -136,8 +137,6 @@ Set `OSCAIRN_PERFORMANCE_SCHEMA` to Oscairn's `docs/performance.schema.json` (an
 
 - Oscairn's package format (RFC 0006) is still being written; the archive follows library
   archive format 3 as Oscairn reads it today and carries no plugin builds.
-- Sample Parts' samples become archive assets once the sfizz plugin's state resolves them
-  through Oscairn's assets.
 - More effect types as the effects fork builds them (each a mode of a category plugin), node roles
   once the Performance format has them, and the Master Effect.
 - Performance format 11 is written (master level and pan, optional arp phrase assets with their
@@ -145,7 +144,7 @@ Set `OSCAIRN_PERFORMANCE_SCHEMA` to Oscairn's `docs/performance.schema.json` (an
   relative target per box around the parameter's base), aftertouch, breath and `button:1`/`button:2` sources, node
   roles, the Tempo Cross Delay (`org.oscairn.effects.delay`), the measured three-band and printed
   Master EQ frequency tables (decided), an option for sfizz's 1.84 dB reference output level
-  (decided: off by default), sfizz state v2 (not on the fork's branch yet), HP 24 dB Driven for
+  (decided: off by default), HP 24 dB Driven for
   HPF24 (decision pending). Controls are still written in the format 10 style (one control per
   source, the last-moved setting several boxes), which format 11 reads.
 - Instruments are written as Oscairn's instrument pool (`pool 1`), as Oscairn hosts engines

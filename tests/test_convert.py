@@ -1,4 +1,5 @@
 """End to end: synthetic .pfm files through the command line."""
+import hashlib
 import io
 import json
 import os
@@ -13,7 +14,7 @@ from perfconv import cli, pfm, report
 from tests import fixtures as fx
 
 
-class Convert(unittest.TestCase):
+class Cli(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.src = os.path.join(self.tmp.name, "src")
@@ -32,6 +33,8 @@ class Convert(unittest.TestCase):
             code = cli.main(["convert", self.src, "--out", out, *args])
         return code, out
 
+
+class Convert(Cli):
     def test_every_engine(self):
         off = fx.part(2, "Off")
         fx.set_values(off, ("p1",), "part.p1", Part_Switch=0)
@@ -107,6 +110,30 @@ class Plugins(unittest.TestCase):
             self.assertEqual(found["org.oscairn.fm"], os.path.join(os.path.realpath(d), "oscairn-fm.clap"))
 
 
+class Samples(Cli):
+    def test_pack_samples_carries_them_as_assets(self):
+        waves_dir, samples = os.path.join(self.tmp.name, "sfz"), os.path.join(self.tmp.name, "samples")
+        os.makedirs(waves_dir)
+        os.makedirs(samples)
+        with open(os.path.join(waves_dir, "0006 Wave.sfz"), "w") as f:
+            f.write("<region> sample=../samples/low.wav lokey=0 hikey=127 pitch_keycenter=60\n")
+        with open(os.path.join(samples, "low.wav"), "wb") as f:
+            f.write(b"RIFFlow")
+        self.write("400001-Performance.pfm", fx.performance(fx.part(0, "PCM"), fx.part(0, "PCM 2")))
+        _, out = self.run_cli("--waves", waves_dir, "--pack-samples")
+        h = hashlib.sha256(b"RIFFlow").hexdigest()
+        ref = {"library": "user", "path": f"{h[:16]}/low.wav", "sha256": h}
+        with zipfile.ZipFile(os.path.join(out, "Converted Performances.olib")) as z:
+            manifest = json.loads(z.read("library.json"))
+            self.assertEqual(z.read(f"Assets/{h[:16]}/low.wav"), b"RIFFlow")
+            self.assertEqual(manifest["files"][f"Assets/{h[:16]}/low.wav"], h)
+            docs = [json.loads(z.read(i["path"] + ("/performance.json" if i["kind"] == "performance" else "/sound.json")))
+                    for i in manifest["items"]]
+        sfizz = [n for d in docs for n in d["nodes"] if n["plugin"]["id"] == "org.oscairn.sfizz"]
+        self.assertEqual(len(sfizz), 4)  # both parts, in the Performance and in their Sounds
+        self.assertTrue(all(n["assets"] == [ref] for n in sfizz))
+
+
 # A CLAP build that declares one plugin, as perfconv/clapinfo.py reads it.
 FAKE_CLAP = r"""
 #include <stdbool.h>
@@ -128,7 +155,7 @@ __attribute__((visibility("default"))) const E clap_entry = {{1, 2, 0}, init, de
 """
 
 
-class Versions(Convert):
+class Versions(Cli):
     def performance_nodes(self, out):
         with zipfile.ZipFile(os.path.join(out, "Converted Performances.olib")) as z:
             manifest = json.loads(z.read("library.json"))

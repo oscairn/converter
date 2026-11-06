@@ -36,10 +36,11 @@ PLUGIN_FILES = {fmx.PLUGIN_ID: "oscairn-fm.clap", anx.PLUGIN_ID: "oscairn-analog
 ENGINE_NAMES = {fmx.PLUGIN_ID: "Octet", anx.PLUGIN_ID: "Oscairn Analog", awm2.PLUGIN_ID: "Oscairn sfizz"}
 
 
-def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True):
+def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True, pack_samples=False):
     """Returns (report, performance (doc, node states) or None, [sound (doc, node states)],
-    {archive path: bytes} of the assets its nodes use). `arps`: an arp.Library, or None to leave
-    arpeggios out (reported). `with_effects` False leaves effects out (reported), for comparisons."""
+    {archive path: bytes, or the file to copy} of the assets its nodes use). `arps`: an
+    arp.Library, or None to leave arpeggios out (reported). `with_effects` False leaves effects
+    out (reported), for comparisons. `pack_samples`: sample Parts' samples become assets."""
     perf = pfm.read(data)
     c = perf["common"]
     name = pfm.decode(c["name"], "common.name") or os.path.basename(source)
@@ -132,7 +133,7 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True)
         shift = p3["Note Shift"] - 64 + perf_shift if p["engine"] != 2 else 0  # Octet holds Note Shift itself
         zones = [z if z is NO_NOTES else {**z, "transpose": z["transpose"] + shift} for z in zones]
         part_id = len(parts) + 1
-        chain, origin = [], None
+        chain, origin, node_assets = [], None, []
         if p["engine"] == 2:
             values = fmx.convert(p["fmx"], pb, sec, portamento_master, offsets, perf_shift)
             boxes = controls.Part(sec, p["ctrlbox"], p2, [pfm.decode(o["sw"], "fmx.opsw") for o in p["fmx"]["op"]],
@@ -164,8 +165,11 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True)
             groups = awm2.convert_elements(p["elements"], sec, waves, raw_boxes) if p["engine"] == 0 else \
                 awm2.convert_drum(p["keys"], sec, waves)
             regions = sum(len(r) for _, r in groups)
-            ns = oscairn.NodeState(awm2.PLUGIN_ID, awm2.state(f"{name}, part {index + 1}: {pname}", groups),
-                                   pool=awm2.PLUGIN_ID not in oscairn.NATIVE_CONTEXTS, name=pname)
+            sstate, used = awm2.state(f"{name}, part {index + 1}: {pname}", groups, pack_samples)
+            ns = oscairn.NodeState(awm2.PLUGIN_ID, sstate, pool=awm2.PLUGIN_ID not in oscairn.NATIVE_CONTEXTS, name=pname)
+            for ref, at, file in used:
+                assets[at] = file
+                node_assets.append(ref)
             if sfz_dir is not None:
                 folder = os.path.join(sfz_dir, oscairn.folder_name(name, perf_id, ""))
                 os.makedirs(folder, exist_ok=True)
@@ -206,7 +210,8 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True)
             sec["target"] = ENGINE_NAMES[plugin_id] + (f" ({regions} regions)" if plugin_id == awm2.PLUGIN_ID else "") + \
                 (" with the arpeggiator" if arp_part else "")
             key = f"node-{len(nodes) + 1}"
-            nodes.append(oscairn.node(key, unique(pname), plugin_id, plugins.version(plugin_id), plugins.hint(plugin_id)))
+            nodes.append(oscairn.node(key, unique(pname), plugin_id, plugins.version(plugin_id), plugins.hint(plugin_id),
+                                      assets=node_assets))
             states[key] = ns
             if arp_part:
                 # The Part's note limits and Note Shift act on what its arpeggio plays (measured: every
@@ -216,7 +221,8 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True)
                                                           for k in ranges(p2["Note Limit Low"], p2["Note Limit High"])]
             chain.append(key)
             skey = f"node-{len(snodes) + 1}"
-            snodes.append(oscairn.node(skey, pname, plugin_id, plugins.version(plugin_id), plugins.hint(plugin_id)))
+            snodes.append(oscairn.node(skey, pname, plugin_id, plugins.version(plugin_id), plugins.hint(plugin_id),
+                                       assets=node_assets))
             sstates[skey] = ns
             if with_effects:
                 for label, text in effects.part(sec, p, pb):

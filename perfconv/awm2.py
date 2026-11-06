@@ -13,6 +13,7 @@ written as the stored code, which the fork reads (its decision 22).
 import math
 import os
 
+from . import oscairn
 from .report import APPROXIMATED, Block, DROPPED, TODO, add
 
 PLUGIN_ID = "org.oscairn.sfizz"
@@ -273,13 +274,29 @@ def sfz_text(title, groups, header=None, root=None):
     return "\n".join(out) + "\n"
 
 
-def state(title, groups):
-    """The plugin's state ("oscairn-sfizz-1"): the folder samples resolve from (the deepest one
-    holding them all) and the patch with sample paths relative to it."""
+def state(title, groups, pack=False):
+    """The plugin's state ("oscairn-sfizz-2") and the assets it uses, [(reference, archive path,
+    sample file)]. Without `pack`: the folder samples resolve from (the deepest one holding them
+    all) and the patch with sample paths relative to it. With `pack`: each sample is an asset of
+    the user library (`<hash>/<name>`, RFC 0009), the state's base is that library's root and the
+    patch names the samples by those paths, which sfizz resolves through Oscairn's assets."""
     samples = [r["sample"] for _, rs in groups for r in rs]
-    root = os.path.commonpath([os.path.dirname(x) for x in samples]) if samples else ""
+    used, library, root = [], "", ""
+    if pack and samples:
+        refs = {}
+        for x in dict.fromkeys(samples):
+            ref, at = oscairn.file_asset(x)
+            refs[x] = ref["path"]
+            used.append((ref, at, x))
+        groups = [(g, [{**r, "sample": refs[r["sample"]]} for r in rs]) for g, rs in groups]
+        library = "user"
+    elif samples:
+        root = os.path.commonpath([os.path.dirname(x) for x in samples])
     # sfizz refuses a patch without regions, which would fail the whole Performance; an empty
     # patch loads and plays nothing
     text = sfz_text(title, groups, root=root or None) if samples else ""
-    d, t = root.encode(), text.encode()
-    return f"oscairn-sfizz-1\n{len(d)}\n".encode() + d + f"\n{len(t)}\n".encode() + t + b"\n"
+    out = b"oscairn-sfizz-2\n"
+    for field in (root, library, "", text):  # directory, base library, base path (its root), patch
+        b = field.encode()
+        out += f"{len(b)}\n".encode() + b + b"\n"
+    return out, used

@@ -1,3 +1,4 @@
+import hashlib
 import math
 import os
 import tempfile
@@ -147,16 +148,48 @@ class Provider(unittest.TestCase):
         text = awm2.sfz_text("T", groups)
         self.assertLess(text.index("<control> oscairn_profile=1"), text.index("<group>"))
         self.assertIn("<control> oscairn_profile=1 set_cc7=127\n", text)  # sfizz's volume at full: the part holds the Part Volume
-        state = awm2.state("T", groups).decode()
-        lines = state.split("\n")
-        self.assertEqual(lines[:3], ["oscairn-sfizz-1", "4", "/x/s"])
-        patch = state[state.index("\n", len("oscairn-sfizz-1\n4\n/x/s\n")) + 1:-1]
-        self.assertEqual(len(patch.encode()), int(lines[3]))
+        state, used = awm2.state("T", groups)
+        self.assertEqual(used, [])
+        directory, library, base, patch = sfizz_fields(state)
+        self.assertEqual((directory, library, base), ("/x/s", "", ""))
         self.assertIn("sample=a b.wav", patch)
         self.assertIn("sample=sub/c.wav", patch)
 
+    def test_packed_samples_resolve_through_the_user_library(self):
+        # sfizz state 2: with a base library, sample= paths are asset paths under it (RFC 0009: user
+        # library files at <first 16 hex digits of the SHA-256>/<name>)
+        with tempfile.TemporaryDirectory() as d:
+            a, c = os.path.join(d, "a b.wav"), os.path.join(d, "c.wav")
+            for path, data in ((a, b"A"), (c, b"C")):
+                with open(path, "wb") as f:
+                    f.write(data)
+            groups = [({"transpose": 0}, [{"sample": a, "lokey": 1}, {"sample": c, "lokey": 2}, {"sample": a, "lokey": 3}])]
+            state, used = awm2.state("T", groups, pack=True)
+        ha, hc = (hashlib.sha256(x).hexdigest() for x in (b"A", b"C"))
+        directory, library, base, patch = sfizz_fields(state)
+        self.assertEqual((directory, library, base), ("", "user", ""))
+        self.assertIn(f"lokey=1 sample={ha[:16]}/a b.wav\n", patch)
+        self.assertIn(f"lokey=2 sample={hc[:16]}/c.wav\n", patch)
+        self.assertEqual(used, [({"library": "user", "path": f"{ha[:16]}/a b.wav", "sha256": ha}, f"Assets/{ha[:16]}/a b.wav", a),
+                                ({"library": "user", "path": f"{hc[:16]}/c.wav", "sha256": hc}, f"Assets/{hc[:16]}/c.wav", c)])
+
     def test_part_without_regions_has_an_empty_patch(self):
-        self.assertEqual(awm2.state("T", [({"transpose": 0}, [])]), b"oscairn-sfizz-1\n0\n\n0\n\n")
+        self.assertEqual(awm2.state("T", [({"transpose": 0}, [])]), (b"oscairn-sfizz-2\n0\n\n0\n\n0\n\n0\n\n", []))
+
+
+def sfizz_fields(state):
+    """The four fields of an "oscairn-sfizz-2" state, checking each length."""
+    head = b"oscairn-sfizz-2\n"
+    assert state.startswith(head)
+    at, out = len(head), []
+    for _ in range(4):
+        nl = state.index(b"\n", at)
+        n = int(state[at:nl])
+        out.append(state[nl + 1:nl + 1 + n].decode())
+        assert state[nl + 1 + n:nl + 2 + n] == b"\n"
+        at = nl + 2 + n
+    assert at == len(state)
+    return out
 
 
 if __name__ == "__main__":

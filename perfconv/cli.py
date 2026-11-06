@@ -7,6 +7,7 @@ import argparse
 import glob
 import json
 import os
+import shutil
 import sys
 import traceback
 
@@ -92,6 +93,8 @@ def main(argv=None):
     c.add_argument("--no-effects", action="store_true", help="leave effects out (reported), as for comparisons")
     c.add_argument("--pack-plugins", action="store_true",
                    help="carry the engines' builds (from --plugin-dir or the standard CLAP folders) in the archive")
+    c.add_argument("--pack-samples", action="store_true",
+                   help="carry sample Parts' samples in the archive as assets, for a library that plays on any device")
     c.add_argument("--no-archive", action="store_true", help="write the library folder only")
     c.add_argument("--limit", type=int, help="convert at most this many performances")
     args = ap.parse_args(argv)
@@ -118,13 +121,17 @@ def main(argv=None):
             with open(f, "rb") as fh:
                 data = fh.read()
             rep, (doc, states), sounds, assets = performance.convert(data, f, waves, plugins, os.path.join(out, "sfz"), arps,
-                                                                     with_effects=not args.no_effects)
+                                                                     with_effects=not args.no_effects,
+                                                                     pack_samples=args.pack_samples)
             for path, blob in assets.items():
                 target = os.path.join(staging, path)
                 if not os.path.exists(target):
                     os.makedirs(os.path.dirname(target), exist_ok=True)
-                    with open(target, "wb") as fh:
-                        fh.write(blob)
+                    if isinstance(blob, str):  # a sample file
+                        shutil.copyfile(blob, target)
+                    else:
+                        with open(target, "wb") as fh:
+                            fh.write(blob)
             group = []
             for sdoc, sstates in sounds:
                 folder = oscairn.folder_name(sdoc["info"]["name"], sdoc["info"]["id"], ".osound")
