@@ -137,6 +137,26 @@ class Documents(unittest.TestCase):
                 self.assertEqual(hashlib.sha256(z.read(n)).hexdigest(), sha)
         self.assertEqual((manifest["format"], manifest["version"], manifest["kind"]), ("oscairn.library", 3, "library"))
 
+    def test_the_same_content_gives_the_same_archive(self):
+        folder = self.write_performance()
+        root = os.path.join(self.tmp.name, "lib")
+        os.makedirs(os.path.join(root, "Performances"))
+        os.rename(folder, os.path.join(root, "Performances", "P.oscairn"))
+        build = os.path.join(self.tmp.name, "oscairn-fm.clap")
+        with open(build, "wb") as f:
+            f.write(b"code")
+        items = [("performance", "0123456789abcdef", "Lead", "Performances/P.oscairn")]
+        archives = []
+        for k in range(2):
+            for r, _, names in os.walk(root):
+                for n in names:
+                    os.utime(os.path.join(r, n), (946684800 + 86400 * k,) * 2)  # files written at another time
+            os.utime(build, (946684800 + 86400 * k,) * 2)
+            path = os.path.join(self.tmp.name, f"{k}.olib")
+            oscairn.write_archive(path, "lib-id", "Lib", root, items, {"org.oscairn.fm": build})
+            archives.append(open(path, "rb").read())
+        self.assertEqual(archives[0], archives[1])
+
     def test_archive_carries_the_plugins_its_items_use(self):
         # docs/library-archive.md: Plugins/<format>/<id>@<version>/<platform>/<bundle>, each build's
         # digest (a file's SHA-256, or a bundle's file paths and SHA-256s in path order), every file listed.

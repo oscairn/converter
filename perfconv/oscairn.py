@@ -336,13 +336,17 @@ def write_archive(path, library_id, name, root, items, plugins=None):
         raise ValueError(f"{path}: over Oscairn's 8 GiB for one archive; split it (write_archives)")
     tmp = path + ".tmp"
     with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
-        z.writestr("library.json", text)
-        for r in rel:
-            z.write(os.path.join(root, r), r)
-        for r, f in builds.items():
-            z.write(f, r)
+        z.writestr(zipfile.ZipInfo("library.json", _EPOCH), text, zipfile.ZIP_DEFLATED)
+        for r, f in [(r, os.path.join(root, r)) for r in rel] + list(builds.items()):
+            entry = zipfile.ZipInfo.from_file(f, r)
+            entry.date_time, entry.compress_type = _EPOCH, zipfile.ZIP_DEFLATED
+            with open(f, "rb") as src, z.open(entry, "w") as dst:
+                shutil.copyfileobj(src, dst)
     os.replace(tmp, path)
     return manifest
+
+
+_EPOCH = (1980, 1, 1, 0, 0, 0)  # every entry's time: the same content gives the same archive
 
 
 def write_archives(base, library_id, name, root, groups, budget=MANIFEST_LIMIT * 3 // 4, plugins=None,
