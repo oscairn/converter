@@ -67,6 +67,19 @@ class Laws(unittest.TestCase):
         self.assertEqual(v[:3], [0.0, v[1], 4])
         self.assertEqual(out, [])
 
+    def test_rev_x_hall(self):
+        # reverb time: 0.1 s steps to 5.0 s, 0.5 s steps to 14.0 s, then 1 s steps to 18.0 s
+        self.assertEqual([effects.hall_seconds(i) for i in (0, 32, 40, 47, 48, 56, 64, 65, 66, 69)],
+                         [0.3, 3.5, 4.3, 5.0, 5.5, 9.5, 13.5, 14.0, 15.0, 18.0])
+        self.assertAlmostEqual(effects.initial_delay_ms(0), 0.1)
+        self.assertAlmostEqual(effects.initial_delay_ms(43), 67.78, places=2)
+        self.assertAlmostEqual(effects.initial_delay_ms(127), 200.0)
+        v, out = effects.rev_x_hall([32, 10, 43, 8, 50, 29, 8, 7, 55] + [0] * 7)
+        self.assertEqual(v[0:2] + v[3:], [3.5, 10, 50, 6300, 29, 0.8, 0.7, 55])
+        self.assertEqual(out, [])
+        _, out = effects.rev_x_hall([0, 10, 0, 60, 10, 0, 1, 1, 0] + [0] * 7)  # HPF past 8 kHz, LPF below 1 kHz
+        self.assertEqual([n for n, _ in out], ["HPF Cutoff", "LPF Cutoff"])
+
     def test_state(self):
         text = effects.state(effects.EQ, effects.TWO_BAND, [5, 1000.0])
         self.assertEqual(text, "oscairn-effects-1 org.oscairn.effects.eq\n1=2\n512=5.0\n513=1000.0\n")
@@ -107,7 +120,7 @@ class InThePart(unittest.TestCase):
         # the Sound carries the chain too, wired as Oscairn wires it
         sdoc, _ = sounds[0]
         self.assertEqual([n["plugin"]["id"] for n in sdoc["nodes"]], ["org.oscairn.fm", effects.EQ])
-        audio = [(w["from"], w["to"], w["fader"]) for w in doc["wires"] if w["kind"] == "audio"]
+        audio = [(w["from"], w["to"], w["fader"]) for w in doc["wires"] if w["kind"] == "audio" and w["part"] == 1]
         self.assertEqual(audio, [tuple(doc["parts"][0]["chain"]) + (False,), (doc["parts"][0]["chain"][1], "output", True)])
 
     def test_tempo_cross_delay(self):
@@ -194,8 +207,8 @@ class Roles(unittest.TestCase):
         _, doc, _, sounds = self.convert(perf)
         roles = {n["name"]: n.get("role") for n in doc["nodes"]}
         self.assertEqual(roles, {"Lead": None, "Lead Insertion A": "insertion-a", "Lead Insertion B": "insertion-b",
-                                 "Lead 3-band EQ": "part-eq", "Lead 2-band EQ": "part-eq", "Variation": "variation",
-                                 "Master EQ": "master-eq"})
+                                 "Lead 3-band EQ": "part-eq", "Lead 2-band EQ": "part-eq", "Reverb": "reverb",
+                                 "Variation": "variation", "Master EQ": "master-eq"})
         self.assertEqual([n.get("role") for n in sounds[0][0]["nodes"]],
                          [None, "insertion-a", "insertion-b", "part-eq", "part-eq"])
 
@@ -209,9 +222,11 @@ class InThePerformance(unittest.TestCase):
     def test_unbuilt_reverb_and_variation_are_muted_buses_without_sends(self):
         p = fx.part(2, "Lead")
         fx.set_values(p, ("p2",), "part.p2", _={"Reverb Send": 40})
-        rep, doc, _, _ = self.convert(fx.performance(p))
+        perf = fx.performance(p)
+        fx.set_values(perf["common"], ("reverb",), "common.reverb", _={"Reverb Type": 0x01 * 128 + 0x10})  # REV-X Room
+        rep, doc, _, _ = self.convert(perf)
         buses = self.buses(doc)
-        self.assertEqual(sorted(buses), ["Reverb (type 01 00, not built yet)", "Variation (type 03 00, not built yet)"])
+        self.assertEqual(sorted(buses), ["Reverb (type 01 10, not built yet)", "Variation (type 03 00, not built yet)"])
         self.assertTrue(all(b["mute"] and not b["chain"] for b in buses.values()))
         self.assertEqual(doc["parts"][0]["sends"], [])
         self.assertIn(("common.reverb", "Reverb Type"), [(i["block"], i["param"]) for i in rep.items])
@@ -231,6 +246,23 @@ class InThePerformance(unittest.TestCase):
         fader = [w for w in doc["wires"] if w["part"] == 1 and w["fader"]]
         self.assertEqual([w["to"] for w in fader], master["chain"])
         self.assertIn(("common.mfx", "Master Effect Type"), [(i["block"], i["param"]) for i in rep.items])
+
+    def test_rev_x_hall_reverb_bus(self):
+        p = fx.part(2, "Lead")
+        fx.set_values(p, ("p2",), "part.p2", _={"Reverb Send": 100})
+        perf = fx.performance(p)
+        fx.set_values(perf["common"], ("reverb",), "common.reverb", _={"Reverb Type": effects.REV_X_HALL,
+                                                                       "Reverb Parameter 1": 69, "Reverb Parameter 3": 127})
+        rep, doc, states, _ = self.convert(perf)
+        rev = self.buses(doc)["Reverb"]
+        self.assertFalse(rev["mute"])
+        node = next(n for n in doc["nodes"] if n["key"] == rev["chain"][0])
+        self.assertEqual((node["plugin"]["id"], node["role"]), (effects.REVERB, "reverb"))
+        text = states[rev["chain"][0]].state
+        self.assertTrue(text.startswith("oscairn-effects-1 org.oscairn.effects.reverb\n1=3\n768=18.0\n"), text)
+        self.assertIn("770=200.0\n", text)
+        self.assertEqual(doc["parts"][0]["sends"][0]["bus"], rev["id"])
+        self.assertIn(("common.reverb", "Reverb Type", "approximated"), [(i["block"], i["param"], i["status"]) for i in rep.items])
 
     def test_master_effect_compressor_before_the_master_eq(self):
         p = fx.part(2, "Lead")

@@ -23,6 +23,10 @@ plan measured (section 15), written again for this converter:
 * VCM Compressor 376: input and output level 60 log10(v / 200) dB (0 is off, the plugin's
   -139 dB), ratio index 0-4 (2, 4, 8, 12, 20), attack 0.022 + 50.378 (v / 200)^2.5 ms, release
   10.88 + 533.34 (v / 200)^2 ms (the fork's fx7 laws).
+* REV-X Hall: reverb time index i in s as displayed, 0.3 + 0.1 i to index 47 (5.0 s), then 0.5 s
+  steps to index 65 (14.0 s), then 1 s steps to 18.0 s; initial delay 0.1 + 199.9 j / 127 ms; HPF
+  and LPF on the Master EQ's frequency scale; high and low ratio v / 10; diffusion, room size and
+  decay as stored.
 
 State is the plugins' text state: `oscairn-effects-1 <plugin id>`, then `id=value` lines, the Mode
 parameter (ID 1) first and each mode's parameter i as ID mode << 8 | i.
@@ -36,12 +40,15 @@ PLUGIN_FILE = "oscairn-effects.clap"
 EQ = "org.oscairn.effects.eq"
 DELAY = "org.oscairn.effects.delay"
 DYNAMICS = "org.oscairn.effects.dynamics"
+REVERB = "org.oscairn.effects.reverb"
 FIVE_BAND, TWO_BAND, THREE_BAND, MASTER_EQ = 1, 2, 3, 4  # the EQ plugin's modes
 TEMPO_CROSS = 1  # the delay plugin's mode
 CIRCUIT_COMPRESSOR = 1  # the dynamics plugin's mode
+HALL_A = 3  # the reverb plugin's mode
 VCM_EQ_501 = 0x0D * 128 + 0x00  # effect type numbers are MSB x 128 + LSB
 TEMPO_CROSS_DELAY = 0x02 * 128 + 0x10
 VCM_COMPRESSOR_376 = 0x08 * 128 + 0x00
+REV_X_HALL = 0x01 * 128 + 0x00
 
 
 # Node roles (RFC 0016) by the names effects get here
@@ -135,6 +142,27 @@ def compressor(params):
     return [comp_db(p[0]), comp_db(p[1]), min(4, max(0, p[2])), comp_attack_ms(p[3]), comp_release_ms(p[4])], []
 
 
+# REV-X Hall
+def hall_seconds(i):
+    if i <= 47:
+        return round(0.3 + 0.1 * i, 1)
+    return 5.0 + 0.5 * (i - 47) if i <= 65 else 14.0 + (i - 65)
+
+
+def initial_delay_ms(j):
+    return 0.1 + 199.9 * j / 127
+
+
+def rev_x_hall(params):
+    """Parameter 1-9 (raw) -> Hall A's reverb time, diffusion, initial delay, HPF, LPF, room size,
+    high ratio, low ratio, decay."""
+    c, p = Clamp(), params
+    return [c("Reverb Time", hall_seconds(p[0]), 0.3, 18), c("Diffusion", p[1], 0, 10),
+            c("Initial Delay", initial_delay_ms(p[2]), 0.1, 200), c("HPF Cutoff", master_hz(p[3]), 20, 8000),
+            c("LPF Cutoff", master_hz(p[4]), 1000, 20000), c("Room Size", p[5], 0, 31),
+            c("High Ratio", p[6] / 10, 0.1, 1), c("Low Ratio", p[7] / 10, 0.1, 1.4), c("Decay", p[8], 0, 63)], c.out
+
+
 SIDE_CHAIN_OFF = 127
 
 
@@ -151,7 +179,8 @@ def side_chain(sec, block, key, t):
 # Types built, by number: (plugin, mode, the parameters they read (1-based), raw parameters -> (values, clamped))
 BUILT = {VCM_EQ_501: (EQ, FIVE_BAND, range(1, 15), lambda p: five_band(p[:14])),
          TEMPO_CROSS_DELAY: (DELAY, TEMPO_CROSS, (1, 2, 3, 4, 5, 6, 10, 13, 14, 15, 16), tempo_cross),
-         VCM_COMPRESSOR_376: (DYNAMICS, CIRCUIT_COMPRESSOR, (1, 2, 3, 4, 5, 11), compressor)}
+         VCM_COMPRESSOR_376: (DYNAMICS, CIRCUIT_COMPRESSOR, (1, 2, 3, 4, 5, 11), compressor),
+         REV_X_HALL: (REVERB, HALL_A, range(1, 10), rev_x_hall)}
 
 
 def build(sec, b, prefix, t):
@@ -397,14 +426,18 @@ def common(sec, c, c1, c2):
                 b.skip(key)
             continue
         built = None
-        if kind == "variation" and t in BUILT:
-            b.skip("Variation Type")
-            b.skip("Variation Preset Number")
-            built = build(sec, b, "Variation", t)
-            add(sec, APPROXIMATED, "common.c2", "Variation Return", "the send and return laws are not measured yet",
-                c2.peek("Variation Return"))
-            side_chain(sec, c2, "Variation Side Chain Part", t)
-            c2.skip("Variation Side Chain Part")
+        if t in BUILT:
+            b.skip(f"{name} Type")
+            b.skip(f"{name} Preset Number")
+            built = build(sec, b, name, t)
+            add(sec, APPROXIMATED, "common.c2", f"{name} Return", "the send and return laws are not measured yet",
+                c2.peek(f"{name} Return"))
+            if t == REV_X_HALL:
+                add(sec, APPROXIMATED, b.label, "Reverb Type", "REV-X Hall as Hall A, a first version whose decay "
+                    "is off for some settings (the effects fork's known difference 23)", t)
+            if kind == "variation":
+                side_chain(sec, c2, "Variation Side Chain Part", t)
+                c2.skip("Variation Side Chain Part")
         else:
             b.skip(f"{name} Type")
             add(sec, DROPPED, b.label, f"{name} Type", f"type {type_name(t)} is not built in the effects plugins yet; "

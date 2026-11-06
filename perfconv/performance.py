@@ -36,7 +36,7 @@ class Plugins:
 DEFAULT_VERSION = "0.1.0"  # for an engine whose build is not here, or not loadable on this machine
 PLUGIN_FILES = {fmx.PLUGIN_ID: "oscairn-fm.clap", anx.PLUGIN_ID: "oscairn-analog.clap", arp.PLUGIN_ID: arp.PLUGIN_FILE,
                 awm2.PLUGIN_ID: awm2.PLUGIN_FILE, effects.EQ: effects.PLUGIN_FILE,
-                effects.DELAY: effects.PLUGIN_FILE, effects.DYNAMICS: effects.PLUGIN_FILE}
+                effects.DELAY: effects.PLUGIN_FILE, effects.DYNAMICS: effects.PLUGIN_FILE, effects.REVERB: effects.PLUGIN_FILE}
 ENGINE_NAMES = {fmx.PLUGIN_ID: "Octet", anx.PLUGIN_ID: "Oscairn Analog", awm2.PLUGIN_ID: "Oscairn sfizz"}
 
 
@@ -73,7 +73,8 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
     if fx and not fx["reverb"]:
         c2.skip("Send Variation To Reverb")
     elif fx:
-        c2.drop("Send Variation To Reverb", "the Reverb type is not built yet")
+        c2.drop("Send Variation To Reverb", "the Variation's send to the Reverb is not converted yet" if fx["reverb"][1]
+                else "the Reverb type is not built yet")
     scene_select = c2["Scene Select"]
     for b in (c1, c2):
         b.finish("not converted yet")
