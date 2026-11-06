@@ -10,7 +10,7 @@ import unittest
 import zipfile
 from contextlib import redirect_stdout
 
-from perfconv import cli, pfm, report
+from perfconv import clapinfo, cli, pfm, report
 from tests import fixtures as fx
 
 
@@ -158,25 +158,64 @@ class Samples(Cli):
         self.assertIn("oscairn-fm.clap", hints)
 
 
-# A CLAP build that declares one plugin, as perfconv/clapinfo.py reads it.
+# A CLAP build that declares one plugin (ID, VERSION), as perfconv/clapinfo.py reads it; with
+# CONTEXTS defined it offers oscairn.sound-contexts/draft-5 with that capacity.
 FAKE_CLAP = r"""
 #include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
+#ifndef ID
+#define ID "org.oscairn.fm"
+#endif
+#ifndef VERSION
+#define VERSION "2.3.4"
+#endif
 typedef struct { uint32_t major, minor, revision; } V;
 typedef struct { V v; const char *id, *name, *vendor, *url, *manual, *support, *version, *description;
                  const char *const *features; } D;
-typedef struct { uint32_t (*count)(const void *); const D *(*get)(const void *, uint32_t); void *create; } F;
-static const D desc = {{1, 2, 0}, "org.oscairn.fm", "Fake", "", "", "", "", "2.3.4", "", 0};
+typedef struct P { const D *desc; void *data; bool (*init)(const struct P *); void (*destroy)(const struct P *);
+                   void *activate, *deactivate, *start, *stop, *reset, *process;
+                   const void *(*get_extension)(const struct P *, const char *); void *on_main_thread; } P;
+typedef struct { uint32_t (*count)(const void *); const D *(*get)(const void *, uint32_t);
+                 const P *(*create)(const void *, const void *, const char *); } F;
+static const D desc = {{1, 2, 0}, ID, "Fake", "", "", "", "", VERSION, "", 0};
+static uint32_t capacity(const P *p) {
+#ifdef CONTEXTS
+    return CONTEXTS;
+#else
+    return 0;
+#endif
+}
+static const void *contexts[7] = {(void *)capacity};
+static bool plugin_init(const P *p) { return true; }
+static void destroy(const P *p) {}
+static const void *get_extension(const P *p, const char *id) {
+#ifdef CONTEXTS
+    if (strcmp(id, "oscairn.sound-contexts/draft-5") == 0) return contexts;
+#endif
+    return 0;
+}
+static const P plugin = {&desc, 0, plugin_init, destroy, 0, 0, 0, 0, 0, 0, get_extension, 0};
 static uint32_t count(const void *f) { return 1; }
 static const D *get(const void *f, uint32_t i) { return i == 0 ? &desc : 0; }
-static const F factory = {count, get, 0};
+static const P *create(const void *f, const void *host, const char *id) { return strcmp(id, ID) == 0 ? &plugin : 0; }
+static const F factory = {count, get, create};
 static bool init(const char *p) { return true; }
 static void deinit(void) {}
 static const void *get_factory(const char *id) { return strcmp(id, "clap.plugin-factory") == 0 ? &factory : 0; }
 typedef struct { V v; bool (*init)(const char *); void (*deinit)(void); const void *(*get_factory)(const char *); } E;
 __attribute__((visibility("default"))) const E clap_entry = {{1, 2, 0}, init, deinit, get_factory};
 """
+
+
+def build_fake_clap(folder, file, *defines):
+    """Compiles FAKE_CLAP as folder/file with `-D` defines."""
+    os.makedirs(folder, exist_ok=True)
+    src = os.path.join(folder, file + ".c")
+    with open(src, "w") as f:
+        f.write(FAKE_CLAP)
+    subprocess.run(["cc", "-shared", "-fPIC", *[f"-D{d}" for d in defines], "-o", os.path.join(folder, file), src], check=True)
+    os.remove(src)
 
 
 class Versions(Cli):
@@ -189,17 +228,23 @@ class Versions(Cli):
     @unittest.skipUnless(shutil.which("cc"), "needs a C compiler")
     def test_versions_come_from_the_builds(self):
         plugins = os.path.join(self.tmp.name, "plugins")
-        os.makedirs(plugins)
-        with open(os.path.join(self.tmp.name, "fake.c"), "w") as f:
-            f.write(FAKE_CLAP)
-        subprocess.run(["cc", "-shared", "-fPIC", "-o", os.path.join(plugins, "oscairn-fm.clap"),
-                        os.path.join(self.tmp.name, "fake.c")], check=True)
+        build_fake_clap(plugins, "oscairn-fm.clap")
         self.write("400001-Performance.pfm", fx.performance(fx.part(2, "FM")))
         _, out = self.run_cli("--plugin-dir", plugins, "--pack-plugins")
         manifest, versions = self.performance_nodes(out)
         self.assertEqual(versions["org.oscairn.fm"], "2.3.4")
         self.assertEqual([(p["id"], p["version"]) for p in manifest["plugins"]], [("org.oscairn.fm", "2.3.4")])
         self.assertTrue(manifest["plugins"][0]["builds"][0]["path"].startswith("Plugins/clap/org.oscairn.fm@2.3.4/"))
+
+    @unittest.skipUnless(shutil.which("cc"), "needs a C compiler")
+    def test_builds_declare_their_sound_contexts(self):
+        d = os.path.join(self.tmp.name, "builds")
+        build_fake_clap(d, "none.clap")
+        build_fake_clap(d, "empty.clap", "CONTEXTS=0")
+        build_fake_clap(d, "eight.clap", "CONTEXTS=8")
+        self.assertEqual({f: clapinfo.descriptors(os.path.join(d, f))["org.oscairn.fm"]["contexts"]
+                          for f in ("none.clap", "empty.clap", "eight.clap")},
+                         {"none.clap": False, "empty.clap": False, "eight.clap": True})
 
     def test_a_build_that_cannot_be_loaded_takes_the_given_version(self):
         plugins = os.path.join(self.tmp.name, "plugins")

@@ -60,7 +60,7 @@ def plugin_versions(found, overrides=()):
             print(f"{build} does not declare {pid}; not used for it", file=sys.stderr)
             del found[pid]
             continue
-        versions[pid] = declared[pid]
+        versions[pid] = declared[pid]["version"]
     for o in overrides:
         pid, sep, version = o.partition("=")
         if not sep or not pid or not version:
