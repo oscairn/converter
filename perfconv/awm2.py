@@ -244,8 +244,7 @@ def convert_drum(keys, section, waves):
         alt = b["Alternate Group"]
         if alt:
             g["group"], g["off_by"] = alt, alt  # one key of a group cuts the others off
-        if not b["Receive Note Off"]:
-            g["loop_mode"] = "one_shot"
+        ignore_off = not b["Receive Note Off"]
         level = b["Drum Key Level"]
         if level == 0:
             for key in b.values:
@@ -268,6 +267,10 @@ def convert_drum(keys, section, waves):
             vlo, vhi = int(r.get("lovel", 1)), int(r.get("hivel", 127))
             rr = _region(r, note, note, vlo, vhi, _tune(r, fine))
             rr["pitch_keycenter"] = note
+            if ignore_off and rr.get("loop_mode", "no_loop") == "no_loop":
+                rr["loop_mode"] = "one_shot"  # on the region: its own loop_mode replaces the group's
+            elif ignore_off:
+                add(section, APPROXIMATED, b.label, "Receive Note Off", "a looped sample: a note-off still releases it", 0)
             rs.append(rr)
         if regions and len({(r.get("lokey"), r.get("hikey")) for r in regions}) > 1:
             add(section, APPROXIMATED, b.label, "Wave Number", "a multi-keybank waveform: the keybank holding C3 plays", number)

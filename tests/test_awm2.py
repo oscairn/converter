@@ -146,6 +146,19 @@ class Provider(unittest.TestCase):
         played_ = played(awm2.sfz_text("T", awm2.convert_drum(d["keys"], self.sec(), w)))
         self.assertEqual([float(r.get("tune", 0)) for r in played_], [-5])  # the bank at C3 has no tune of its own
 
+    def test_a_drum_key_without_note_off_plays_its_sample_out(self):
+        for loop, expect in (("loop_mode=no_loop", "one_shot"), ("loop_mode=loop_continuous loop_start=1 loop_end=9", "loop_continuous")):
+            with open(os.path.join(self.tmp.name, "sfz", "0006 Test Wave.sfz"), "w") as f:
+                f.write(SFZ.replace("loop_mode=loop_continuous loop_start=10 loop_end=99", loop))  # the bank at C3
+            w = waves.Waves(preset=os.path.join(self.tmp.name, "sfz"))
+            d = fx.part(1)
+            for k in range(73):
+                fx.set_values(d, ("keys", k), "drum.key", Drum_Key_Switch=1 if k == 12 else 0, Wave_Number=6, Receive_Note_Off=0)
+            sec = self.sec()
+            played_ = played(awm2.sfz_text("T", awm2.convert_drum(d["keys"], sec, w)))
+            self.assertEqual([r["loop_mode"] for r in played_], [expect])
+            self.assertEqual(any(i["param"] == "Receive Note Off" for i in sec["items"]), expect != "one_shot")
+
     def test_sfz_text(self):
         text = awm2.sfz_text("T", [({"transpose": 2}, [{"sample": "/a b.wav", "lokey": 1, "hikey": 2}])])
         self.assertIn("<group> transpose=2", text)
