@@ -36,7 +36,7 @@ class Plugins:
 DEFAULT_VERSION = "0.1.0"  # for an engine whose build is not here, or not loadable on this machine
 PLUGIN_FILES = {fmx.PLUGIN_ID: "oscairn-fm.clap", anx.PLUGIN_ID: "oscairn-analog.clap", arp.PLUGIN_ID: arp.PLUGIN_FILE,
                 awm2.PLUGIN_ID: awm2.PLUGIN_FILE, effects.EQ: effects.PLUGIN_FILE,
-                effects.DELAY: effects.PLUGIN_FILE}
+                effects.DELAY: effects.PLUGIN_FILE, effects.DYNAMICS: effects.PLUGIN_FILE}
 ENGINE_NAMES = {fmx.PLUGIN_ID: "Octet", anx.PLUGIN_ID: "Oscairn Analog", awm2.PLUGIN_ID: "Oscairn sfizz"}
 
 
@@ -292,10 +292,11 @@ def _buses(fx, parts, part_sends, nodes, states, plugins):
     """Reverb and Variation as shared buses fed by the parts' sends, and the Master EQ on a bus every
     part and both of them play through (RFC 0016). A bus whose type is not built yet is kept muted,
     with no sends, to mark it."""
-    def bus(name, label, state, level=1.0, pan=0.0, mute=False):
+    def bus(name, effect_nodes, level=1.0, pan=0.0, mute=False):
+        """effect_nodes: [(label, state)] in signal order."""
         part_id = len(parts) + 1
         chain = []
-        if state:
+        for label, state in effect_nodes:
             key = f"node-{len(nodes) + 1}"
             fid = effects.plugin_of(state)
             nodes.append(oscairn.effect_node(key, label, fid, plugins.version(fid), plugins.hint(fid), role=effects.ROLES[label]))
@@ -313,13 +314,14 @@ def _buses(fx, parts, part_sends, nodes, states, plugins):
         if fx[kind]:
             t, state, gain, pan_value = fx[kind]
             loud, pan = levels.pan(pan_value)
-            ids[kind] = bus(name if state else f"{name} (type {effects.type_name(t)}, not built yet)", name, state,
-                            gain * loud, pan, mute=not state)
+            ids[kind] = bus(name if state else f"{name} (type {effects.type_name(t)}, not built yet)",
+                            [(name, state)] if state else [], gain * loud, pan, mute=not state)
     for p in players:
         p["sends"] = [{"bus": ids[k], "level": g} for k, g in part_sends.get(p["id"], []) if k in ids]
     built = {k: v for k, v in ids.items() if fx[k][1]}
-    if fx["master"]:
-        master = bus("Master", "Master EQ", fx["master"])
+    on_master = [(label, fx[k]) for label, k in (("Master Effect", "mfx"), ("Master EQ", "master")) if fx[k]]
+    if on_master:  # the Master Effect, then the Master EQ
+        master = bus("Master", on_master)
         for p in parts:
             if p["id"] != master:
                 p["bus"] = master

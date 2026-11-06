@@ -55,6 +55,18 @@ class Laws(unittest.TestCase):
         self.assertEqual(out, [("Band 1 Frequency", effects.master_hz(41))])  # past the low shelf's 2 kHz
         self.assertEqual(v[1], 2000)
 
+    def test_compressor(self):
+        # the displayed ends: off and 0 dB, 0.022-50.40 ms attack, 10.88-544.22 ms release
+        self.assertEqual((effects.comp_db(0), effects.comp_db(200)), (-139.0, 0.0))
+        self.assertAlmostEqual(effects.comp_db(20), -60.0)
+        self.assertAlmostEqual(effects.comp_attack_ms(0), 0.022)
+        self.assertAlmostEqual(effects.comp_attack_ms(200), 50.4)
+        self.assertAlmostEqual(effects.comp_release_ms(0), 10.88)
+        self.assertAlmostEqual(effects.comp_release_ms(200), 544.22)
+        v, out = effects.compressor([200, 20, 9, 0, 200] + [0] * 11)
+        self.assertEqual(v[:3], [0.0, v[1], 4])
+        self.assertEqual(out, [])
+
     def test_state(self):
         text = effects.state(effects.EQ, effects.TWO_BAND, [5, 1000.0])
         self.assertEqual(text, "oscairn-effects-1 org.oscairn.effects.eq\n1=2\n512=5.0\n513=1000.0\n")
@@ -110,6 +122,29 @@ class InThePart(unittest.TestCase):
         self.assertEqual(states[key].state, "oscairn-effects-1 org.oscairn.effects.delay\n1=1\n256=8.0\n257=10.0\n"
                                             "258=26.0\n259=2.0\n260=0.3\n261=-24.0\n262=16.0\n")
         self.assertFalse([i for i in rep.parts[0]["items"] if i["block"] == "part.ins.1"])
+
+    def test_compressor_insertion(self):
+        p = fx.part(2, "Lead")
+        ins(p, 0, effects.VCM_COMPRESSOR_376, **{"1": 200, "2": 20, "3": 2, "4": 0, "5": 200, "11": 79})
+        fx.set_values(p, ("p3",), "part.p3", _={"Insertion-A Side Chain Part": 127})  # off
+        rep, doc, states, _ = self.convert(fx.performance(p))
+        key = doc["parts"][0]["chain"][1]
+        node = next(n for n in doc["nodes"] if n["key"] == key)
+        self.assertEqual((node["plugin"]["id"], node["role"]), (effects.DYNAMICS, "insertion-a"))
+        lines = states[key].state.splitlines()
+        self.assertEqual(lines[:2], ["oscairn-effects-1 org.oscairn.effects.dynamics", "1=1"])
+        self.assertEqual(lines[2], "256=0.0")  # input level 200: 0 dB
+        self.assertEqual(lines[4], "258=2.0")  # ratio index 2 (8:1)
+        self.assertFalse([i for i in rep.parts[0]["items"] if i["block"] in ("part.ins.0", "part.p3")])
+
+    def test_compressor_side_chain_is_reported(self):
+        p = fx.part(2, "Lead")
+        ins(p, 0, effects.VCM_COMPRESSOR_376, **{"1": 100})
+        fx.set_values(p, ("p3",), "part.p3", _={"Insertion-A Side Chain Part": 3})
+        rep, _, _, _ = self.convert(fx.performance(p))
+        (item,) = [i for i in rep.parts[0]["items"] if i["param"] == "Insertion-A Side Chain Part"]
+        self.assertEqual(item["status"], "approximated")
+        self.assertTrue(item["note"].startswith("side-chain from Part 4"), item)
 
     def test_connection_order(self):
         p = fx.part(3, "Pad")
@@ -196,6 +231,20 @@ class InThePerformance(unittest.TestCase):
         fader = [w for w in doc["wires"] if w["part"] == 1 and w["fader"]]
         self.assertEqual([w["to"] for w in fader], master["chain"])
         self.assertIn(("common.mfx", "Master Effect Type"), [(i["block"], i["param"]) for i in rep.items])
+
+    def test_master_effect_compressor_before_the_master_eq(self):
+        p = fx.part(2, "Lead")
+        perf = fx.performance(p)
+        fx.set_values(perf["common"], ("meq",), "common.meq", _={"Master EQ Mid Gain": 70})
+        fx.set_values(perf["common"], ("c1",), "common.c1", _={"Master Effect Switch": 1})
+        fx.set_values(perf["common"], ("mfx",), "common.mfx", _={"Master Effect Type": effects.VCM_COMPRESSOR_376,
+                                                                 "Master Effect Parameter 1": 150})
+        rep, doc, states, _ = self.convert(perf)
+        master = self.buses(doc)["Master"]
+        roles = [next(n for n in doc["nodes"] if n["key"] == k)["role"] for k in master["chain"]]
+        self.assertEqual(roles, ["master-effect", "master-eq"])
+        self.assertTrue(states[master["chain"][0]].state.startswith("oscairn-effects-1 org.oscairn.effects.dynamics\n1=1\n"))
+        self.assertNotIn("common.mfx", [i["block"] for i in rep.items])
 
     def test_variation_delay_bus(self):
         p = fx.part(2, "Lead")

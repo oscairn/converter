@@ -20,6 +20,9 @@ plan measured (section 15), written again for this converter:
 * Master EQ: frequency index i is the i-th value of the scale the instrument displays (20 Hz to
   20 kHz, 20 steps a decade, rounded as audio scales print them), which the effects fork's
   measurements confirm (its decision 17); gains v - 64 dB, Q v / 10, shape 0 shelf, 1 peak.
+* VCM Compressor 376: input and output level 60 log10(v / 200) dB (0 is off, the plugin's
+  -139 dB), ratio index 0-4 (2, 4, 8, 12, 20), attack 0.022 + 50.378 (v / 200)^2.5 ms, release
+  10.88 + 533.34 (v / 200)^2 ms (the fork's fx7 laws).
 
 State is the plugins' text state: `oscairn-effects-1 <plugin id>`, then `id=value` lines, the Mode
 parameter (ID 1) first and each mode's parameter i as ID mode << 8 | i.
@@ -32,10 +35,13 @@ from .report import APPROXIMATED, DROPPED, Block, add
 PLUGIN_FILE = "oscairn-effects.clap"
 EQ = "org.oscairn.effects.eq"
 DELAY = "org.oscairn.effects.delay"
+DYNAMICS = "org.oscairn.effects.dynamics"
 FIVE_BAND, TWO_BAND, THREE_BAND, MASTER_EQ = 1, 2, 3, 4  # the EQ plugin's modes
 TEMPO_CROSS = 1  # the delay plugin's mode
+CIRCUIT_COMPRESSOR = 1  # the dynamics plugin's mode
 VCM_EQ_501 = 0x0D * 128 + 0x00  # effect type numbers are MSB x 128 + LSB
 TEMPO_CROSS_DELAY = 0x02 * 128 + 0x10
+VCM_COMPRESSOR_376 = 0x08 * 128 + 0x00
 
 
 # Node roles (RFC 0016) by the names effects get here
@@ -108,9 +114,44 @@ def tempo_cross(params):
     return [p[0], p[1], p[2] - 64, p[3], p[4] / 10, p[5] - 64, p[9] - 64], []
 
 
+# VCM Compressor 376
+def comp_db(v):
+    return 60 * math.log10(v / 200) if v > 0 else -139.0
+
+
+def comp_attack_ms(v):
+    return 0.022 + 50.378 * (v / 200) ** 2.5
+
+
+def comp_release_ms(v):
+    return 10.88 + 533.34 * (v / 200) ** 2
+
+
+def compressor(params):
+    """Parameter 1-5 (raw) -> the circuit compressor's input level, output level, ratio index,
+    attack, release. Parameter 11 (side-chain input level) acts only with a side-chain source,
+    which the plugin has no input for yet (reported with the side-chain part)."""
+    p = params
+    return [comp_db(p[0]), comp_db(p[1]), min(4, max(0, p[2])), comp_attack_ms(p[3]), comp_release_ms(p[4])], []
+
+
+SIDE_CHAIN_OFF = 127
+
+
+def side_chain(sec, block, key, t):
+    """Reports a compressor's side-chain source (Part 1-16, A/D or Master), which the plugin has
+    no input for yet: it compresses on its own input."""
+    v = block.peek(key)
+    if t == VCM_COMPRESSOR_376 and v != SIDE_CHAIN_OFF:
+        source = f"Part {v + 1}" if v < 16 else {16: "A/D", 17: "Master"}.get(v, str(v))
+        add(sec, APPROXIMATED, block.label, key, f"side-chain from {source}: the dynamics plugin has no side-chain "
+            "input yet, so it compresses on its own input", v)
+
+
 # Types built, by number: (plugin, mode, the parameters they read (1-based), raw parameters -> (values, clamped))
 BUILT = {VCM_EQ_501: (EQ, FIVE_BAND, range(1, 15), lambda p: five_band(p[:14])),
-         TEMPO_CROSS_DELAY: (DELAY, TEMPO_CROSS, (1, 2, 3, 4, 5, 6, 10, 13, 14, 15, 16), tempo_cross)}
+         TEMPO_CROSS_DELAY: (DELAY, TEMPO_CROSS, (1, 2, 3, 4, 5, 6, 10, 13, 14, 15, 16), tempo_cross),
+         VCM_COMPRESSOR_376: (DYNAMICS, CIRCUIT_COMPRESSOR, (1, 2, 3, 4, 5, 11), compressor)}
 
 
 def build(sec, b, prefix, t):
@@ -262,6 +303,7 @@ def part(sec, p, pb):
         elif t in BUILT:
             b.skip(f"Insertion-{letter} Type")
             inserts.append((f"Insertion {letter}", build(sec, b, f"Insertion-{letter}", t)))
+            side_chain(sec, p3, f"Insertion-{letter} Side Chain Part", t)
         else:
             b.finish(f"type {type_name(t)} is not built in the effects plugins yet", whole=True)
     order = p3["Insertion Connection Type"]  # 0 parallel, 1 A to B, 2 B to A
@@ -310,9 +352,10 @@ def send_gain(v):
 
 
 def common(sec, c, c1, c2):
-    """The Performance's effects: {"master": master EQ state or None, "reverb"/"variation": (type,
-    state or None, return gain, pan value) or None}. Blocks are read and finished here."""
-    out = {"master": None, "reverb": None, "variation": None}
+    """The Performance's effects: {"master": master EQ state or None, "mfx": Master Effect state or
+    None, "reverb"/"variation": (type, state or None, return gain, pan value) or None}. Blocks are
+    read and finished here."""
+    out = {"master": None, "mfx": None, "reverb": None, "variation": None}
     meq = Block(sec, "common.meq", c["meq"])
     if c1["Master EQ Switch"] and any(meq.peek(k[0]) != 64 for k in MASTER_KEYS):
         values, clamped = master_eq([(meq[g], meq[f], meq[q], meq[s] if s else None) for g, f, q, s in MASTER_KEYS])
@@ -320,15 +363,24 @@ def common(sec, c, c1, c2):
         out["master"] = state(EQ, MASTER_EQ, values)
     meq.finish("the Master EQ is off or flat" if not out["master"] else "")
     mfx = Block(sec, "common.mfx", c["mfx"])
-    if c1["Master Effect Switch"]:
-        t = mfx["Master Effect Type"]
+    t = mfx.peek("Master Effect Type")
+    if c1["Master Effect Switch"] and t in BUILT:
+        mfx.skip("Master Effect Type")
+        mfx.skip("Master Effect Preset Number")
+        out["mfx"] = build(sec, mfx, "Master Effect", t)
+        side_chain(sec, c2, "Master Effect Side Chain Part", t)
+        c2.skip("Master Effect Side Chain Part")
+    elif c1["Master Effect Switch"]:
+        mfx["Master Effect Type"]
         add(sec, DROPPED, "common.mfx", "Master Effect Type", f"type {type_name(t)} is not built in the effects plugins yet", t)
         mfx.finish("the Master Effect is not built yet", whole=True)
+        c2.drop("Master Effect Side Chain Part", "the Master Effect is not built yet")
     else:
         mfx.finish("the Master Effect is off", whole=True)
-    for key in ("Master Effect Side Chain Part", "Master Effect Envelope Follower Gain",
-                "Master Effect Envelope Follower Attack", "Master Effect Envelope Follower Release"):
-        c2.drop(key, "the Master Effect is not built yet")
+        c2.drop("Master Effect Side Chain Part", "the Master Effect is off")
+    for key in ("Master Effect Envelope Follower Gain", "Master Effect Envelope Follower Attack",
+                "Master Effect Envelope Follower Release"):
+        c2.drop(key, "the Master Effect's envelope follower is not converted yet")
     rot = Block(sec, "common.rotary", c["rotary"])
     if c2["VCM Rotary Speaker Switch"]:
         rot.finish(f"type {type_name(rot.peek('VCM Rotary Speaker Type'))} is not built in the effects plugins yet",
@@ -351,6 +403,8 @@ def common(sec, c, c1, c2):
             built = build(sec, b, "Variation", t)
             add(sec, APPROXIMATED, "common.c2", "Variation Return", "the send and return laws are not measured yet",
                 c2.peek("Variation Return"))
+            side_chain(sec, c2, "Variation Side Chain Part", t)
+            c2.skip("Variation Side Chain Part")
         else:
             b.skip(f"{name} Type")
             add(sec, DROPPED, b.label, f"{name} Type", f"type {type_name(t)} is not built in the effects plugins yet; "
