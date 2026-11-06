@@ -6,8 +6,9 @@ and velocity range. Patches start with `<control> oscairn_profile=1`, under whic
 engine holds the fitted tables): the amplitude envelope with its velocity and key time scaling,
 the level velocity law (with `amp_veltrack=0`), the balance pan, the pitch envelope, the filter
 and its envelope, and the element LFO in reference mode, which acts through controller sets
-from the mod wheel. Element level is `volume` on the reference's 0.375 dB grid. What the fork
-does not build yet (EQ, level and cutoff scaling, the Part LFO) is reported. Filter types are
+from the mod wheel. Element level is `volume` on the reference's 0.375 dB grid. Level scaling, the
+pitch envelope's sensitivities and key-off elements are written as the fork builds them (K40,
+K13, K42). What the fork does not build yet (EQ, cutoff scaling, the Part LFO) is reported. Filter types are
 written as the stored code, which the fork reads (its decision 22).
 """
 import math
