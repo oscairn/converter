@@ -50,6 +50,14 @@ CURVES = {"linear": lambda x: x, "exponential": lambda x: math.expm1(4 * x) / ma
           "logarithmic": lambda x: math.log1p(math.expm1(4) * x) / 4, "s-curve": lambda x: x * x * (3 - 2 * x)}
 
 
+def rest_position(src, p2):
+    """Where a source is when a Performance loads (0-1): an Assignable Knob at its stored value,
+    a physical control at rest; None when that is not known."""
+    if KNOB_FIRST <= src < KNOB_FIRST + 8:
+        return p2.peek(f"Assignable Knob {src - KNOB_FIRST + 1} Value") / 1023
+    return PHYSICAL[src][2] if src in PHYSICAL else None
+
+
 def offset(scale, ratio, x, bipolar):
     return scale * ratio * ((2 * x - 1) if bipolar else 2 * x)
 

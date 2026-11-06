@@ -15,7 +15,7 @@ written as the stored code, which the fork reads (its decision 22).
 import math
 import os
 
-from . import oscairn
+from . import controls, oscairn
 from .report import APPROXIMATED, Block, DROPPED, TODO, add
 
 PLUGIN_ID = "org.oscairn.sfizz"
@@ -27,6 +27,10 @@ PASSING_FILTERS = {9: "does not load on the reference: passes the signal through
                    18: "passes the signal untouched (the reference's late low-pass, the fork's K27, is not modelled)"}
 MOD_WHEEL = 1
 ELFO_DESTINATIONS = {64: "pitch", 65: "amp"}  # Element LFO PMD, AMD
+ELEMENT_LEVEL = 60  # box destination
+# Element level per ratio unit at c = 1 (perfconv/controls.py's law): not measured, taken as Part
+# Volume's, the other 0-127 level destination.
+ELEMENT_LEVEL_SCALE = 1.0
 # (block, key, opcode, offset): opcode value = stored value - offset.
 ELEMENT_OPCODES = [
     ("amp", "AEG Initial Level", "oscairn_ampeg_initial_level", 0), ("amp", "AEG Attack Time", "oscairn_ampeg_attack", 0),
@@ -183,7 +187,7 @@ def _profile(blocks, section, boxes, offsets=None):
         add(section, DROPPED, filt.label, "Filter Type", "not a documented filter type: played through", t)
     # The element LFO in reference mode: it acts only through controller sets (the fork's K18-K19).
     g["oscairn_elfo_mode"] = 0
-    for k, (src, dst, ratio) in enumerate(boxes):
+    for k, (src, dst, ratio, *_) in enumerate(boxes):
         if src == MOD_WHEEL and dst in ELFO_DESTINATIONS and e1.peek(f"Controller Set {k + 1} Switch"):
             g[f"oscairn_elfo_{ELFO_DESTINATIONS[dst]}_oncc1"] = ratio
     for k in list(e1.values):
@@ -201,7 +205,8 @@ def _profile(blocks, section, boxes, offsets=None):
 
 def convert_elements(elements, section, waves, boxes=(), offsets=None):
     """AWM2 elements -> list of SFZ groups [(group opcodes, [region opcodes])]. `boxes`: the
-    Part's controller boxes as (source, destination, ratio), None for those switched off;
+    Part's controller boxes as (source, destination, ratio, bipolar, source position or None),
+    None for those switched off;
     `offsets`: the Part offsets, part_offsets()."""
     groups = []
     xa_groups = {}
@@ -240,6 +245,15 @@ def convert_elements(elements, section, waves, boxes=(), offsets=None):
         elif xa >= 5:
             add(section, DROPPED, osc.label, "XA Control", "assignable-switch layers need controller mapping", xa)
         level = amp["Element Level"]
+        for k, box in enumerate(boxes):
+            if box and box[1] == ELEMENT_LEVEL and e1.peek(f"Controller Set {k + 1} Switch"):
+                src, _, ratio, bipolar, x = box
+                level += controls.offset(ELEMENT_LEVEL_SCALE, ratio, x or 0.0, bipolar)
+                add(section, APPROXIMATED, e1.label, f"Controller Set {k + 1} Switch",
+                    "an element level box, held at its source's position (Oscairn sfizz has no parameter a control "
+                    "could move) by Part Volume's scale (not measured)" + ("" if x is not None else
+                                                                          "; the source's resting position is not known: taken as 0"), ratio)
+        level = min(127, max(0, round(level)))
         if level == 0:
             for b in (e1, osc, amp, pitch, filt):
                 for k in b.values:
@@ -249,6 +263,8 @@ def convert_elements(elements, section, waves, boxes=(), offsets=None):
             g["group_volume"] = grid_db(level)  # adds to a key bank's own volume
         g.update(_profile({"e1": e1, "amp": amp, "pitch": pitch, "filter": filt}, section,
                           [b or (None, None, 0) for b in boxes], offsets))
+        if "oscairn_amp_level" in g:
+            g["oscairn_amp_level"] = level  # level scaling scales the level the boxes leave
         osc.drop("Velocity Cross Fade", "crossfade width not measured")
         for b in (e1, osc, amp, pitch, filt):
             b.finish(ELEMENT_TODO)

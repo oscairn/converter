@@ -173,10 +173,14 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
         else:
             plugin_id = awm2.PLUGIN_ID
             raw_boxes = [pfm.decode(b, "part.ctrlbox") for b in p["ctrlbox"]]
-            raw_boxes = [(b["Controller Set Source"], b["Controller Set Destination"], b["Controller Set Ratio"] - 128)
+            raw_boxes = [(b["Controller Set Source"], b["Controller Set Destination"], b["Controller Set Ratio"] - 128,
+                          bool(b["Controller Set Polarity"]), controls.rest_position(b["Controller Set Source"], p2))
                          if b["Controller Set Switch"] else None for b in raw_boxes]
+            # the element LFO's mod wheel boxes, and element level boxes at their sources' positions
+            handled = {(awm2.MOD_WHEEL, d) for d in awm2.ELFO_DESTINATIONS} | \
+                {(b[0], awm2.ELEMENT_LEVEL) for b in raw_boxes if b}
             boxes = controls.Part(sec, p["ctrlbox"], p2, [], None, None, level_of,
-                                  handled={(awm2.MOD_WHEEL, d) for d in awm2.ELFO_DESTINATIONS} if p["engine"] == 0 else ())
+                                  handled=handled if p["engine"] == 0 else ())
             groups = awm2.convert_elements(p["elements"], sec, waves, raw_boxes, awm2.part_offsets(p2, offsets, sec)) \
                 if p["engine"] == 0 else \
                 awm2.convert_drum(p["keys"], sec, waves)

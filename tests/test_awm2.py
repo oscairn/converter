@@ -197,6 +197,23 @@ class Provider(unittest.TestCase):
         items = [i["param"] for p in rep.parts for i in p["items"] if i["block"] == "part.p2"]
         self.assertIn("AEG Release Time", items)  # reported: the step is not measured
 
+    def test_element_level_boxes_at_their_sources_positions(self):
+        from perfconv import performance, pfm
+        part = fx.part(0, "Vibes", elements=2)
+        fx.set_values(part, ("elements", 1, "e1"), "el.e1", Element_Switch=1)
+        for i in range(2):  # both silent unless a box raises them; box 1 reaches element 1 only
+            fx.set_values(part, ("elements", i, "amp"), "el.amp", _={"Element Level": 0})
+            fx.set_values(part, ("elements", i, "e1"), "el.e1", _={f"Controller Set {k} Switch": int(k == 1 and i == 0) for k in range(1, 33)})
+        fx.set_values(part, ("p2",), "part.p2", _={"Assignable Knob 1 Value": 512})
+        fx.set_values(part, ("ctrlbox", 0), "part.ctrlbox", _={"Controller Set Switch": 1, "Controller Set Source": 8,
+                                                              "Controller Set Destination": 60, "Controller Set Ratio": 128 + 64})
+        rep, _, _, _ = performance.convert(pfm.write(fx.performance(part)), "x.pfm", self.waves, performance.Plugins(),
+                                           os.path.join(self.tmp.name, "out"))
+        groups = [l for l in open(rep.outputs[0]).read().splitlines() if l.startswith("<group>")]
+        self.assertEqual(len(groups), 1)  # element 2 stays silent
+        self.assertIn(f" group_volume={awm2.grid_db(64)}", groups[0])  # 64 x 2 x 512 / 1023
+        self.assertFalse([i for p in rep.parts for i in p["items"] if i["block"].startswith("part.ctrlbox") and i["status"] == "dropped"])
+
     def test_sfz_text(self):
         text = awm2.sfz_text("T", [({"transpose": 2}, [{"sample": "/a b.wav", "lokey": 1, "hikey": 2}])])
         self.assertIn("<group> transpose=2", text)
