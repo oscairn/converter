@@ -39,6 +39,18 @@ class Analog(unittest.TestCase):
         self.assertAlmostEqual(v("a_filter1_cutoff"), anx.TABLES["cutoffLp12"]["values"][600], 5)
         self.assertEqual(v("a_filter2_type"), 0)
 
+    def test_hpf24_is_hp24_clean(self):
+        # HP 24 dB Clean with its own table (the Surge fork's plan, fourteenth session)
+        p = fx.part(3)
+        fx.set_values(p, ("anx", "filt", 0, "filt"), "anx.filt", Filter_Type=5, Filter_Cutoff=560)
+        fx.set_values(p, ("anx", "filt", 1, "filt"), "anx.filt", Filter_Type=0)
+        v, _, _ = convert(p)
+        self.assertEqual(v("a_filter1_type"), 5)
+        self.assertEqual(v("a_filter1_subtype"), 2)
+        self.assertAlmostEqual(v("a_filter1_resonance"), 0.05, 6)
+        self.assertAlmostEqual(v("a_filter1_cutoff"), -7.0074, 4)
+        self.assertEqual(anx.TABLES["cutoffHp24"]["checked"], [352, 992])
+
     def test_saw2_is_modern_saw_plus_sine(self):
         p = fx.part(3)
         fx.set_values(p, ("anx", "osc", 1, "osc"), "anx.osc", Oscillator_Wave=1, _={"Oscillator Out Level": 300})

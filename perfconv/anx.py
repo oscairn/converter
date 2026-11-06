@@ -42,7 +42,7 @@ AGEING_DUTY = (0.2517 - 0.2538, 0.2545 - 0.2538)
 FILTERS = {
     1: ("LPF24", 2, 0, 0.06, "cutoffLp24"), 2: ("LPF18", 3, 2, 0.0, "cutoffLp18"),
     3: ("LPF12", 3, 1, 0.0, "cutoffLp12"), 4: ("LPF6", 3, 0, 0.0, "cutoffLp6"),
-    5: ("HPF24", 5, 0, 0.05, "cutoffHp24"), 6: ("HPF18", 35, 6, 0.0, "cutoffHp18"),
+    5: ("HPF24", 5, 2, 0.05, "cutoffHp24"), 6: ("HPF18", 35, 6, 0.0, "cutoffHp18"),
     7: ("HPF12", 20, 0, 0.0, "cutoffHp12"), 8: ("HPF6", 35, 4, 0.0, "cutoffHp6"),
     9: ("BPF12", 23, 0, 0.0, "cutoffBp12"), 10: ("BPF6", 6, 0, 0.0, "cutoffBp6"),
 }
