@@ -159,6 +159,15 @@ class Provider(unittest.TestCase):
             self.assertEqual([r["loop_mode"] for r in played_], [expect])
             self.assertEqual(any(i["param"] == "Receive Note Off" for i in sec["items"]), expect != "one_shot")
 
+    def test_coarse_tune_adds_to_a_key_banks_own_transpose(self):
+        with open(os.path.join(self.tmp.name, "sfz", "0006 Test Wave.sfz"), "w") as f:
+            f.write(SFZ.replace("pitch_keycenter=72", "pitch_keycenter=72 transpose=-12"))
+        w = waves.Waves(preset=os.path.join(self.tmp.name, "sfz"))
+        p = fx.part(0)
+        fx.set_values(p, ("elements", 0, "pitch"), "el.pitch", Coarse_Tune=64 + 2)
+        played_ = played(awm2.sfz_text("T", awm2.convert_elements(p["elements"], self.sec(), w)))
+        self.assertEqual([int(r["transpose"]) for r in played_], [2, -10])
+
     def test_sfz_text(self):
         text = awm2.sfz_text("T", [({"transpose": 2}, [{"sample": "/a b.wav", "lokey": 1, "hikey": 2}])])
         self.assertIn("<group> transpose=2", text)

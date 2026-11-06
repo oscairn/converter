@@ -99,6 +99,12 @@ def _region(r, lokey, hikey, lovel, hivel, extra):
     return ops
 
 
+def _transpose(r, coarse):
+    """A key bank's own transpose (semitones) with the coarse tune added, on the region: a
+    region's transpose replaces its group's."""
+    return {"transpose": int(r["transpose"]) + coarse} if "transpose" in r else {}
+
+
 def _tune(r, fine):
     """The fine tune (cents) added to a key bank's own tune, on the region: a region's tune
     replaces its group's."""
@@ -207,7 +213,7 @@ def convert_elements(elements, section, waves, boxes=()):
         for r in regions or []:
             clip = _clip(r, lo, hi, lov, hiv)
             if clip:
-                rs.append(_region(r, *clip, _tune(r, fine)))
+                rs.append(_region(r, *clip, {**_tune(r, fine), **_transpose(r, g["transpose"])}))
         groups.append((g, rs))
     # XA Cycle: round robin in element order; Random: equal random ranges.
     for (xa, _), members in xa_groups.items():
@@ -265,7 +271,7 @@ def convert_drum(keys, section, waves):
         chosen = covering(60) or (covering(int(regions[0].get("pitch_keycenter", 60))) if regions else [])
         for r in chosen:
             vlo, vhi = int(r.get("lovel", 1)), int(r.get("hivel", 127))
-            rr = _region(r, note, note, vlo, vhi, _tune(r, fine))
+            rr = _region(r, note, note, vlo, vhi, {**_tune(r, fine), **_transpose(r, g["transpose"])})
             rr["pitch_keycenter"] = note
             if ignore_off and rr.get("loop_mode", "no_loop") == "no_loop":
                 rr["loop_mode"] = "one_shot"  # on the region: its own loop_mode replaces the group's
