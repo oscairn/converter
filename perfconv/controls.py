@@ -1,22 +1,31 @@
 """Controller boxes, Assignable Knobs and the Super Knob -> Oscairn controls (RFC 0011's control
-tree, docs/performance-format.md: `controls` and `assignments`).
+tree, docs/performance-format.md: `controls` and `assignments`, format 11).
 
 The law, measured on the reference with an FM-X sine probe (a Part box from Assignable Knob 1,
 the knob stored at 0-1023, ratios -128..+127): a box moves its destination by
 s x ratio x c(x) in the destination's own units, x being the source's position from 0 to 1 and
-c = 2x for a unipolar box and 2x - 1 for a bipolar one; the result stops at the destination's
-range. s is measured per destination (SCALE); destinations without one are reported, not
-guessed. Only the linear preset curve was measured; boxes with other curves are taken as linear
-and reported (on the whole-sound comparison that was much closer than leaving them out).
+c = 2x for a unipolar box and 2x - 1 for a bipolar one; the boxes on one destination add, and the
+result stops at the destination's range. s is measured per destination (SCALE); destinations
+without one are reported, not guessed. Only the linear preset curve was measured; boxes with
+other curves are taken as linear and reported (on the whole-sound comparison that was much
+closer than leaving them out).
 
-What a converted Performance holds:
+Oscairn sums controls the same way (RFC 0011's summing rule): each destination has a base, every
+target on it adds an offset, and the sum is clamped. What a converted Performance holds:
+- each box as a target of its source's control, on the destination: an engine parameter by a
+  relative target (start 0.5, end 0.5 + u unipolar; 0.5 - u to 0.5 + u bipolar; u the box's
+  reach as a fraction of the range, signed by the ratio), the parameter's value without the
+  boxes as the base; Part Volume as the part's level, through a power curve fitted to the
+  Part Volume law (about 40 log10(v / 127) dB, so the gain is close to (v / 127) squared) between
+  the box's ends;
+- a box reaching further than a relative target can (half the range) as an absolute target,
+  which offsets by its point less the base and so sums alike over the whole range;
+- every box's effect at its source's stored or resting position already in the converted state
+  and the part's level (the base plus every offset there), since controls are not applied when a
+  Performance loads;
 - each Part's Assignable Knobs used by its boxes as part controls at their stored positions, the
   Sound's own `knob:N` assignments; the mod wheel, ribbon, foot controllers and foot switch as
   part controls at rest with their physical assignments;
-- every box's effect at its source's stored or resting position folded into the engine state
-  and the Part level, since controls are not applied when a Performance loads;
-- each box as a target of its source's control: engine parameters relative to their value
-  without the box, the Part Volume as the part's level;
 - the Performance's Assignable Knobs and the Super Knob as Performance controls driving the
   Parts' knobs (`common`).
 """
@@ -26,8 +35,6 @@ from .report import APPROXIMATED, CONVERTED, DROPPED, Block, add
 
 # Destination number -> s (destination units per ratio unit at c = 1).
 # Part Volume (0-127), FM-X OP1-8 Output Level (0-99), FM-X Filter Cutoff (0-1023).
-# TODO(format 11): summed controls for several boxes on one destination, and aftertouch, breath
-# and button:N sources, once Oscairn's Performance format has them
 SCALE = {55: 1.0, 106: 0.75, 102: 8.0}
 PART_VOLUME, OP_LEVEL, FMX_CUTOFF = 55, 106, 102
 # Sources a part control stands for: physical control, name, resting position (None: unknown).
@@ -35,7 +42,7 @@ PHYSICAL = {1: ("wheel:2", "Mod Wheel", 0.0), 3: ("pedal:1", "Foot Controller 1"
             4: ("pedal:2", "Foot Controller 2", None), 5: ("footswitch:1", "Foot Switch", 0.0),
             6: ("strip:1", "Ribbon", 0.5)}  # centred: resting at 0 broke the bipolar ribbon boxes of factory sounds
 KNOB_FIRST = 8  # sources 8-15: Assignable Knobs 1-8
-# Oscairn's target curves (MacroTarget::map).
+# Oscairn's target curves (MacroTarget::shape).
 CURVES = {"linear": lambda x: x, "exponential": lambda x: math.expm1(4 * x) / math.expm1(4),
           "logarithmic": lambda x: math.log1p(math.expm1(4) * x) / 4, "s-curve": lambda x: x * x * (3 - 2 * x)}
 
@@ -53,36 +60,44 @@ def _clamp01(v):
     return min(1.0, max(0.0, v))
 
 
-def relative_target(node, param, lo, hi, p0, k_units, bipolar, section, label):
-    """A relative parameter target moving `param` by k_units x c(x) around p0 (its value without
-    the box): base and span as fractions of its range."""
+def summed_target(kind, base, lo_point, hi_point, curve="linear", section=None, label=None, what=None, **where):
+    """A target adding, at its control's x, lo_point + (hi_point - lo_point) x curve(x) to the
+    destination's base (fractions of its range): relative (around 0.5) when it reaches no more
+    than half the range either way, else absolute (around the base), its points limited to the
+    range and reported when they had to be."""
+    if max(abs(lo_point), abs(hi_point)) <= 0.5:
+        return target(kind, 0.5 + lo_point, 0.5 + hi_point, relative=True, base=base, curve=curve, **where)
+    start, end = base + lo_point, base + hi_point
+    if not (0 <= start <= 1 and 0 <= end <= 1) and section is not None:
+        add(section, APPROXIMATED, label, what, "it reaches past the range: limited to it", round(max(abs(lo_point), abs(hi_point)), 3))
+    return target(kind, _clamp01(start), _clamp01(end), base=base, curve=curve, **where)
+
+
+def parameter_target(node, param, lo, hi, p0, k_units, bipolar, section, label):
+    """A box moving `param` by k_units x c(x) around p0 (its value without the boxes)."""
     span = hi - lo
     k = k_units / span
-    p = (p0 - lo) / span
-    base, width = (p, 2 * k) if bipolar else (p + k, 2 * k)
-    if not 0 <= base <= 1 or abs(width) > 1:
-        add(section, APPROXIMATED, label, str(param), "its range in Oscairn's relative control is narrower", round(k_units, 3))
-    base, width = _clamp01(base), max(-1.0, min(1.0, width))
-    return target("parameter", 0.5 - width / 2, 0.5 + width / 2, relative=True, base=base, node=node, param=param)
+    lo_point, hi_point = (-k, k) if bipolar else (0.0, 2 * k)
+    return summed_target("parameter", (p0 - lo) / span, lo_point, hi_point, section=section, label=label,
+                         what=str(param), node=node, param=param)
 
 
-def level_curve(fn, start, end):
-    """For a part level (RFC 0011): the dB or power curve, its parameter on a grid, whose shape from
-    start to end is closest to fn(x)."""
-    xs = [i / 20 for i in range(21)]
-    shapes = [({"kind": "power", "exponent": e / 100}, lambda x, e=e / 100: x ** e) for e in range(10, 1001)]
-    shapes += [({"kind": "db", "min": m / 4, "max": 0}, lambda x, m=m / 4: 10 ** (m * (1 - x) / 20) if x > 0 else 0.0)
-               for m in range(-576, 0)]
-    return min(shapes, key=lambda s: sum((start + (end - start) * s[1](x) - fn(x)) ** 2 for x in xs))[0]
+def shape(curve, x):
+    """Oscairn's MacroTarget::shape for the curves written here."""
+    if not isinstance(curve, dict):
+        return CURVES[curve](x)
+    if curve["kind"] == "power":
+        return x ** curve["exponent"]
+    return 10 ** ((curve["min"] + (curve["max"] - curve["min"]) * x) / 20) if x > 0 else 0.0
 
-
-def best_curve(fn, start, end):
-    """The Oscairn curve whose shape from start to end is closest to fn(x)."""
-    if end == start:
-        return "linear"
-    xs = [i / 20 for i in range(21)]
-    err = {name: sum((start + (end - start) * c(x) - fn(x)) ** 2 for x in xs) for name, c in CURVES.items()}
-    return min(err, key=err.get)
+def fit_curve(fn):
+    """The part level curve (RFC 0011: power or dB, its parameter on a grid) whose shape is
+    closest to fn (0 at 0, 1 at 1). Returns (curve, worst difference)."""
+    xs = [i / 40 for i in range(41)]
+    curves = [{"kind": "power", "exponent": e / 100} for e in range(10, 1001)]
+    curves += [{"kind": "db", "min": m / 4, "max": 0} for m in range(-576, 0)]
+    best = min(curves, key=lambda c: sum((shape(c, x) - fn(x)) ** 2 for x in xs))
+    return best, max(abs(shape(best, x) - fn(x)) for x in xs)
 
 
 class Part:
@@ -94,8 +109,8 @@ class Part:
         self.volume = p2.peek("Volume")
         self.controls = {}  # source -> control
         self.assignments = []  # (physical, source)
-        self.level_target = None
-        rest, moved = {}, {}  # param -> summed rest offset; param -> number of boxes
+        self.level = level_of(self.volume)  # with the boxes at rest
+        rest = {}  # param -> summed rest offset
         volume_boxes = []
         for k, raw in enumerate(boxes):
             b = Block(section, "part.ctrlbox", raw, f"part.ctrlbox[{k + 1}]")
@@ -130,11 +145,7 @@ class Part:
                 k_units = SCALE[dst] * ratio
                 if x is not None:
                     rest[node_param] = rest.get(node_param, 0) + offset(SCALE[dst], ratio, x, bipolar)
-                moved[node_param] = moved.get(node_param, 0) + 1
                 control["targets"].append(("param", node_param, lo, hi, p0, k_units, bipolar, b.label))
-        for param, n in moved.items():
-            if n > 1:
-                add(section, APPROXIMATED, "part.ctrlbox", str(param), "several boxes move it: Oscairn's last-moved control sets it", n)
         for param, d in rest.items():
             lo, hi = self.ranges(param)
             v = values[param] + d
@@ -176,23 +187,31 @@ class Part:
         return None, None
 
     def _volume(self, boxes):
-        """Part Volume boxes: the level at rest, and a part level target for the first one."""
+        """Part Volume boxes: a part level target each, adding the level the box adds on the
+        reference at the stored Part Volume (the base); the level at rest is the base plus each
+        box's offset at its source's position."""
         if not boxes:
             return
-        v = self.volume + sum(offset(1.0, r, x, bi) for _, x, r, bi in boxes)
-        self.volume = min(127, max(0, round(v)))
+        v0 = self.volume
+        base = self.level_of(v0)
+        self.volume = min(127, max(0, round(v0 + sum(offset(1.0, r, x, bi) for _, x, r, bi in boxes))))
         if len(boxes) > 1:
-            add(self.section, APPROXIMATED, "part.ctrlbox", "Part Volume", "several boxes move it: Oscairn's last-moved control sets it", len(boxes))
-        control, _, ratio, bipolar = boxes[0]
-        others = sum(offset(1.0, r, x, bi) for c, x, r, bi in boxes[1:])
-        base = self.p2.peek("Volume") + others
-
-        def level(x):
-            return self.level_of(min(127, max(0, round(base + offset(1.0, ratio, x, bipolar)))))
-        start, end = _clamp01(level(0.0)), _clamp01(level(1.0))
-        curve = level_curve(level, start, end)
-        add(self.section, APPROXIMATED, "part.ctrlbox", "Part Volume", f"moving it, the level follows Oscairn's {curve['kind']} curve between its ends", ratio)
-        control["targets"].append(("level", start, end, curve))
+            add(self.section, APPROXIMATED, "part.ctrlbox", "Part Volume",
+                "several boxes move it: Oscairn adds their levels, the reference their volumes", len(boxes))
+        level = base
+        for control, x, ratio, bipolar in boxes:
+            def f(t, ratio=ratio, bipolar=bipolar):  # the level this box adds at t
+                return self.level_of(min(127, max(0, round(v0 + offset(1.0, ratio, t, bipolar))))) - base
+            lo, hi = f(0.0), f(1.0)
+            curve, worst = fit_curve((lambda t: (f(t) - lo) / (hi - lo)) if hi != lo else (lambda t: t))
+            if worst > 0.02:
+                add(self.section, APPROXIMATED, "part.ctrlbox", "Part Volume",
+                    f"moving it, the level follows Oscairn's {curve['kind']} curve "
+                    "between its ends", ratio)
+            control["targets"].append(("level", base, lo, hi, curve))
+            if x is not None:  # as Oscairn adds it, so moving a control continues from here
+                level += lo + (hi - lo) * shape(curve, x)
+        self.level = _clamp01(level)
 
     def documents(self, node, part_id, first_id):
         """(Performance controls, Performance assignments, Sound controls, Sound assignments,
@@ -205,11 +224,11 @@ class Part:
             for t in c["targets"]:
                 if t[0] == "param":
                     _, param, lo, hi, p0, k_units, bipolar, label = t
-                    pt.append(relative_target(node[0], param, lo, hi, p0, k_units, bipolar, self.section, label))
+                    pt.append(parameter_target(node[0], param, lo, hi, p0, k_units, bipolar, self.section, label))
                     st.append({**pt[-1], "node": node[1]})
                 else:
-                    _, start, end, curve = t
-                    pt.append(target("partLevel", start, end, curve=curve, part=part_id))
+                    _, base, lo, hi, curve = t
+                    pt.append(summed_target("partLevel", base, lo, hi, curve=curve, part=part_id))
             pcs.append({"id": pid, "part": part_id, "name": c["name"], "value": c["value"], "targets": pt})
             scs.append({"id": sid, "part": 0, "name": c["name"], "value": c["value"], "targets": st})
         for physical, src in self.assignments:

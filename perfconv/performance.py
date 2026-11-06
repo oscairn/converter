@@ -250,8 +250,7 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
             zones = [oscairn.zone(k, v, zone_shift) for k in zone_keys for v in velocities] or [NO_NOTES]
         parts.append(oscairn.part(part_id, pname if plugin_id else f"{pname} (sample part, not converted yet)",
                                   chain, zones[:8], source=origin))
-        level = level_of(boxes.volume)  # the Part Volume with its controllers at rest
-        parts[-1].update(mute=mute, level=level, pan=pan)
+        parts[-1].update(mute=mute, level=boxes.level, pan=pan)  # the Part Volume with its controllers at rest
         part_sends[part_id] = sends
         scene_parts.append({"id": part_id, "sec": sec, "scenes": p["scenes"], "offset": boxes.volume - p2.peek("Volume"),
                             "arp": chain[0] if arp_part else None, "arp_switch": p1.peek("Part Arp Switch"),

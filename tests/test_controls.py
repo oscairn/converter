@@ -1,3 +1,4 @@
+import copy
 import math
 import unittest
 
@@ -24,11 +25,31 @@ def box(part, k, source, dest, ratio, bipolar=False, curve=(0, 0)):
         "Controller Set Curve Bank": curve[0], "Controller Set Curve Type": curve[1]})
 
 
+def shape(t, x):
+    """Oscairn's MacroTarget::shape."""
+    c = t["curve"]
+    if isinstance(c, dict):
+        return x ** c["exponent"] if c["kind"] == "power" else (0.0 if x == 0 else 10 ** ((c["min"] + (c["max"] - c["min"]) * x) / 20))
+    return {"linear": x, "exponential": math.expm1(4 * x) / math.expm1(4), "logarithmic": math.log1p(math.expm1(4) * x) / 4,
+            "s-curve": x * x * (3 - 2 * x)}[c]
+
+
+def drive(*pairs):
+    """Oscairn's summing rule (RFC 0011): one destination's value with each (target, x), as a
+    fraction of its range: the base plus each relative target's point less 0.5 and each absolute
+    target's point less the base, clamped."""
+    base = pairs[0][0]["base"]
+    assert all(t["base"] == base for t, _ in pairs)
+    fixed, absolute = 0.0, 0
+    for t, x in pairs:
+        point = t["start"] + (t["end"] - t["start"]) * shape(t, x)
+        fixed += point - 0.5 if t["relative"] else point
+        absolute += not t["relative"]
+    return min(1, max(0, fixed + (1 - absolute) * base))
+
+
 def apply(t, x):
-    """Oscairn's MacroTarget::map for a linear target, as a fraction of the range."""
-    if t["relative"]:
-        return min(1, max(0, t["base"] + (x - 0.5) * (t["end"] - t["start"])))
-    return min(1, max(0, t["start"] + (t["end"] - t["start"]) * x))
+    return drive((t, x))
 
 
 class Law(unittest.TestCase):
@@ -51,7 +72,11 @@ class Law(unittest.TestCase):
             v = octet_values(states)
             self.assertEqual(v[1051], round(50 + 0.75 * 20 * c))
             self.assertEqual(v[61], round(500 + 8 * 20 * c))
-            self.assertAlmostEqual(doc["parts"][0]["level"], levels.part_level(round(64 + 20 * c), 127, 64)[0])
+            # the level at rest is Oscairn's for the knob where it stands (Jacob's decision: no jump on
+            # the first touch), within 0.5 dB of the reference's
+            level = drive((doc["controls"][0]["targets"][2], x))
+            self.assertAlmostEqual(doc["parts"][0]["level"], level)
+            self.assertAlmostEqual(20 * math.log10(level / levels.part_level(round(64 + 20 * c), 127, 64)[0]), 0, delta=0.5)
 
 
 class OperatorLevel(unittest.TestCase):
@@ -110,6 +135,56 @@ class OperatorLevel(unittest.TestCase):
         self.assertAlmostEqual(apply(t, 0.0) * 1023, 500 - 8 * 16)
 
 
+class Summing(unittest.TestCase):
+    """Several boxes on one destination add, as Oscairn's summing rule adds their targets."""
+
+    def setUp(self):
+        self.part = fx.part(2)
+        fx.set_values(self.part, ("fmx", "op", 0, "op"), "fmx.op", _={"Operator Level": 40})
+        for n in range(1, 8):
+            fx.set_values(self.part, ("fmx", "op", n, "sw"), "fmx.opsw", _={"Controller Set 1 Switch": 0})
+
+    def test_relative_targets_follow_the_measured_law(self):
+        # a unipolar box with a negative ratio changes nothing at rest and moves the full amount at
+        # the top (start 0.5, end 0.5 - u), as measured, not the RFC note's swapped ends (Jacob's decision)
+        for ratio, bipolar, start, end in ((20, False, 0.5, 0.5 + 0.75 * 40 / 99), (20, True, 0.5 - 0.75 * 20 / 99, 0.5 + 0.75 * 20 / 99),
+                                           (-20, True, 0.5 + 0.75 * 20 / 99, 0.5 - 0.75 * 20 / 99),
+                                           (-20, False, 0.5, 0.5 - 0.75 * 40 / 99)):
+            p = copy.deepcopy(self.part)
+            box(p, 0, 8, 106, ratio, bipolar)
+            _, doc, _, _ = convert(fx.performance(p))
+            t = doc["controls"][0]["targets"][0]
+            self.assertTrue(t["relative"])
+            self.assertAlmostEqual(t["base"], 40 / 99)  # the stored value without the box
+            self.assertAlmostEqual((t["start"], t["end"]), (start, end))
+
+    def test_boxes_from_several_sources_add(self):
+        box(self.part, 0, 8, 106, 20)  # knob 1, unipolar
+        box(self.part, 1, 1, 106, -8, bipolar=True)  # mod wheel, bipolar, resting at -1
+        fx.set_values(self.part, ("p2",), "part.p2", _={"Assignable Knob 1 Value": 300})
+        rep, doc, states, _ = convert(fx.performance(self.part))
+        knob, wheel = doc["controls"]
+        tk, tw = knob["targets"][0], wheel["targets"][0]
+        self.assertEqual(tk["base"], tw["base"])
+        law = lambda xk, xw: min(99, max(0, 40 + 0.75 * 20 * 2 * xk + 0.75 * -8 * (2 * xw - 1)))  # noqa: E731
+        for xk, xw in ((0, 0), (300 / 1023, 0), (1, 1), (0.5, 0.25)):
+            self.assertAlmostEqual(drive((tk, xk), (tw, xw)) * 99, law(xk, xw), places=6)
+        # at rest (the knob where it is stored, the wheel at 0) the state holds the sum
+        self.assertEqual(octet_values(states)[1051], round(law(300 / 1023, 0)))
+        self.assertFalse([i for i in rep.parts[0]["items"] if "several boxes" in i.get("note", "")])
+
+    def test_a_box_reaching_past_half_the_range_is_absolute(self):
+        fx.set_values(self.part, ("fmx", "filter"), "fmx.filter", _={"Filter Cutoff Frequency": 200})
+        box(self.part, 0, 8, 102, 50)  # 8 x 50 x 2 = 800 of 1023: more than a relative target reaches
+        box(self.part, 1, 9, 102, 10)
+        _, doc, _, _ = convert(fx.performance(self.part))
+        (t1,), (t2,) = (c["targets"] for c in doc["controls"])
+        self.assertFalse(t1["relative"])
+        self.assertTrue(t2["relative"])
+        for x1, x2 in ((0, 0), (1, 0), (0.3, 1), (1, 1)):
+            self.assertAlmostEqual(drive((t1, x1), (t2, x2)) * 1023, min(1023, 200 + 800 * x1 + 160 * x2), places=6)
+
+
 class PartVolume(unittest.TestCase):
     def test_a_part_faded_in_by_a_knob_starts_at_the_knob(self):
         p, q = fx.part(3), fx.part(2)
@@ -119,15 +194,19 @@ class PartVolume(unittest.TestCase):
         box(q, 0, 8, 55, 64)
         _, doc, _, _ = convert(fx.performance(p, q))
         volume = round(64 * 2 * 256 / 1023)
-        self.assertAlmostEqual(doc["parts"][0]["level"], levels.part_level(volume, 127, 64)[0])
-        self.assertEqual(doc["parts"][1]["level"], 0.0)  # its knob at 0: silent until it moves
         t = doc["controls"][0]["targets"][0]
+        self.assertAlmostEqual(doc["parts"][0]["level"], drive((t, 256 / 1023)))  # Oscairn's level for the knob
+        self.assertAlmostEqual(20 * math.log10(doc["parts"][0]["level"] / levels.part_level(volume, 127, 64)[0]), 0, delta=0.5)
+        self.assertEqual(doc["parts"][1]["level"], 0.0)  # its knob at 0: silent until it moves
         self.assertEqual((t["kind"], t["part"]), ("partLevel", 1))
         self.assertEqual(t["start"], 0.0)
         self.assertAlmostEqual(t["end"], levels.part_level(127, 127, 64)[0])
         # Part Volume from 0 is a square law of the knob (40 log10(v / 127) dB): power 2 (RFC 0011)
         self.assertEqual(t["curve"]["kind"], "power")
         self.assertAlmostEqual(t["curve"]["exponent"], 2.0, delta=0.05)
+        for x in (0.25, 0.5, 0.75, 1.0):
+            want = levels.part_level(min(127, round(128 * x)), 127, 64)[0]
+            self.assertAlmostEqual(20 * math.log10(drive((t, x)) / want), 0, delta=0.5)
 
     def test_a_part_volume_knob_from_a_level_is_a_level_curve(self):
         p = fx.part(3)
@@ -138,9 +217,23 @@ class PartVolume(unittest.TestCase):
         self.assertIn(t["curve"]["kind"], ("db", "power"))
         for x in (0.25, 0.5, 0.75):  # within 1 dB of the Part Volume law along the knob
             want = levels.part_level(round(32 + 80 * x), 127, 64)[0]
-            c = t["curve"]
-            shape = x ** c["exponent"] if c["kind"] == "power" else 10 ** ((c["min"] + (c["max"] - c["min"]) * x) / 20)
-            self.assertAlmostEqual(20 * math.log10((t["start"] + (t["end"] - t["start"]) * shape) / want), 0, delta=1.0)
+            self.assertAlmostEqual(20 * math.log10(drive((t, x)) / want), 0, delta=1.0)
+
+    def test_volume_boxes_sum_around_the_stored_volume(self):
+        p = fx.part(2)
+        fx.set_values(p, ("p2",), "part.p2", _={"Volume": 80, "Assignable Knob 1 Value": 512, "Assignable Knob 2 Value": 0})
+        box(p, 0, 8, 55, 20, bipolar=True)
+        box(p, 1, 9, 55, -16)
+        rep, doc, _, _ = convert(fx.performance(p))
+        (t1,), (t2,) = (c["targets"] for c in doc["controls"])
+        base = levels.part_level(80, 127, 64)[0]
+        self.assertEqual((t1["base"], t2["base"]), (base, base))
+        self.assertAlmostEqual(doc["parts"][0]["level"], drive((t1, 512 / 1023), (t2, 0)))
+        level = lambda v: levels.part_level(v, 127, 64)[0]  # noqa: E731
+        for x in (0.0, 0.5, 1.0):  # each alone follows the law within 0.5 dB
+            self.assertAlmostEqual(20 * math.log10(drive((t1, x), (t2, 0)) / level(round(80 + 20 * (2 * x - 1)))), 0, delta=0.5)
+            self.assertAlmostEqual(20 * math.log10(drive((t1, 0.5), (t2, x)) / level(round(80 - 32 * x))), 0, delta=0.5)
+        self.assertIn("several boxes", " ".join(i.get("note", "") for i in rep.parts[0]["items"]))
 
 
 class Common(unittest.TestCase):

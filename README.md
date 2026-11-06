@@ -89,12 +89,15 @@ the master with its own Pan.
 ### Controllers
 
 `perfconv/controls.py`. A controller box moves its destination by s × ratio × c(x), x being the
-source's position from 0 to 1 and c = 2x for a unipolar box, 2x − 1 for a bipolar one; s was
+source's position from 0 to 1 and c = 2x for a unipolar box, 2x − 1 for a bipolar one, the boxes on
+one destination adding; s was
 measured on the reference for Part Volume (1), an FM-X operator's level (0.75) and the FM-X
 filter cutoff (8, in the cutoff's 0-1023). Boxes to those destinations from an Assignable Knob,
 the mod wheel, the ribbon, a foot controller or the foot switch become targets of a part control
 for that source (`knob:n`, `wheel:2`, `strip:1`, `pedal:n`, `footswitch:1` as the Sound's own
-assignments): relative targets on the engine's parameters, the part's level for Part Volume.
+assignments), each box a target that Oscairn's summing rule (RFC 0011) adds around the
+destination's value without the boxes: relative targets on the engine's parameters (absolute past
+half the range), part level targets for Part Volume on a power or dB curve fitted to its law.
 Every box's effect at its source's stored position (knobs) or resting position (wheel and switch
 at 0, ribbon centred) is already in the converted state and level, so a Part a knob fades in
 starts where the knob stands. The Performance's Assignable Knobs that drive Part knobs through
@@ -140,16 +143,25 @@ Set `OSCAIRN_PERFORMANCE_SCHEMA` to Oscairn's `docs/performance.schema.json` (an
 - More effect types as the effects fork builds them (each a mode of a category plugin), node roles
   once the Performance format has them, and the Master Effect.
 - Performance format 11 is written (master level and pan, optional arp phrase assets with their
-  `asset` lines; Part Volume controls on a power or dB curve). Not yet: summed controls (one
-  relative target per box around the parameter's base), aftertouch, breath and `button:1`/`button:2` sources, node
+  `asset` lines; Part Volume controls on a power or dB curve; summed controls, one target per box
+  around the destination's base). Not yet: aftertouch, breath and `button:1`/`button:2` sources, node
   roles, the Tempo Cross Delay (`org.oscairn.effects.delay`), the measured three-band and printed
   Master EQ frequency tables (decided), an option for sfizz's 1.84 dB reference output level
   (decided: off by default), HP 24 dB Driven for
-  HPF24 (decision pending). Controls are still written in the format 10 style (one control per
-  source, the last-moved setting several boxes), which format 11 reads.
+  HPF24 (decision pending).
 - Instruments are written as Oscairn's instrument pool (`pool 1`), as Oscairn hosts engines
   without its sound contexts draft 5 that way; an engine that adopts draft 5 goes in
   `oscairn.NATIVE_CONTEXTS`.
+
+## Decisions
+
+- A unipolar box with a negative ratio follows the measured law: no change at rest, its full
+  amount at the top (relative target start 0.5, end 0.5 − u), not the swapped ends of RFC 0011's
+  converter note (Jacob, 2026-11-05).
+- With several boxes on one Part Volume, the part's level at rest is Oscairn's sum of their
+  targets, so the first touch of a control does not jump; the reference adds the boxes' volumes
+  before the curve, so the level differs slightly (0.4 %, 0.04 dB, in the test's case) (Jacob,
+  2026-11-05).
 
 ## Open decisions
 
