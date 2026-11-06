@@ -24,8 +24,9 @@ target on it adds an offset, and the sum is clamped. What a converted Performanc
   and the part's level (the base plus every offset there), since controls are not applied when a
   Performance loads;
 - each Part's Assignable Knobs used by its boxes as part controls at their stored positions, the
-  Sound's own `knob:N` assignments; the mod wheel, ribbon, foot controllers and foot switch as
-  part controls at rest with their physical assignments;
+  Sound's own `knob:N` assignments; the mod wheel, aftertouch, breath, ribbon, foot controllers,
+  foot switch and Assign Switches 1 and 2 as part controls at rest (switches off) with their
+  physical assignments;
 - the Performance's Assignable Knobs and the Super Knob as Performance controls driving the
   Parts' knobs (`common`).
 """
@@ -40,7 +41,9 @@ PART_VOLUME, OP_LEVEL, FMX_CUTOFF = 55, 106, 102
 # Sources a part control stands for: physical control, name, resting position (None: unknown).
 PHYSICAL = {1: ("wheel:2", "Mod Wheel", 0.0), 3: ("pedal:1", "Foot Controller 1", None),
             4: ("pedal:2", "Foot Controller 2", None), 5: ("footswitch:1", "Foot Switch", 0.0),
-            6: ("strip:1", "Ribbon", 0.5)}  # centred: resting at 0 broke the bipolar ribbon boxes of factory sounds
+            6: ("strip:1", "Ribbon", 0.5),  # centred: resting at 0 broke the bipolar ribbon boxes of factory sounds
+            2: ("aftertouch:1", "Aftertouch", 0.0), 7: ("breath:1", "Breath", 0.0),
+            16: ("button:1", "Assign Switch 1", 0.0), 17: ("button:2", "Assign Switch 2", 0.0)}
 KNOB_FIRST = 8  # sources 8-15: Assignable Knobs 1-8
 # Oscairn's target curves (MacroTarget::shape).
 CURVES = {"linear": lambda x: x, "exponential": lambda x: math.expm1(4 * x) / math.expm1(4),

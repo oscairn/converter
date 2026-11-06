@@ -93,17 +93,17 @@ source's position from 0 to 1 and c = 2x for a unipolar box, 2x − 1 for a bipo
 one destination adding; s was
 measured on the reference for Part Volume (1), an FM-X operator's level (0.75) and the FM-X
 filter cutoff (8, in the cutoff's 0-1023). Boxes to those destinations from an Assignable Knob,
-the mod wheel, the ribbon, a foot controller or the foot switch become targets of a part control
-for that source (`knob:n`, `wheel:2`, `strip:1`, `pedal:n`, `footswitch:1` as the Sound's own
+the mod wheel, aftertouch, breath, the ribbon, a foot controller, the foot switch or Assign
+Switch 1 or 2 become targets of a part control for that source (`knob:n`, `wheel:2`,
+`aftertouch:1`, `breath:1`, `strip:1`, `pedal:n`, `footswitch:1`, `button:1`, `button:2` as the Sound's own
 assignments), each box a target that Oscairn's summing rule (RFC 0011) adds around the
 destination's value without the boxes: relative targets on the engine's parameters (absolute past
 half the range), part level targets for Part Volume on a power or dB curve fitted to its law.
-Every box's effect at its source's stored position (knobs) or resting position (wheel and switch
-at 0, ribbon centred) is already in the converted state and level, so a Part a knob fades in
+Every box's effect at its source's stored position (knobs) or resting position (wheel, aftertouch,
+breath and switches at 0, ribbon centred) is already in the converted state and level, so a Part a knob fades in
 starts where the knob stands. The Performance's Assignable Knobs that drive Part knobs through
 the default box, and the Super Knob with its left and right values, become Performance controls
-driving them. Other destinations, other sources (aftertouch, breath, assignable switches, motion
-sequences, envelope followers) and other common boxes are reported; boxes with a curve other
+driving them. Other destinations, other sources (motion sequences, envelope followers) and other common boxes are reported; boxes with a curve other
 than the linear preset are taken as linear and reported.
 
 ### Fitted tables
@@ -144,8 +144,7 @@ Set `OSCAIRN_PERFORMANCE_SCHEMA` to Oscairn's `docs/performance.schema.json` (an
   once the Performance format has them, and the Master Effect.
 - Performance format 11 is written (master level and pan, optional arp phrase assets with their
   `asset` lines; Part Volume controls on a power or dB curve; summed controls, one target per box
-  around the destination's base). Not yet: aftertouch, breath and `button:1`/`button:2` sources, node
-  roles, the Tempo Cross Delay (`org.oscairn.effects.delay`), the measured three-band and printed
+  around the destination's base). aftertouch, breath and `button:1`/`button:2` sources. Not yet: node roles, the Tempo Cross Delay (`org.oscairn.effects.delay`), the measured three-band and printed
   Master EQ frequency tables (decided), an option for sfizz's 1.84 dB reference output level
   (decided: off by default), HP 24 dB Driven for
   HPF24 (decision pending).

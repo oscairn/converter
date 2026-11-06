@@ -114,9 +114,19 @@ class OperatorLevel(unittest.TestCase):
         t = doc["controls"][0]["targets"][0]
         self.assertAlmostEqual(apply(t, 1.0) * 99, 46)
 
+    def test_aftertouch_breath_and_assign_switches_rest_at_0(self):
+        # format 11: aftertouch:N, breath:N and button:1 up (the assignable switches)
+        for k, src in enumerate((2, 7, 16, 17)):
+            box(self.part, k, src, 106, 5)
+        _, doc, states, _ = convert(fx.performance(self.part))
+        self.assertEqual([a["control"] for a in doc["assignments"]], ["aftertouch:1", "breath:1", "button:1", "button:2"])
+        self.assertEqual([c["value"] for c in doc["controls"]], [0.0] * 4)
+        self.assertEqual(octet_values(states)[1051], 40)  # unipolar boxes at rest: no change
+        self.assertAlmostEqual(drive(*((c["targets"][0], 1.0) for c in doc["controls"])) * 99, 40 + 4 * 0.75 * 5 * 2)
+
     def test_unmeasured_destinations_and_sources_are_reported(self):
         box(self.part, 0, 8, 104, 20)  # feedback: no law yet
-        box(self.part, 1, 2, 106, 20)  # aftertouch: no Oscairn control
+        box(self.part, 1, 40, 106, 20)  # no Oscairn control stands for this source
         box(self.part, 2, 8, 106, 20, curve=(0, 2))
         rep, doc, _, _ = convert(fx.performance(self.part))
         items = [(i["status"], i["block"], i["param"]) for i in rep.parts[0]["items"] if "ctrlbox" in i["block"]]
