@@ -274,8 +274,10 @@ def sfz_text(title, groups, header=None, root=None):
     return "\n".join(out) + "\n"
 
 
-def state(title, groups, pack=False):
-    """The plugin's state ("oscairn-sfizz-2") and the assets it uses, [(reference, archive path,
+def state(title, groups, pack=False, context=None):
+    """The plugin's state ("oscairn-sfizz-2"), or with a `context` name its sound-contexts
+    snapshot ("oscairn-sfizz-contexts-1": that one sound in slot 0, every channel on it), and the
+    assets it uses, [(reference, archive path,
     sample file)]. Without `pack`: the folder samples resolve from (the deepest one holding them
     all) and the patch with sample paths relative to it. With `pack`: each sample is an asset of
     the user library (`<hash>/<name>`, RFC 0009), the state's base is that library's root and the
@@ -295,8 +297,14 @@ def state(title, groups, pack=False):
     # sfizz refuses a patch without regions, which would fail the whole Performance; an empty
     # patch loads and plays nothing
     text = sfz_text(title, groups, root=root or None) if samples else ""
-    out = b"oscairn-sfizz-2\n"
-    for field in (root, library, "", text):  # directory, base library, base path (its root), patch
+    patch = (root, library, "", text)  # directory, base library, base path (its root), patch
+    if context is None:
+        head, fields = "oscairn-sfizz-2", patch
+    else:  # slots: used flag, name (under 64 bytes), the patch; seven free slots; each channel's slot
+        name = context.encode()[:63].decode(errors="ignore")
+        head, fields = "oscairn-sfizz-contexts-1", ("1", name, *patch, *[""] * 42, "0" * 16)
+    out = head.encode() + b"\n"
+    for field in fields:
         b = field.encode()
         out += f"{len(b)}\n".encode() + b + b"\n"
     return out, used

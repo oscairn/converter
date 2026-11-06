@@ -173,16 +173,25 @@ class Provider(unittest.TestCase):
         self.assertEqual(used, [({"library": "user", "path": f"{ha[:16]}/a b.wav", "sha256": ha}, f"Assets/{ha[:16]}/a b.wav", a),
                                 ({"library": "user", "path": f"{hc[:16]}/c.wav", "sha256": hc}, f"Assets/{hc[:16]}/c.wav", c)])
 
+    def test_contexts_snapshot_holds_the_state_as_its_one_sound(self):
+        groups = [({"transpose": 0}, [{"sample": "/w/a.wav", "lokey": 1}])]
+        plain, _ = awm2.state("T", groups)
+        snap, _ = awm2.state("T", groups, context="Pad é" + "x" * 70)
+        fields = sfizz_fields(snap, b"oscairn-sfizz-contexts-1\n", 8 * 6 + 1)
+        self.assertEqual(fields[:2], ["1", ("Pad é" + "x" * 70).encode()[:63].decode()])
+        self.assertEqual(fields[2:6], sfizz_fields(plain))
+        self.assertEqual(fields[6:48], [""] * 42)  # seven free slots
+        self.assertEqual(fields[48], "0" * 16)  # every channel plays slot 0
+
     def test_part_without_regions_has_an_empty_patch(self):
         self.assertEqual(awm2.state("T", [({"transpose": 0}, [])]), (b"oscairn-sfizz-2\n0\n\n0\n\n0\n\n0\n\n", []))
 
 
-def sfizz_fields(state):
-    """The four fields of an "oscairn-sfizz-2" state, checking each length."""
-    head = b"oscairn-sfizz-2\n"
+def sfizz_fields(state, head=b"oscairn-sfizz-2\n", count=4):
+    """The fields of an "oscairn-sfizz-2" state (or another `head`), checking each length."""
     assert state.startswith(head)
     at, out = len(head), []
-    for _ in range(4):
+    for _ in range(count):
         nl = state.index(b"\n", at)
         n = int(state[at:nl])
         out.append(state[nl + 1:nl + 1 + n].decode())
