@@ -185,6 +185,7 @@ class Documents(unittest.TestCase):
         def chunks(groups):
             got = []
             with mock.patch.object(oscairn, "_item_files", lambda root, path: files[path]), \
+                    mock.patch.object(oscairn.os.path, "getsize", lambda f: sizes.get(os.path.basename(f), 0)), \
                     mock.patch.object(oscairn, "write_archive", lambda path, *a: got.append(a[3])):
                 oscairn.write_archives("/nowhere/x", "id", "x", "/nowhere", groups)
             return [len(c) for c in got]
@@ -193,13 +194,26 @@ class Documents(unittest.TestCase):
             files[name] = [f"{name}/{i:0{length}d}" for i in range(n)]
             return [("performance", name, name, name)]
 
-        files = {}
+        files, sizes = {}, {}
         # 40,000 entries and 12 MiB of manifest: past the old 65,536-entry and 4 MiB limits' budgets
         self.assertEqual(chunks([group(f"g{k}", 10000, 220) for k in range(4)]), [4])
         # past half the entry limit (the run's entry budget): split
         self.assertEqual(chunks([group(f"h{k}", 200000, 4) for k in range(3)]), [2, 1])
         # past three quarters of the manifest limit (its size budget): split
         self.assertEqual(chunks([group(f"m{k}", 60000, 400) for k in range(2)]), [1, 1])
+        # 8 GiB in all (samples): split past seven eighths of it, a sample shared within an archive counted once
+        files.update(a=["Assets/1/big.wav", "a.json"], b=["Assets/1/big.wav", "b.json"], c=["Assets/2/other.wav", "c.json"])
+        sizes.update({"big.wav": 4 << 30, "other.wav": 7 << 29})
+        self.assertEqual(chunks([[("performance", k, k, k)] for k in "abc"]), [2, 1])
+
+    def test_archive_refuses_an_entry_over_2_gib(self):
+        root = os.path.join(self.tmp.name, "lib")
+        os.makedirs(os.path.join(root, "P"))
+        with open(os.path.join(root, "P", "performance.json"), "w") as f:
+            f.write("{}")
+        with mock.patch.object(oscairn, "FILE_LIMIT", 1):
+            with self.assertRaisesRegex(ValueError, "over 2 GiB"):
+                oscairn.write_archive(os.path.join(self.tmp.name, "x.olib"), "id", "x", root, [("performance", "p", "p", "P")])
 
     def test_folder_names_are_safe(self):
         name = oscairn.folder_name("../A:B\\C", "0123456789abcdef", ".oscairn")
