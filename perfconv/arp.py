@@ -362,7 +362,7 @@ class Library:
                 self.cache[where] = (name, text, problems)
             except FileNotFoundError:
                 self.cache[where] = (None, None, [f"{kind} arpeggio {number}: {file_name(n)} is not on this machine"])
-            except (OSError, FormatError, IndexError, struct.error) as e:
+            except (OSError, ValueError, IndexError, struct.error) as e:  # FormatError is a ValueError
                 self.cache[where] = (None, None, [f"{kind} arpeggio {number}: unreadable ({e})"])
         return self.cache[where]
 

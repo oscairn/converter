@@ -141,6 +141,10 @@ class Library(unittest.TestCase):
                 f.write(SIMPLE)
             with open(os.path.join(usr, "010005-Arpeggio.arp"), "wb") as f:
                 f.write(b"junk")
+            cfg = config(0)  # a track whose events end two bytes into a note
+            cut = chunk(b"ATr2", struct.pack(">I", len(cfg)) + cfg + vlq(0) + bytes([0x91, 1, 64]))
+            with open(os.path.join(usr, "010006-Arpeggio.arp"), "wb") as f:
+                f.write(arp_file("Cut", [cut]))
             with open(os.path.join(tmp, "f", "arpeggio.cfg"), "wb") as f:
                 f.write(index_file([(2, "0", "Listed Name")]))
             lib = arp.Library(fac, usr)
@@ -149,6 +153,7 @@ class Library(unittest.TestCase):
             self.assertTrue(text.startswith("oscairn-phrase 1\n"))
             self.assertIn("is not on this machine", lib.get(3)[2][0])
             self.assertIn("unreadable", lib.get(12037)[2][0])
+            self.assertIn("unreadable", lib.get(12038)[2][0])
             self.assertIn("not a preset, user or library number", lib.get(11000)[2][0])
 
 
