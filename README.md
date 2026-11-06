@@ -42,7 +42,7 @@ user performances; any `.pfm` files or folders of them work too. Options:
 | `--factory-arps DIR`, `--user-arps DIR` | The instrument plugin's factory and user/library arpeggio folders (default: where it installs them) |
 | `--no-arps` | Leave arpeggios out (reported) |
 | `--no-effects` | Leave effects out (reported), as for comparisons with effects off |
-| `--pack-plugins` | Carry the engines' builds the Performances use (from `--plugin-dir`, else the standard CLAP folders) in the archive, as this machine's platform; installing puts them into Oscairn's plugin store, unsigned, so Oscairn asks to install anyway |
+| `--pack-plugins` | Carry the engines' builds the Performances use (from `--plugin-dir`, else the standard CLAP folders) in the archive, as this machine's platform; installing puts them into Oscairn's plugin store, unsigned, so Oscairn asks to install anyway. The nodes' path hints then name only the bundle (`oscairn-fm.clap`), no folder of this machine, so Oscairn finds each build in its store by ID and version; with `--pack-samples` too, the archive holds no local path at all |
 | `--pack-samples` | Carry the sample Parts' samples in the archive as assets (`Assets/<hash>/<file>`, RFC 0009), so the library plays on a device without the wave provider; installing puts them into Oscairn's user library. Not playable yet: Oscairn's instrument pool, which hosts sfizz, gives its instances no asset store, so sfizz refuses the state (seen at Oscairn 66a16e5) |
 | `--no-archive` | Write the library folder only |
 | `--limit N` | Convert at most N performances |
