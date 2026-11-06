@@ -98,6 +98,19 @@ class InThePart(unittest.TestCase):
         audio = [(w["from"], w["to"], w["fader"]) for w in doc["wires"] if w["kind"] == "audio"]
         self.assertEqual(audio, [tuple(doc["parts"][0]["chain"]) + (False,), (doc["parts"][0]["chain"][1], "output", True)])
 
+    def test_tempo_cross_delay(self):
+        # stored values to the delay's displayed ones: times as the note list's index, feedback,
+        # lag and dry/wet centred on 64, damping in tenths; the EQ (13-16) has no parameter
+        p = fx.part(2, "Lead")
+        ins(p, 1, effects.TEMPO_CROSS_DELAY, **{"1": 8, "2": 10, "3": 90, "4": 2, "5": 3, "6": 40, "10": 80, "14": 70})
+        rep, doc, states, _ = self.convert(fx.performance(p))
+        key = doc["parts"][0]["chain"][1]
+        node = next(n for n in doc["nodes"] if n["key"] == key)
+        self.assertEqual((node["plugin"]["id"], node["role"]), (effects.DELAY, "insertion-b"))
+        self.assertEqual(states[key].state, "oscairn-effects-1 org.oscairn.effects.delay\n1=1\n256=8.0\n257=10.0\n"
+                                            "258=26.0\n259=2.0\n260=0.3\n261=-24.0\n262=16.0\n")
+        self.assertFalse([i for i in rep.parts[0]["items"] if i["block"] == "part.ins.1"])
+
     def test_connection_order(self):
         p = fx.part(3, "Pad")
         ins(p, 0, effects.VCM_EQ_501, **{"14": 200})
@@ -183,6 +196,17 @@ class InThePerformance(unittest.TestCase):
         fader = [w for w in doc["wires"] if w["part"] == 1 and w["fader"]]
         self.assertEqual([w["to"] for w in fader], master["chain"])
         self.assertIn(("common.mfx", "Master Effect Type"), [(i["block"], i["param"]) for i in rep.items])
+
+    def test_variation_delay_bus(self):
+        p = fx.part(2, "Lead")
+        fx.set_values(p, ("p2",), "part.p2", _={"Variation Send": 100})
+        perf = fx.performance(p)
+        fx.set_values(perf["common"], ("variation",), "common.variation", _={"Variation Type": effects.TEMPO_CROSS_DELAY})
+        _, doc, states, _ = self.convert(perf)
+        var = self.buses(doc)["Variation"]
+        self.assertFalse(var["mute"])
+        self.assertTrue(states[var["chain"][0]].state.startswith("oscairn-effects-1 org.oscairn.effects.delay\n1=1\n"))
+        self.assertEqual(doc["parts"][0]["sends"][0]["bus"], var["id"])
 
     def test_variation_eq_bus_with_sends(self):
         p = fx.part(2, "Lead")

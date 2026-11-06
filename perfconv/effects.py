@@ -31,8 +31,11 @@ from .report import APPROXIMATED, DROPPED, Block, add
 
 PLUGIN_FILE = "oscairn-effects.clap"
 EQ = "org.oscairn.effects.eq"
+DELAY = "org.oscairn.effects.delay"
 FIVE_BAND, TWO_BAND, THREE_BAND, MASTER_EQ = 1, 2, 3, 4  # the EQ plugin's modes
+TEMPO_CROSS = 1  # the delay plugin's mode
 VCM_EQ_501 = 0x0D * 128 + 0x00  # effect type numbers are MSB x 128 + LSB
+TEMPO_CROSS_DELAY = 0x02 * 128 + 0x10
 
 
 # Node roles (RFC 0016) by the names effects get here
@@ -93,6 +96,32 @@ def five_band(params):
     v += [c("High Shelf Frequency", vcm_hz(p[11]), 500, 20000), c("High Shelf Gain", vcm_db(p[12]), -12, 12),
           c("Output Level", vcm_db(p[13]), -12, 12)]
     return v, c.out
+
+
+# Tempo Cross Delay
+def tempo_cross(params):
+    """Parameter 1-16 (raw) -> the delay's Tempo Cross Delay values, as displayed: the two times
+    (the same note list, 32nd triplet to six quarters), feedback -63..+63, input, high damping
+    0.1-1.0, lag -63..+63 ms, dry/wet D63>W..D<W63 as -63..+63. Parameters 13-16 (its EQ) changed
+    nothing on the reference (the effects fork's decision 23) and have no parameter."""
+    p = params
+    return [p[0], p[1], p[2] - 64, p[3], p[4] / 10, p[5] - 64, p[9] - 64], []
+
+
+# Types built, by number: (plugin, mode, the parameters they read (1-based), raw parameters -> (values, clamped))
+BUILT = {VCM_EQ_501: (EQ, FIVE_BAND, range(1, 15), lambda p: five_band(p[:14])),
+         TEMPO_CROSS_DELAY: (DELAY, TEMPO_CROSS, (1, 2, 3, 4, 5, 6, 10, 13, 14, 15, 16), tempo_cross)}
+
+
+def build(sec, b, prefix, t):
+    """A built type's state from its block's parameters (the block is finished here)."""
+    plugin, mode, read, fn = BUILT[t]
+    for n in read:
+        b[f"{prefix} Parameter {n}"]
+    values, out = fn([b.peek(f"{prefix} Parameter {n}") for n in range(1, 17)])
+    _clamped(sec, b.label, out)
+    b.finish("unused by this type")
+    return state(plugin, mode, values)
 
 
 # Part 2-band EQ
@@ -230,12 +259,9 @@ def part(sec, p, pb):
                 b.skip(key)
         elif not on:
             b.finish(f"Insertion {letter} is switched off", whole=True)
-        elif t == VCM_EQ_501:
+        elif t in BUILT:
             b.skip(f"Insertion-{letter} Type")
-            values, out = five_band([b[f"Insertion-{letter} Parameter {n}"] for n in range(1, 15)])
-            _clamped(sec, b.label, out)
-            inserts.append((f"Insertion {letter}", state(EQ, FIVE_BAND, values)))
-            b.finish("unused by this type")
+            inserts.append((f"Insertion {letter}", build(sec, b, f"Insertion-{letter}", t)))
         else:
             b.finish(f"type {type_name(t)} is not built in the effects plugins yet", whole=True)
     order = p3["Insertion Connection Type"]  # 0 parallel, 1 A to B, 2 B to A
@@ -319,15 +345,12 @@ def common(sec, c, c1, c2):
                 b.skip(key)
             continue
         built = None
-        if kind == "variation" and t == VCM_EQ_501:
+        if kind == "variation" and t in BUILT:
             b.skip("Variation Type")
             b.skip("Variation Preset Number")
-            values, clamped = five_band([b[f"Variation Parameter {n}"] for n in range(1, 15)])
-            _clamped(sec, b.label, clamped)
-            built = state(EQ, FIVE_BAND, values)
+            built = build(sec, b, "Variation", t)
             add(sec, APPROXIMATED, "common.c2", "Variation Return", "the send and return laws are not measured yet",
                 c2.peek("Variation Return"))
-            b.finish("unused by this type")
         else:
             b.skip(f"{name} Type")
             add(sec, DROPPED, b.label, f"{name} Type", f"type {type_name(t)} is not built in the effects plugins yet; "
