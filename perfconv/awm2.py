@@ -99,6 +99,12 @@ def _region(r, lokey, hikey, lovel, hivel, extra):
     return ops
 
 
+def _tune(r, fine):
+    """The fine tune (cents) added to a key bank's own tune, on the region: a region's tune
+    replaces its group's."""
+    return {"tune": round(float(r.get("tune", 0)) + fine, 2)} if fine else {}
+
+
 def _clip(r, lo, hi, lov, hiv):
     rlo = int(r.get("lokey", r.get("key", 0)))
     rhi = int(r.get("hikey", r.get("key", 127)))
@@ -172,7 +178,6 @@ def convert_elements(elements, section, waves, boxes=()):
         g = {"transpose": pitch["Coarse Tune"] - 64}
         fine = pitch["Fine Tune"] - 64
         if fine:
-            g["tune"] = fine
             add(section, APPROXIMATED, pitch.label, "Fine Tune", "taken as cents; the step is not measured", fine)
         if osc["Element Pan"] != 64:
             g["oscairn_pan"] = osc.peek("Element Pan")  # the reference's balance law (the fork's K1)
@@ -202,7 +207,7 @@ def convert_elements(elements, section, waves, boxes=()):
         for r in regions or []:
             clip = _clip(r, lo, hi, lov, hiv)
             if clip:
-                rs.append(_region(r, *clip, {}))
+                rs.append(_region(r, *clip, _tune(r, fine)))
         groups.append((g, rs))
     # XA Cycle: round robin in element order; Random: equal random ranges.
     for (xa, _), members in xa_groups.items():
@@ -233,7 +238,6 @@ def convert_drum(keys, section, waves):
         g = {"transpose": b["Coarse Tune"] - 64}
         fine = b["Fine Tune"] - 64
         if fine:
-            g["tune"] = fine
             add(section, APPROXIMATED, b.label, "Fine Tune", "taken as cents; the step is not measured", fine)
         if b["Pan"] != 64:
             g["oscairn_pan"] = b.peek("Pan")
@@ -262,10 +266,8 @@ def convert_drum(keys, section, waves):
         chosen = covering(60) or (covering(int(regions[0].get("pitch_keycenter", 60))) if regions else [])
         for r in chosen:
             vlo, vhi = int(r.get("lovel", 1)), int(r.get("hivel", 127))
-            rr = _region(r, note, note, vlo, vhi, {})
+            rr = _region(r, note, note, vlo, vhi, _tune(r, fine))
             rr["pitch_keycenter"] = note
-            if "tune" in r:
-                rr["tune"] = r["tune"]
             rs.append(rr)
         if regions and len({(r.get("lokey"), r.get("hikey")) for r in regions}) > 1:
             add(section, APPROXIMATED, b.label, "Wave Number", "a multi-keybank waveform: the keybank holding C3 plays", number)

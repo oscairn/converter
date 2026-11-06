@@ -132,6 +132,20 @@ class Provider(unittest.TestCase):
         played_ = played(awm2.sfz_text("T", awm2.convert_drum(p["keys"], self.sec(), w)))
         self.assertEqual([volume_db(r) for r in played_], [-3 + awm2.grid_db(100)])
 
+    def test_fine_tune_adds_to_a_key_banks_own_tune(self):
+        with open(os.path.join(self.tmp.name, "sfz", "0006 Test Wave.sfz"), "w") as f:
+            f.write(SFZ.replace("volume=-3", "volume=-3 tune=-21.5"))
+        w = waves.Waves(preset=os.path.join(self.tmp.name, "sfz"))
+        p = fx.part(0)
+        fx.set_values(p, ("elements", 0, "pitch"), "el.pitch", Fine_Tune=64 + 10)
+        played_ = played(awm2.sfz_text("T", awm2.convert_elements(p["elements"], self.sec(), w)))
+        self.assertEqual([float(r.get("tune", 0)) for r in played_], [-11.5, 10])
+        d = fx.part(1)
+        for k in range(73):
+            fx.set_values(d, ("keys", k), "drum.key", Drum_Key_Switch=1 if k == 12 else 0, Wave_Number=6, Fine_Tune=64 - 5)
+        played_ = played(awm2.sfz_text("T", awm2.convert_drum(d["keys"], self.sec(), w)))
+        self.assertEqual([float(r.get("tune", 0)) for r in played_], [-5])  # the bank at C3 has no tune of its own
+
     def test_sfz_text(self):
         text = awm2.sfz_text("T", [({"transpose": 2}, [{"sample": "/a b.wav", "lokey": 1, "hikey": 2}])])
         self.assertIn("<group> transpose=2", text)
