@@ -17,6 +17,25 @@ ampeg_release=0.3
 """
 
 
+def played(text):
+    """Each region of a patch with its group's opcodes as sfizz plays them: a region's opcode
+    replaces its group's."""
+    out, group = [], {}
+    for line in text.splitlines():
+        if line.startswith(("<group>", "<region>")):
+            ops = dict(t.split("=", 1) for t in line.split(" sample=")[0].split()[1:])
+            if line.startswith("<group>"):
+                group = ops
+            else:
+                out.append({**group, **ops})
+    return out
+
+
+def volume_db(region):
+    """sfizz's base volume of a region: its volume plus group_volume (RegionStateful.cpp)."""
+    return float(region.get("volume", 0)) + float(region.get("group_volume", 0))
+
+
 class Provider(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -96,6 +115,23 @@ class Provider(unittest.TestCase):
         self.assertEqual([(r["lokey"], r["hikey"], r["pitch_keycenter"], r["sample"][-12:]) for r in regions],
                          [(36, 36, 36, "high one.wav")])
 
+    def test_element_level_adds_to_a_key_banks_own_level(self):
+        p = fx.part(0)
+        fx.set_values(p, ("elements", 0, "amp"), "el.amp", _={"Element Level": 100})
+        level = awm2.grid_db(100)
+        played_ = played(awm2.sfz_text("T", awm2.convert_elements(p["elements"], self.sec(), self.waves)))
+        self.assertEqual([volume_db(r) for r in played_], [-3 + level, level])  # the low bank has volume=-3
+
+    def test_drum_key_level_adds_to_a_key_banks_own_level(self):
+        p = fx.part(1)
+        for k in range(73):
+            fx.set_values(p, ("keys", k), "drum.key", Drum_Key_Switch=1 if k == 12 else 0, Wave_Number=6, Drum_Key_Level=100)
+        with open(os.path.join(self.tmp.name, "sfz", "0006 Test Wave.sfz"), "w") as f:
+            f.write(SFZ.replace("hikey=59", "hikey=127").replace("lokey=60", "lokey=128"))  # the bank at C3 has volume=-3
+        w = waves.Waves(preset=os.path.join(self.tmp.name, "sfz"))
+        played_ = played(awm2.sfz_text("T", awm2.convert_drum(p["keys"], self.sec(), w)))
+        self.assertEqual([volume_db(r) for r in played_], [-3 + awm2.grid_db(100)])
+
     def test_sfz_text(self):
         text = awm2.sfz_text("T", [({"transpose": 2}, [{"sample": "/a b.wav", "lokey": 1, "hikey": 2}])])
         self.assertIn("<group> transpose=2", text)
@@ -112,7 +148,7 @@ class Provider(unittest.TestCase):
                                                                     "FEG Depth": 64 + 10})
         sec = self.sec()
         g, _ = awm2.convert_elements(p["elements"], sec, self.waves, [(1, 64, 30), (8, 64, 40), None])[0]
-        self.assertEqual(g["volume"], -0.375 * round(40 * math.log10(127 / 100) / 0.375))
+        self.assertEqual(g["group_volume"], -0.375 * round(40 * math.log10(127 / 100) / 0.375))
         self.assertEqual((g["oscairn_ampeg_attack"], g["oscairn_ampeg_decay1_level"], g["oscairn_amp_velsens"]), (30, 90, 20))
         self.assertEqual(g["amp_veltrack"], 0)
         self.assertEqual(g["oscairn_pan"], 40)
@@ -133,7 +169,7 @@ class Provider(unittest.TestCase):
         self.assertEqual((g["oscairn_amp_scaling_key1"], g["oscairn_amp_scaling_key4"]), (36, 96))
         self.assertEqual((g["oscairn_amp_scaling_offset1"], g["oscairn_amp_scaling_offset4"]), (-20, 5))
         self.assertEqual((g["oscairn_amp_keyfollow"], g["oscairn_amp_level"]), (8, 100))
-        self.assertIn("volume", g)  # the element level stays in volume
+        self.assertIn("group_volume", g)  # the element level stays in group_volume
         self.assertFalse([k for k in flat if k.startswith(("oscairn_amp_scaling", "oscairn_amp_keyfollow", "oscairn_amp_level"))])
         self.assertFalse([i for i in sec["items"] if i["param"].startswith(("Level Scaling", "Level Key Follow"))])
 

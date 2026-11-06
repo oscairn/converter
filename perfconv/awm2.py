@@ -6,7 +6,8 @@ and velocity range. Patches start with `<control> oscairn_profile=1`, under whic
 engine holds the fitted tables): the amplitude envelope with its velocity and key time scaling,
 the level velocity law (with `amp_veltrack=0`), the balance pan, the pitch envelope, the filter
 and its envelope, and the element LFO in reference mode, which acts through controller sets
-from the mod wheel. Element level is `volume` on the reference's 0.375 dB grid. Level scaling, the
+from the mod wheel. Element level is `group_volume` on the reference's 0.375 dB grid, which adds
+to a key bank's own `volume` (a region's `volume` replaces its group's). Level scaling, the
 pitch envelope's sensitivities and key-off elements are written as the fork builds them (K40,
 K13, K42). What the fork does not build yet (EQ, cutoff scaling, the Part LFO) is reported. Filter types are
 written as the stored code, which the fork reads (its decision 22).
@@ -191,7 +192,7 @@ def convert_elements(elements, section, waves, boxes=()):
                     b.skip(k)
             continue  # silent
         if level != 127:
-            g["volume"] = grid_db(level)
+            g["group_volume"] = grid_db(level)  # adds to a key bank's own volume
         g.update(_profile({"e1": e1, "amp": amp, "pitch": pitch, "filter": filt}, section,
                           [b or (None, None, 0) for b in boxes]))
         osc.drop("Velocity Cross Fade", "crossfade width not measured")
@@ -247,7 +248,7 @@ def convert_drum(keys, section, waves):
                 b.skip(key)
             continue
         if level != 127:
-            g["volume"] = grid_db(level)
+            g["group_volume"] = grid_db(level)  # adds to a key bank's own volume
         # the element velocity law, measured on elements (the fork's plan: drum keys "as for elements")
         g["amp_veltrack"], g["oscairn_amp_velsens"] = 0, b["Level Velocity Sensitivity"] - 64
         b.drop("Drum Key Reverb Send Level", "per-key sends are not converted yet")
