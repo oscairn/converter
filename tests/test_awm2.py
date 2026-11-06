@@ -122,6 +122,21 @@ class Provider(unittest.TestCase):
         self.assertEqual(g["oscairn_elfo_pitch_oncc1"], 30)  # the mod wheel box only
         self.assertNotIn("pan", g)
 
+    def test_level_scaling_is_written_when_it_changes_anything(self):
+        p = fx.part(0, elements=2)
+        fx.set_values(p, ("elements", 1, "e1"), "el.e1", Element_Switch=1)
+        fx.set_values(p, ("elements", 0, "amp"), "el.amp", _={
+            "Element Level": 100, "Level Scaling Break Point 1": 36, "Level Scaling Break Point 4": 96,
+            "Level Scaling Offset 1": 128 - 20, "Level Scaling Offset 4": 128 + 5, "Level Key Follow Sensitivity": 64 + 8})
+        sec = self.sec()
+        (g, _), (flat, _) = awm2.convert_elements(p["elements"], sec, self.waves)
+        self.assertEqual((g["oscairn_amp_scaling_key1"], g["oscairn_amp_scaling_key4"]), (36, 96))
+        self.assertEqual((g["oscairn_amp_scaling_offset1"], g["oscairn_amp_scaling_offset4"]), (-20, 5))
+        self.assertEqual((g["oscairn_amp_keyfollow"], g["oscairn_amp_level"]), (8, 100))
+        self.assertIn("volume", g)  # the element level stays in volume
+        self.assertFalse([k for k in flat if k.startswith(("oscairn_amp_scaling", "oscairn_amp_keyfollow", "oscairn_amp_level"))])
+        self.assertFalse([i for i in sec["items"] if i["param"].startswith(("Level Scaling", "Level Key Follow"))])
+
     def test_pitch_envelope_sensitivities(self):
         p = fx.part(0)
         fx.set_values(p, ("elements", 0, "pitch"), "el.pitch", _={

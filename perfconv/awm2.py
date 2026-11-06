@@ -69,8 +69,13 @@ ELEMENT_OPCODES = [
     ("pitch", "PEG Depth Velocity Sensitivity", "oscairn_pitcheg_veldepth", 64),
     ("pitch", "PEG Depth Velocity Sensitivity Curve", "oscairn_pitcheg_veldepth_curve", 0),
 ]
+# Level scaling (the fork's K40): break points as MIDI notes, offsets as displayed (raw - 128),
+# key follow raw - 64, with the element level it scales; written only when it changes anything.
+LEVEL_SCALING = ([(f"Level Scaling Break Point {n}", f"oscairn_amp_scaling_key{n}", 0) for n in range(1, 5)] +
+                 [(f"Level Scaling Offset {n}", f"oscairn_amp_scaling_offset{n}", 128) for n in range(1, 5)] +
+                 [("Level Key Follow Sensitivity", "oscairn_amp_keyfollow", 64), ("Element Level", "oscairn_amp_level", 0)])
 # Read and reported elsewhere, or with no effect while what they shape is off.
-ELEMENT_NOT_BUILT = ("Level Scaling", "Level Key Follow", "Filter Cutoff Scaling", "HPF Cutoff Key Follow", "EQ ",
+ELEMENT_NOT_BUILT = ("Filter Cutoff Scaling", "HPF Cutoff Key Follow", "EQ ",
                      "Part LFO", "Distance", "Filter Resonance Velocity",
                      "Pitch Velocity", "Random Pitch", "Pitch Key Follow", "Fine Tune Key Follow")
 
@@ -109,6 +114,9 @@ def _profile(blocks, section, boxes):
     g = {"amp_veltrack": 0}
     for block, key, opcode, off in ELEMENT_OPCODES:
         g[opcode] = blocks[block][key] - off
+    scaling = {opcode: amp[key] - off for key, opcode, off in LEVEL_SCALING}
+    if any(v for k, v in scaling.items() if k.startswith(("oscairn_amp_scaling_offset", "oscairn_amp_keyfollow"))):
+        g.update(scaling)
     t = filt["Filter Type"]
     if 0 <= t <= 21:
         g["oscairn_fil_type"] = t
