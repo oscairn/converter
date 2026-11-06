@@ -38,6 +38,7 @@ user performances; any `.pfm` files or folders of them work too. Options:
 | `--wave-index FILE` | A wave index for any Wave Select, libraries included (below); repeatable |
 | `--user-content [DIR]` | Read user and library waveforms from the instrument plugin's content folder (its default macOS folder if none given) into `DIR/userwaves` and use them; 16-bit linear samples only, compressed ones are reported |
 | `--plugin-dir DIR` | Where `oscairn-fm.clap` and `oscairn-analog.clap` are, for the Performances' plugin path hints (standard CLAP folders are searched too) |
+| `--plugin-version ID=VERSION` | A plugin's version, for a build that is not found or cannot be loaded on this machine (repeatable). Otherwise each node and packed build carries the version its build declares, read by loading the build in a child process (`perfconv/clapinfo.py`), or 0.1.0 |
 | `--factory-arps DIR`, `--user-arps DIR` | The instrument plugin's factory and user/library arpeggio folders (default: where it installs them) |
 | `--no-arps` | Leave arpeggios out (reported) |
 | `--no-effects` | Leave effects out (reported), as for comparisons with effects off |

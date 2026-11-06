@@ -2,6 +2,8 @@
 import io
 import json
 import os
+import shutil
+import subprocess
 import tempfile
 import unittest
 import zipfile
@@ -103,6 +105,61 @@ class Plugins(unittest.TestCase):
             finally:
                 os.chdir(here)
             self.assertEqual(found["org.oscairn.fm"], os.path.join(os.path.realpath(d), "oscairn-fm.clap"))
+
+
+# A CLAP build that declares one plugin, as perfconv/clapinfo.py reads it.
+FAKE_CLAP = r"""
+#include <stdbool.h>
+#include <stdint.h>
+#include <string.h>
+typedef struct { uint32_t major, minor, revision; } V;
+typedef struct { V v; const char *id, *name, *vendor, *url, *manual, *support, *version, *description;
+                 const char *const *features; } D;
+typedef struct { uint32_t (*count)(const void *); const D *(*get)(const void *, uint32_t); void *create; } F;
+static const D desc = {{1, 2, 0}, "org.oscairn.fm", "Fake", "", "", "", "", "2.3.4", "", 0};
+static uint32_t count(const void *f) { return 1; }
+static const D *get(const void *f, uint32_t i) { return i == 0 ? &desc : 0; }
+static const F factory = {count, get, 0};
+static bool init(const char *p) { return true; }
+static void deinit(void) {}
+static const void *get_factory(const char *id) { return strcmp(id, "clap.plugin-factory") == 0 ? &factory : 0; }
+typedef struct { V v; bool (*init)(const char *); void (*deinit)(void); const void *(*get_factory)(const char *); } E;
+__attribute__((visibility("default"))) const E clap_entry = {{1, 2, 0}, init, deinit, get_factory};
+"""
+
+
+class Versions(Convert):
+    def performance_nodes(self, out):
+        with zipfile.ZipFile(os.path.join(out, "Converted Performances.olib")) as z:
+            manifest = json.loads(z.read("library.json"))
+            doc = next(json.loads(z.read(i["path"] + "/performance.json")) for i in manifest["items"] if i["kind"] == "performance")
+        return manifest, {n["plugin"]["id"]: n["plugin"]["version"] for n in doc["nodes"]}
+
+    @unittest.skipUnless(shutil.which("cc"), "needs a C compiler")
+    def test_versions_come_from_the_builds(self):
+        plugins = os.path.join(self.tmp.name, "plugins")
+        os.makedirs(plugins)
+        with open(os.path.join(self.tmp.name, "fake.c"), "w") as f:
+            f.write(FAKE_CLAP)
+        subprocess.run(["cc", "-shared", "-fPIC", "-o", os.path.join(plugins, "oscairn-fm.clap"),
+                        os.path.join(self.tmp.name, "fake.c")], check=True)
+        self.write("400001-Performance.pfm", fx.performance(fx.part(2, "FM")))
+        _, out = self.run_cli("--plugin-dir", plugins, "--pack-plugins")
+        manifest, versions = self.performance_nodes(out)
+        self.assertEqual(versions["org.oscairn.fm"], "2.3.4")
+        self.assertEqual([(p["id"], p["version"]) for p in manifest["plugins"]], [("org.oscairn.fm", "2.3.4")])
+        self.assertTrue(manifest["plugins"][0]["builds"][0]["path"].startswith("Plugins/clap/org.oscairn.fm@2.3.4/"))
+
+    def test_a_build_that_cannot_be_loaded_takes_the_given_version(self):
+        plugins = os.path.join(self.tmp.name, "plugins")
+        os.makedirs(plugins)
+        with open(os.path.join(plugins, "oscairn-fm.clap"), "wb") as f:
+            f.write(b"another platform's build")
+        self.write("400001-Performance.pfm", fx.performance(fx.part(2, "FM")))
+        _, out = self.run_cli("--plugin-dir", plugins, "--plugin-version", "org.oscairn.fm=5.0.1", "--pack-plugins")
+        manifest, versions = self.performance_nodes(out)
+        self.assertEqual(versions["org.oscairn.fm"], "5.0.1")
+        self.assertTrue(manifest["plugins"][0]["builds"][0]["path"].startswith("Plugins/clap/org.oscairn.fm@5.0.1/"))
 
 
 class Reporting(unittest.TestCase):

@@ -12,10 +12,14 @@ def ranges(lo, hi):
 
 
 class Plugins:
-    """Where the engines are installed on this machine (pathHint) and their versions."""
+    """Where the engines are installed on this machine (pathHint) and their versions: {plugin ID:
+    version} as the builds declare them (cli reads them, perfconv/clapinfo.py)."""
 
-    def __init__(self, paths=None):
-        self.paths = paths or {}
+    def __init__(self, paths=None, versions=None):
+        self.paths, self.versions = paths or {}, versions or {}
+
+    def version(self, plugin_id):
+        return self.versions.get(plugin_id, DEFAULT_VERSION)
 
     def hint(self, plugin_id):
         """The installed build, or where a CLAP would usually be installed (Oscairn then tries
@@ -26,6 +30,7 @@ class Plugins:
         return os.path.join(folder, PLUGIN_FILES[plugin_id])
 
 
+DEFAULT_VERSION = "0.1.0"  # for an engine whose build is not here, or not loadable on this machine
 PLUGIN_FILES = {fmx.PLUGIN_ID: "oscairn-fm.clap", anx.PLUGIN_ID: "oscairn-analog.clap", arp.PLUGIN_ID: arp.PLUGIN_FILE,
                 awm2.PLUGIN_ID: awm2.PLUGIN_FILE, effects.EQ: effects.PLUGIN_FILE}
 ENGINE_NAMES = {fmx.PLUGIN_ID: "Octet", anx.PLUGIN_ID: "Oscairn Analog", awm2.PLUGIN_ID: "Oscairn sfizz"}
@@ -188,11 +193,11 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True)
                     refs.append(ref)
             ans = oscairn.NodeState(arp.PLUGIN_ID, astate)
             akey = f"node-{len(nodes) + 1}"
-            nodes.append(oscairn.node(akey, unique(f"{pname} Arp"), arp.PLUGIN_ID, "0.1.0", plugins.hint(arp.PLUGIN_ID),
+            nodes.append(oscairn.node(akey, unique(f"{pname} Arp"), arp.PLUGIN_ID, plugins.version(arp.PLUGIN_ID), plugins.hint(arp.PLUGIN_ID),
                                       note_effect=True, assets=refs))
             states[akey] = ans
             chain.append(akey)
-            snodes.append(oscairn.node("node-1", f"{pname} Arp", arp.PLUGIN_ID, "0.1.0", plugins.hint(arp.PLUGIN_ID),
+            snodes.append(oscairn.node("node-1", f"{pname} Arp", arp.PLUGIN_ID, plugins.version(arp.PLUGIN_ID), plugins.hint(arp.PLUGIN_ID),
                                        note_effect=True, assets=refs))
             sstates["node-1"] = ans
             if not plugin_id:
@@ -201,7 +206,7 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True)
             sec["target"] = ENGINE_NAMES[plugin_id] + (f" ({regions} regions)" if plugin_id == awm2.PLUGIN_ID else "") + \
                 (" with the arpeggiator" if arp_part else "")
             key = f"node-{len(nodes) + 1}"
-            nodes.append(oscairn.node(key, unique(pname), plugin_id, "0.1.0", plugins.hint(plugin_id)))
+            nodes.append(oscairn.node(key, unique(pname), plugin_id, plugins.version(plugin_id), plugins.hint(plugin_id)))
             states[key] = ns
             if arp_part:
                 # The Part's note limits and Note Shift act on what its arpeggio plays (measured: every
@@ -211,14 +216,14 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True)
                                                           for k in ranges(p2["Note Limit Low"], p2["Note Limit High"])]
             chain.append(key)
             skey = f"node-{len(snodes) + 1}"
-            snodes.append(oscairn.node(skey, pname, plugin_id, "0.1.0", plugins.hint(plugin_id)))
+            snodes.append(oscairn.node(skey, pname, plugin_id, plugins.version(plugin_id), plugins.hint(plugin_id)))
             sstates[skey] = ns
             if with_effects:
                 for label, text in effects.part(sec, p, pb):
                     ekey, eskey = f"node-{len(nodes) + 1}", f"node-{len(snodes) + 1}"
-                    nodes.append(oscairn.effect_node(ekey, unique(f"{pname} {label}"), effects.EQ, "0.1.0",
+                    nodes.append(oscairn.effect_node(ekey, unique(f"{pname} {label}"), effects.EQ, plugins.version(effects.EQ),
                                                      plugins.hint(effects.EQ)))
-                    snodes.append(oscairn.effect_node(eskey, f"{pname} {label}", effects.EQ, "0.1.0", plugins.hint(effects.EQ)))
+                    snodes.append(oscairn.effect_node(eskey, f"{pname} {label}", effects.EQ, plugins.version(effects.EQ), plugins.hint(effects.EQ)))
                     states[ekey] = sstates[eskey] = oscairn.NodeState(effects.EQ, text)
                     chain.append(ekey)
             sid = oscairn.stable_id("sound", source, str(index))
@@ -282,7 +287,7 @@ def _buses(fx, parts, part_sends, nodes, states, plugins):
         chain = []
         if state:
             key = f"node-{len(nodes) + 1}"
-            nodes.append(oscairn.effect_node(key, label, effects.EQ, "0.1.0", plugins.hint(effects.EQ)))
+            nodes.append(oscairn.effect_node(key, label, effects.EQ, plugins.version(effects.EQ), plugins.hint(effects.EQ)))
             states[key] = oscairn.NodeState(effects.EQ, state)
             chain.append(key)
         p = oscairn.part(part_id, name, chain, [], level, pan)

@@ -10,7 +10,7 @@ import os
 import sys
 import traceback
 
-from . import anx, arp, fmx, oscairn, performance, report
+from . import anx, arp, clapinfo, fmx, oscairn, performance, report
 from . import userwaves
 from .waves import Waves
 
@@ -45,6 +45,29 @@ def find_plugins(extra):
     return found
 
 
+def plugin_versions(found, overrides=()):
+    """{plugin ID: version}: each found build's declared versions (a build that does not declare
+    the ID it was found for is dropped from `found`), then `ID=VERSION` overrides."""
+    versions, read = {}, {}
+    for pid, build in list(found.items()):
+        if build not in read:
+            read[build] = clapinfo.descriptors(build)
+        declared = read[build]
+        if declared is None:
+            continue  # not loadable here: the override or the default version
+        if pid not in declared:
+            print(f"{build} does not declare {pid}; not used for it", file=sys.stderr)
+            del found[pid]
+            continue
+        versions[pid] = declared[pid]
+    for o in overrides:
+        pid, sep, version = o.partition("=")
+        if not sep or not pid or not version:
+            raise SystemExit(f"--plugin-version wants ID=VERSION, not {o!r}")
+        versions[pid] = version
+    return versions
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="performance-converter", description=__doc__.splitlines()[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -59,6 +82,8 @@ def main(argv=None):
                    help="read user and library waveforms from the instrument plugin's content folder "
                         "(default folder if none given) into DIR/userwaves")
     c.add_argument("--plugin-dir", action="append", default=[], help="a folder holding the engines' .clap files")
+    c.add_argument("--plugin-version", action="append", default=[], metavar="ID=VERSION",
+                   help="a plugin's version, for a build that is not here or cannot be loaded here")
     c.add_argument("--factory-arps", default=arp.FACTORY, metavar="DIR",
                    help="the instrument plugin's factory arpeggio folder (default: where it installs them)")
     c.add_argument("--user-arps", default=arp.USER, metavar="DIR",
@@ -84,7 +109,8 @@ def main(argv=None):
         if skipped:
             print(f"user waveforms: {len(skipped)} compressed keybanks left out (they need a decoder)", file=sys.stderr)
     waves = Waves(args.waves, args.user_waves, indexes)
-    plugins = performance.Plugins(find_plugins(args.plugin_dir))
+    found = find_plugins(args.plugin_dir)
+    plugins = performance.Plugins(found, plugin_versions(found, args.plugin_version))
     arps = None if args.no_arps else arp.Library(args.factory_arps, args.user_arps)
     reports, items = [], []
     for n, f in enumerate(files, 1):
