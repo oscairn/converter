@@ -76,6 +76,44 @@ ELEMENT_OPCODES = [
 LEVEL_SCALING = ([(f"Level Scaling Break Point {n}", f"oscairn_amp_scaling_key{n}", 0) for n in range(1, 5)] +
                  [(f"Level Scaling Offset {n}", f"oscairn_amp_scaling_offset{n}", 128) for n in range(1, 5)] +
                  [("Level Key Follow Sensitivity", "oscairn_amp_keyfollow", 64), ("Element Level", "oscairn_amp_level", 0)])
+# Part offsets (part.p2, -64..+63, the Performance's added) -> [(opcode, values per step, low, high)]
+# on every element. They are documented as offsets; the reference's step on sample Parts is not
+# measured, so times and levels add one value per step (as the Performance offsets add to the
+# Part's), and the cutoff, resonance and FEG depth take the step measured on FM-X Parts (Octet's
+# plan: 8, 2 and 2 values per step). Which element values each reaches is as measured on FM-X
+# (decay: both decay times; sustain: the decay 2 level).
+PART_OFFSETS = {
+    "AEG Attack Time": [("oscairn_ampeg_attack", 1, 0, 127)],
+    "AEG Decay Time": [("oscairn_ampeg_decay1", 1, 0, 127), ("oscairn_ampeg_decay2", 1, 0, 127)],
+    "AEG Sustain Level": [("oscairn_ampeg_decay2_level", 1, 0, 127)],
+    "AEG Release Time": [("oscairn_ampeg_release", 1, 0, 127)],
+    "FEG Attack Time": [("oscairn_fileg_attack", 1, 0, 127)],
+    "FEG Decay Time": [("oscairn_fileg_decay1", 1, 0, 127), ("oscairn_fileg_decay2", 1, 0, 127)],
+    "FEG Sustain Level": [("oscairn_fileg_decay2_level", 1, 0, 255)],
+    "FEG Release Time": [("oscairn_fileg_release", 1, 0, 127)],
+    "FEG Depth": [("oscairn_fileg_depth", 2, -64, 63)],
+    "Filter Cutoff Frequency": [("oscairn_fil_cutoff", 8, 0, 1023)],
+    "Filter Resonance/ Width": [("oscairn_fil_resonance", 2, 0, 127)],
+}
+# Performance offsets (common.c2) a sample Part adds that FM-X Parts have no Part offset for.
+COMMON_OFFSETS = {"FEG Attack Time": "FEG Attack Time", "FEG Decay Time": "FEG Decay Time",
+                  "FEG Release Time": "FEG Release Time"}
+
+
+def part_offsets(p2, common, section):
+    """{Part offset: steps} for an AWM2 Part: its own (part.p2) plus the Performance's
+    (`common`, {Part offset: steps}), each reported where it is not 0."""
+    out = {}
+    for key, (opcode, step, _, _) in ((k, v[0]) for k, v in PART_OFFSETS.items()):
+        n = p2[key] - 64 + common.get(key, 0)
+        if n:
+            out[key] = n
+            add(section, APPROXIMATED, "part.p2", key, "with the Performance's: " + (
+                "FM-X Parts' measured step, not measured on sample Parts" if step > 1 else
+                "added in steps of one, not measured"), n)
+    return out
+
+
 # Read and reported elsewhere, or with no effect while what they shape is off.
 ELEMENT_NOT_BUILT = ("Filter Cutoff Scaling", "HPF Cutoff Key Follow", "EQ ",
                      "Part LFO", "Distance", "Filter Resonance Velocity",
@@ -122,12 +160,16 @@ def _clip(r, lo, hi, lov, hiv):
 ELEMENT_TODO = "not converted for the sample engine yet"
 
 
-def _profile(blocks, section, boxes):
-    """The element's `oscairn_*` opcodes (and `amp_veltrack=0`) for the group."""
+def _profile(blocks, section, boxes, offsets=None):
+    """The element's `oscairn_*` opcodes (and `amp_veltrack=0`) for the group, with the Part
+    offsets ({Part offset: steps}) added."""
     amp, pitch, filt, e1 = blocks["amp"], blocks["pitch"], blocks["filter"], blocks["e1"]
     g = {"amp_veltrack": 0}
     for block, key, opcode, off in ELEMENT_OPCODES:
         g[opcode] = blocks[block][key] - off
+    for key, n in (offsets or {}).items():
+        for opcode, step, lo, hi in PART_OFFSETS[key]:
+            g[opcode] = min(hi, max(lo, g[opcode] + step * n))
     scaling = {opcode: amp[key] - off for key, opcode, off in LEVEL_SCALING}
     if any(v for k, v in scaling.items() if k.startswith(("oscairn_amp_scaling_offset", "oscairn_amp_keyfollow"))):
         g.update(scaling)
@@ -157,9 +199,10 @@ def _profile(blocks, section, boxes):
     return g
 
 
-def convert_elements(elements, section, waves, boxes=()):
+def convert_elements(elements, section, waves, boxes=(), offsets=None):
     """AWM2 elements -> list of SFZ groups [(group opcodes, [region opcodes])]. `boxes`: the
-    Part's controller boxes as (source, destination, ratio), None for those switched off."""
+    Part's controller boxes as (source, destination, ratio), None for those switched off;
+    `offsets`: the Part offsets, part_offsets()."""
     groups = []
     xa_groups = {}
     for i, e in enumerate(elements, 1):
@@ -205,7 +248,7 @@ def convert_elements(elements, section, waves, boxes=()):
         if level != 127:
             g["group_volume"] = grid_db(level)  # adds to a key bank's own volume
         g.update(_profile({"e1": e1, "amp": amp, "pitch": pitch, "filter": filt}, section,
-                          [b or (None, None, 0) for b in boxes]))
+                          [b or (None, None, 0) for b in boxes], offsets))
         osc.drop("Velocity Cross Fade", "crossfade width not measured")
         for b in (e1, osc, amp, pitch, filt):
             b.finish(ELEMENT_TODO)

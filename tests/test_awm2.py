@@ -31,6 +31,11 @@ def played(text):
     return out
 
 
+def fx_default(part, key, block="amp"):
+    from perfconv import pfm
+    return pfm.decode(part["elements"][0][block], "el." + block)[key]
+
+
 def volume_db(region):
     """sfizz's base volume of a region: its volume plus group_volume (RegionStateful.cpp)."""
     return float(region.get("volume", 0)) + float(region.get("group_volume", 0))
@@ -167,6 +172,30 @@ class Provider(unittest.TestCase):
         fx.set_values(p, ("elements", 0, "pitch"), "el.pitch", Coarse_Tune=64 + 2)
         played_ = played(awm2.sfz_text("T", awm2.convert_elements(p["elements"], self.sec(), w)))
         self.assertEqual([int(r["transpose"]) for r in played_], [2, -10])
+
+    def test_part_and_performance_offsets_reach_every_element(self):
+        from perfconv import performance, pfm
+        part = fx.part(0, "PCM", elements=2)
+        fx.set_values(part, ("elements", 1, "e1"), "el.e1", Element_Switch=1)
+        for i in range(2):
+            fx.set_values(part, ("elements", i, "amp"), "el.amp", _={"AEG Release Time": 40, "AEG Decay 1 Time": 120})
+            fx.set_values(part, ("elements", i, "filter"), "el.filter", _={"Filter Cutoff Frequency": 700})
+        fx.set_values(part, ("p2",), "part.p2", _={"AEG Release Time": 64 + 8, "AEG Decay Time": 64 + 20,
+                                                  "Filter Cutoff Frequency": 64 - 16, "FEG Attack Time": 64 + 3})
+        perf = fx.performance(part)
+        fx.set_values(perf, ("common", "c2"), "common.c2", _={"AEG Release Time": 64 + 9, "FEG Attack Time": 64 + 1})
+        sfz = os.path.join(self.tmp.name, "out")
+        rep, _, _, _ = performance.convert(pfm.write(perf), "x.pfm", self.waves, performance.Plugins(), sfz)
+        text = open(rep.outputs[0]).read()
+        groups = [dict(t.split("=", 1) for t in l.split()[1:]) for l in text.splitlines() if l.startswith("<group>")]
+        self.assertEqual(len(groups), 2)
+        for g in groups:
+            self.assertEqual(g["oscairn_ampeg_release"], str(40 + 8 + 9))
+            self.assertEqual((g["oscairn_ampeg_decay1"], g["oscairn_ampeg_decay2"]), ("127", str(fx_default(part, "AEG Decay 2 Time") + 20)))
+            self.assertEqual(g["oscairn_fil_cutoff"], str(700 - 8 * 16))
+            self.assertEqual(g["oscairn_fileg_attack"], str(fx_default(part, "FEG Attack Time", "filter") + 4))
+        items = [i["param"] for p in rep.parts for i in p["items"] if i["block"] == "part.p2"]
+        self.assertIn("AEG Release Time", items)  # reported: the step is not measured
 
     def test_sfz_text(self):
         text = awm2.sfz_text("T", [({"transpose": 2}, [{"sample": "/a b.wav", "lokey": 1, "hikey": 2}])])

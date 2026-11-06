@@ -66,11 +66,15 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
     if c2.peek("Performance Pan") != 64:
         add(common, APPROXIMATED, "common.c2", "Performance Pan", "not measured: taken as a balance", c2.peek("Performance Pan"))
     # Performance offsets add to each Part's (unmeasured: taken as a sum); Octet holds these.
-    offsets = {part: c2.peek(key) - 64 for key, part in fmx.COMMON_OFFSETS.items()}
+    # Octet holds these; sample Parts add them to their own (awm2.part_offsets).
+    offsets = {part: c2.peek(key) - 64 for key, part in {**fmx.COMMON_OFFSETS, **awm2.COMMON_OFFSETS}.items()}
     perf_shift = c2["Performance Note Shift"] - 64  # added to every Part's
-    others = any(q["engine"] not in (2, 255) and pfm.decode(q["p1"], "part.p1")["Part Switch"] for q in perf["parts"])
+    def others(engines):  # whether a Part that is on has an engine not among these
+        return any(q["engine"] not in (*engines, 255) and pfm.decode(q["p1"], "part.p1")["Part Switch"] for q in perf["parts"])
     for key in fmx.COMMON_OFFSETS:
-        c2.drop(key, "applied to FM-X Parts only") if others else c2.skip(key)
+        c2.drop(key, "applied to FM-X and AWM2 Parts only") if others((0, 2)) else c2.skip(key)
+    for key in awm2.COMMON_OFFSETS:
+        c2.drop(key, "applied to AWM2 Parts only") if others((0,)) else c2.skip(key)
     carp = Block(common, "common.arp", c["arp"])
     perf_arp = arp.common_settings(c1, c2, carp) if arps else None
     for n in range(1, 9):
@@ -173,8 +177,11 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
                          if b["Controller Set Switch"] else None for b in raw_boxes]
             boxes = controls.Part(sec, p["ctrlbox"], p2, [], None, None, level_of,
                                   handled={(awm2.MOD_WHEEL, d) for d in awm2.ELFO_DESTINATIONS} if p["engine"] == 0 else ())
-            groups = awm2.convert_elements(p["elements"], sec, waves, raw_boxes) if p["engine"] == 0 else \
+            groups = awm2.convert_elements(p["elements"], sec, waves, raw_boxes, awm2.part_offsets(p2, offsets, sec)) \
+                if p["engine"] == 0 else \
                 awm2.convert_drum(p["keys"], sec, waves)
+            for k in ("Velocity Sensitivity Depth", "Velocity Sensitivity Offset"):
+                p2.drop(k, "Oscairn sfizz and Oscairn's zones have no Part velocity law to hold it yet")
             regions = sum(len(r) for _, r in groups)
             pooled = plugins.pooled(awm2.PLUGIN_ID)
             # pooled, each instance loads sfizz's plain state; else its contexts snapshot, one sound
