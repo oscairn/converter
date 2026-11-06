@@ -313,7 +313,7 @@ def _buses(fx, parts, part_sends, nodes, states, plugins):
             states[key] = oscairn.NodeState(fid, state)
             chain.append(key)
         p = oscairn.part(part_id, name, chain, [], level, pan)
-        p["input"] = {"kind": "bus", "port": 0, "zones": [], "devices": [], "maxNotes": 0}
+        p["input"] = {"kind": "bus", "port": 0, "zones": [], "devices": [], "maxNotes": 0, "reserve": 0, "priority": 0}
         p["mute"] = mute
         parts.append(p)
         return part_id

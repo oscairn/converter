@@ -110,6 +110,13 @@ class Documents(unittest.TestCase):
         self.assertEqual({p: performance.Plugins().pooled(p) for p in ("org.oscairn.fm", "org.oscairn.sfizz", "org.oscairn.analog")},
                          {"org.oscairn.fm": False, "org.oscairn.sfizz": False, "org.oscairn.analog": True})
 
+    def test_part_inputs_carry_the_voice_budget_fields(self):
+        # Oscairn requires them (RFC 0018 step 2); 0 and 0 are the behaviour before them
+        doc = json.load(open(os.path.join(self.write_performance(), "performance.json")))
+        self.assertTrue(doc["parts"])
+        for p in doc["parts"]:
+            self.assertEqual((p["input"]["reserve"], p["input"]["priority"]), (0, 0))
+
     def test_schema_when_available(self):
         try:
             import jsonschema

@@ -224,7 +224,7 @@ def sound_doc(item_info, *sound_nodes):
 
 def part(part_id, name, chain, zones, level=1, pan=0, source=None):
     return {"id": part_id, "name": name,
-            "input": {"kind": "notes", "port": 0, "zones": zones, "devices": [], "maxNotes": 0},
+            "input": {"kind": "notes", "port": 0, "zones": zones, "devices": [], "maxNotes": 0, "reserve": 0, "priority": 0},
             "chain": chain, "splits": [], "output": 0, "level": level, "pan": pan, "mute": False, "solo": False,
             "bus": 0, "sends": [], "midiOut": {"devices": [], "channel": 0}, "key": None, "from": source}
 
