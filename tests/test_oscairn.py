@@ -58,7 +58,7 @@ class Documents(unittest.TestCase):
 
     def test_document_shape(self):
         doc = json.load(open(os.path.join(self.write_performance(), "performance.json")))
-        self.assertEqual((doc["format"], doc["version"]), ("oscairn.performance", 12))
+        self.assertEqual((doc["format"], doc["version"]), ("oscairn.performance", 13))
         self.assertTrue(all("sound" in n and n["sound"] is None for n in doc["nodes"]))  # no shared instance
         sound = oscairn.sound_doc(oscairn.info("0123456789abcdee", "Lead"), *doc["nodes"])
         self.assertEqual((sound["format"], sound["version"]), ("oscairn.sound", 8))

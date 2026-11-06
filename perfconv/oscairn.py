@@ -1,4 +1,4 @@
-"""Oscairn documents: Performances (format 12), Sounds (format 8) and library archives (format 3).
+"""Oscairn documents: Performances (format 13), Sounds (format 8) and library archives (format 3).
 
 Formats: oscairn/docs/performance-format.md and docs/library-archive.md (RFC 0021, RFC 0006).
 Documents are written compactly, as Oscairn writes them; `info.hash` is computed as Oscairn
@@ -14,7 +14,7 @@ import shutil
 import sys
 import zipfile
 
-PERFORMANCE_VERSION = 12
+PERFORMANCE_VERSION = 13
 SOUND_VERSION = 8
 LIBRARY_VERSION = 3
 MAJOR = {"root": 0, "scale": [0, 2, 4, 5, 7, 9, 11]}  # a Performance's key, C major by default
