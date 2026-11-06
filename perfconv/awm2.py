@@ -83,9 +83,8 @@ LEVEL_SCALING = ([(f"Level Scaling Break Point {n}", f"oscairn_amp_scaling_key{n
 # Part offsets (part.p2, -64..+63, the Performance's added) -> [(opcode, values per step, low, high)]
 # on every element. They are documented as offsets; the reference's step on sample Parts is not
 # measured, so times and levels add one value per step (as the Performance offsets add to the
-# Part's), and the cutoff, resonance and FEG depth take the step measured on FM-X Parts (Octet's
-# plan: 8, 2 and 2 values per step). Which element values each reaches is as measured on FM-X
-# (decay: both decay times; sustain: the decay 2 level).
+# Part's). Which element values each reaches is as measured on FM-X (decay: both decay times;
+# sustain: the decay 2 level).
 PART_OFFSETS = {
     "AEG Attack Time": [("oscairn_ampeg_attack", 1, 0, 127)],
     "AEG Decay Time": [("oscairn_ampeg_decay1", 1, 0, 127), ("oscairn_ampeg_decay2", 1, 0, 127)],
@@ -95,10 +94,12 @@ PART_OFFSETS = {
     "FEG Decay Time": [("oscairn_fileg_decay1", 1, 0, 127), ("oscairn_fileg_decay2", 1, 0, 127)],
     "FEG Sustain Level": [("oscairn_fileg_decay2_level", 1, 0, 255)],
     "FEG Release Time": [("oscairn_fileg_release", 1, 0, 127)],
-    "FEG Depth": [("oscairn_fileg_depth", 2, -64, 63)],
-    "Filter Cutoff Frequency": [("oscairn_fil_cutoff", 8, 0, 1023)],
-    "Filter Resonance/ Width": [("oscairn_fil_resonance", 2, 0, 127)],
 }
+# Offsets whose step on sample Parts is not known, left out and reported. FM-X Parts' measured
+# steps (8 cutoff values, 2 resonance, 2 FEG depth per step) do not carry over: with them a
+# sample Part's cutoff offset of -50 left it about 10 dB too dark where it had been 5 dB too
+# bright without it (a whole-sound comparison against the reference).
+UNKNOWN_STEP = ("FEG Depth", "Filter Cutoff Frequency", "Filter Resonance/ Width")
 # Performance offsets (common.c2) a sample Part adds that FM-X Parts have no Part offset for.
 COMMON_OFFSETS = {"FEG Attack Time": "FEG Attack Time", "FEG Decay Time": "FEG Decay Time",
                   "FEG Release Time": "FEG Release Time"}
@@ -108,13 +109,13 @@ def part_offsets(p2, common, section):
     """{Part offset: steps} for an AWM2 Part: its own (part.p2) plus the Performance's
     (`common`, {Part offset: steps}), each reported where it is not 0."""
     out = {}
-    for key, (opcode, step, _, _) in ((k, v[0]) for k, v in PART_OFFSETS.items()):
+    for key in (*PART_OFFSETS, *UNKNOWN_STEP):
         n = p2[key] - 64 + common.get(key, 0)
-        if n:
+        if n and key in PART_OFFSETS:
             out[key] = n
-            add(section, APPROXIMATED, "part.p2", key, "with the Performance's: " + (
-                "FM-X Parts' measured step, not measured on sample Parts" if step > 1 else
-                "added in steps of one, not measured"), n)
+            add(section, APPROXIMATED, "part.p2", key, "with the Performance's: added in steps of one, not measured", n)
+        elif n:
+            add(section, DROPPED, "part.p2", key, "with the Performance's: its step on sample Parts is not known", n)
     return out
 
 

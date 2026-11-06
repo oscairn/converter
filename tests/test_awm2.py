@@ -192,10 +192,12 @@ class Provider(unittest.TestCase):
         for g in groups:
             self.assertEqual(g["oscairn_ampeg_release"], str(40 + 8 + 9))
             self.assertEqual((g["oscairn_ampeg_decay1"], g["oscairn_ampeg_decay2"]), ("127", str(fx_default(part, "AEG Decay 2 Time") + 20)))
-            self.assertEqual(g["oscairn_fil_cutoff"], str(700 - 8 * 16))
+            self.assertEqual(g["oscairn_fil_cutoff"], "700")  # its step on sample Parts is not known
             self.assertEqual(g["oscairn_fileg_attack"], str(fx_default(part, "FEG Attack Time", "filter") + 4))
         items = [i["param"] for p in rep.parts for i in p["items"] if i["block"] == "part.p2"]
         self.assertIn("AEG Release Time", items)  # reported: the step is not measured
+        self.assertTrue(any(i["param"] == "Filter Cutoff Frequency" and i["status"] == "dropped" and i["value"] == -16
+                            for p in rep.parts for i in p["items"]))
 
     def test_element_level_boxes_at_their_sources_positions(self):
         from perfconv import performance, pfm
