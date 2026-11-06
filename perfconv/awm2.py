@@ -177,8 +177,8 @@ def convert_elements(elements, section, waves, boxes=()):
         xa, group_no = osc["XA Control"], osc["Element Group Number"]
         if xa == 1:
             g["trigger"] = "legato"
-        elif xa == 2:
-            g["trigger"] = "release"
+        elif xa == 2:  # key off: without another voice of the key, released 2.0 s after it starts (the fork's K42)
+            g["trigger"], g["rt_dead"], g["oscairn_keyoff"] = "release", 1, 1
         elif xa in (3, 4):
             xa_groups.setdefault((xa, group_no), []).append(g)
         elif xa >= 5:

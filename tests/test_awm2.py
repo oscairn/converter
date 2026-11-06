@@ -149,6 +149,12 @@ class Provider(unittest.TestCase):
                                                                 "veldepth", "veldepth_curve")], [2, 10, -7, 60, 3, 4])
         self.assertFalse([i for i in sec["items"] if i["param"].startswith("PEG")])
 
+    def test_key_off_elements_play_without_another_voice(self):
+        p = fx.part(0)
+        fx.set_values(p, ("elements", 0, "osc"), "el.osc", XA_Control=2)
+        g, _ = awm2.convert_elements(p["elements"], self.sec(), self.waves)[0]
+        self.assertEqual((g["trigger"], g["rt_dead"], g["oscairn_keyoff"]), ("release", 1, 1))
+
     def test_unbuilt_filter_and_silent_element(self):
         p = fx.part(0, elements=2)
         fx.set_values(p, ("elements", 0, "filter"), "el.filter", _={"Filter Type": 20})  # does not load on the reference
