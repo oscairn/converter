@@ -147,9 +147,11 @@ Set `OSCAIRN_PERFORMANCE_SCHEMA` to Oscairn's `docs/performance.schema.json` (an
   around the destination's base; aftertouch, breath and `button:1`/`button:2` sources; node
   roles; the Tempo Cross Delay). Not yet: an option for sfizz's 1.84 dB reference output
   level (decided: off by default), HP 24 dB Driven for HPF24 (decision pending).
-- Instruments are written as Oscairn's instrument pool (`pool 1`), as Oscairn hosts engines
-  without its sound contexts draft 5 that way; an engine that adopts draft 5 goes in
-  `oscairn.NATIVE_CONTEXTS`.
+- An instrument whose build offers Oscairn's sound contexts draft 5 (Octet, sfizz 0.2.0) gets
+  its own contexts snapshot; any other is written as Oscairn's instrument pool (`pool 1`), as
+  Oscairn hosts engines without draft 5 that way and refuses a pool for one with it. The
+  converter asks each build it finds; for an engine whose build is not here or not loadable
+  here, `oscairn.NATIVE_CONTEXTS` decides.
 
 ## Decisions
 
