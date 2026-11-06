@@ -105,10 +105,11 @@ class Documents(unittest.TestCase):
                     self.assertTrue(ns.state.startswith(b"oscairn-sfizz-2\n" if ns.pool else b"oscairn-sfizz-contexts-1\n"))
 
     def test_released_engines_without_a_build_here(self):
-        # Octet and sfizz 0.2.0 host their own sound contexts; Oscairn Analog does not yet
+        # Octet, sfizz 0.2.0 and Oscairn Analog 0.2.0 host their own sound contexts
         from perfconv import performance
         self.assertEqual({p: performance.Plugins().pooled(p) for p in ("org.oscairn.fm", "org.oscairn.sfizz", "org.oscairn.analog")},
-                         {"org.oscairn.fm": False, "org.oscairn.sfizz": False, "org.oscairn.analog": True})
+                         {"org.oscairn.fm": False, "org.oscairn.sfizz": False, "org.oscairn.analog": False})
+        self.assertEqual(performance.Plugins().version("org.oscairn.analog"), "0.2.0")
 
     def test_part_inputs_carry_the_voice_budget_fields(self):
         # Oscairn requires them (RFC 0018 step 2); 0 and 0 are the behaviour before them

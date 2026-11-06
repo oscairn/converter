@@ -293,6 +293,29 @@ class Versions(Cli):
                 self.assertEqual(snapshot.startswith(b"pool 1\n"), pooled)
                 self.assertTrue(state.startswith(b"oscairn-sfizz-2\n" if pooled else b"oscairn-sfizz-contexts-1\n"))
 
+    def test_an_analog_part_is_pooled_or_not_as_its_build_declares(self):
+        for defines, pooled in (([], True), (["CONTEXTS=8"], False)):
+            with self.subTest(defines=defines):
+                plugins = os.path.join(self.tmp.name, "plugins")
+                shutil.rmtree(plugins, ignore_errors=True)
+                build_fake_clap(plugins, "oscairn-analog.clap", 'ID="org.oscairn.analog"', *defines)
+                self.write("400001-Performance.pfm", fx.performance(fx.part(3, "Lead")))
+                _, out = self.run_cli("--plugin-dir", plugins)
+                with zipfile.ZipFile(os.path.join(out, "Converted Performances.olib")) as z:
+                    item = next(n for n in z.namelist() if n.endswith("/performance.json"))[:-len("performance.json")]
+                    doc = json.loads(z.read(item + "performance.json"))
+                    key = next(n["key"] for n in doc["nodes"] if n["plugin"]["id"] == "org.oscairn.analog")
+                    state = z.read(f"{item}nodes/{key}/{'0/' if pooled else ''}state/state.clap")
+                if pooled:
+                    self.assertTrue(state.startswith(b"sub3"))
+                else:  # the plugin's own snapshot: the patch, in hex, as its one sound, every channel on it
+                    lines = state.decode().split("\n")
+                    self.assertEqual(lines[0], "oscairn-analog-sounds-1")
+                    used, name, patch = lines[1].split(" ")
+                    self.assertEqual((used, name), ("1", '"Lead"'))
+                    self.assertTrue(bytes.fromhex(patch).startswith(b"sub3"))
+                    self.assertEqual(lines[2:], ["0"] * 7 + ["0 " * 16, ""])
+
     def test_a_build_that_cannot_be_loaded_takes_the_given_version(self):
         plugins = os.path.join(self.tmp.name, "plugins")
         os.makedirs(plugins)

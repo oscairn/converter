@@ -21,7 +21,7 @@ class Plugins:
         self.paths, self.versions, self.packed, self.contexts = paths or {}, versions or {}, packed, contexts or {}
 
     def version(self, plugin_id):
-        return self.versions.get(plugin_id, DEFAULT_VERSION)
+        return self.versions.get(plugin_id, RELEASED.get(plugin_id, DEFAULT_VERSION))
 
     def pooled(self, plugin_id):
         """Whether Oscairn wraps this instrument in a pool: unless its build hosts its own sound
@@ -40,6 +40,7 @@ class Plugins:
 
 
 DEFAULT_VERSION = "0.1.0"  # for an engine whose build is not here, or not loadable on this machine
+RELEASED = {anx.PLUGIN_ID: "0.2.0"}  # engines whose current release is past DEFAULT_VERSION
 PLUGIN_FILES = {fmx.PLUGIN_ID: "oscairn-fm.clap", anx.PLUGIN_ID: "oscairn-analog.clap", arp.PLUGIN_ID: arp.PLUGIN_FILE,
                 awm2.PLUGIN_ID: awm2.PLUGIN_FILE, effects.EQ: effects.PLUGIN_FILE,
                 effects.DELAY: effects.PLUGIN_FILE, effects.DYNAMICS: effects.PLUGIN_FILE, effects.REVERB: effects.PLUGIN_FILE}
@@ -162,7 +163,8 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
         elif p["engine"] == 3:
             boxes = controls.Part(sec, p["ctrlbox"], p2, [], None, None, level_of)
             state = anx.convert(p["anx"], pb, sec, portamento_master, pname)
-            ns = oscairn.NodeState(anx.PLUGIN_ID, state, pool=plugins.pooled(anx.PLUGIN_ID), name=pname)
+            pooled = plugins.pooled(anx.PLUGIN_ID)  # else its contexts snapshot (0.2.0 on), one sound
+            ns = oscairn.NodeState(anx.PLUGIN_ID, state if pooled else anx.snapshot(state, pname), pool=pooled, name=pname)
             plugin_id = anx.PLUGIN_ID
             for k in ("Velocity Sensitivity Depth", "Velocity Sensitivity Offset", "AEG Attack Time", "AEG Decay Time",
                       "AEG Sustain Level", "AEG Release Time", "FEG Depth", "Filter Cutoff Frequency",
