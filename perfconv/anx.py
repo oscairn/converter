@@ -123,9 +123,9 @@ def convert(a, pb, section, portamento_master, name):
     patch.set("a_fb_config", 0)  # Serial 1 (plan 5)
 
     c = Block(section, "anx.common", a["common"])
-    osc = [Block(section, "anx.osc", o["osc"], f"anx.osc[{i + 1}]") for i, o in enumerate(a["osc"])]
+    osc = [Block(section, "anx.osc", o["osc"], f"anx.osc[{i + 1}]", instance=i) for i, o in enumerate(a["osc"])]
     osw = [Block(section, "anx.oscsw", o["sw"], f"anx.oscsw[{i + 1}]") for i, o in enumerate(a["osc"])]
-    flt = [Block(section, "anx.filt", f["filt"], f"anx.filt[{i + 1}]") for i, f in enumerate(a["filt"])]
+    flt = [Block(section, "anx.filt", f["filt"], f"anx.filt[{i + 1}]", instance=i) for i, f in enumerate(a["filt"])]
     fsw = [Block(section, "anx.filtsw", f["sw"], f"anx.filtsw[{i + 1}]") for i, f in enumerate(a["filt"])]
     fold = Block(section, "anx.fold", a["fold"])
     vca_gain_db = 0.0

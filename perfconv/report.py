@@ -43,10 +43,10 @@ class Block:
     """A decoded block whose reads are tracked. Every parameter a mapping does not read and that
     is away from its documented default is reported as dropped by `finish`."""
 
-    def __init__(self, section, name, data, label=None, defaults=None):
+    def __init__(self, section, name, data, label=None, defaults=None, instance=0):
         self.section, self.name, self.label = section, name, label or name
         self.values = pfm.decode(data, name)
-        self.defaults = defaults or pfm.defaults(name)
+        self.defaults = defaults or pfm.defaults(name, instance)
         self.seen = set()
 
     def __getitem__(self, key):

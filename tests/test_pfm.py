@@ -13,6 +13,16 @@ class Container(unittest.TestCase):
         self.assertEqual([p["engine"] for p in back["parts"]], [0, 1, 2, 3, 255])
         self.assertEqual(len(back["parts"][0]["elements"]), 3)
 
+    def test_synthetic_parts_take_the_documented_defaults_per_instance(self):
+        el = [pfm.decode(e["e1"], "el.e1")["Element Switch"] for e in fx.part(0, elements=3)["elements"]]
+        self.assertEqual(el, [1, 0, 0])
+        anx = fx.part(3)["anx"]
+        osc = [pfm.decode(o["osc"], "anx.osc") for o in anx["osc"]]
+        self.assertEqual([o["Oscillator Wave"] for o in osc], [0, 0, 4])
+        self.assertEqual([o["Oscillator Out Level"] for o in osc], [511, 0, 0])
+        flt = [pfm.decode(f["filt"], "anx.filt") for f in anx["filt"]]
+        self.assertEqual([(f["Filter Type"], f["Filter Cutoff"]) for f in flt], [(1, 1023), (5, 0)])
+
     def test_block_sizes_as_stored(self):
         self.assertEqual(pfm.block_size("common.name"), 21)
         self.assertEqual(pfm.block_size("part.knobname"), 17)

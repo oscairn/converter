@@ -36,15 +36,15 @@ def part(engine, name="Part", elements=1):
     p["ctrlbox"] = [D("part.ctrlbox") for _ in range(16)]
     p["lanes"] = [lane("part") for _ in range(4)]
     if engine == 0:
-        p["elements"] = [{k: D("el." + k) for k in ("e1", "osc", "amp", "pitch", "filter")} for _ in range(elements)]
+        p["elements"] = [{k: D("el." + k, i) for k in ("e1", "osc", "amp", "pitch", "filter")} for i in range(elements)]
     elif engine == 1:
         p["keys"] = [D("drum.key") for _ in range(73)]
     elif engine == 2:
         p["fmx"] = {"common": D("fmx.common"), "filter": D("fmx.filter"),
                     "op": [{"sw": D("fmx.opsw"), "op": D("fmx.op")} for _ in range(8)]}
     elif engine == 3:
-        p["anx"] = {"common": D("anx.common"), "osc": [{"sw": D("anx.oscsw"), "osc": D("anx.osc")} for _ in range(3)],
-                    "filt": [{"sw": D("anx.filtsw"), "filt": D("anx.filt")} for _ in range(2)], "fold": D("anx.fold")}
+        p["anx"] = {"common": D("anx.common"), "osc": [{"sw": D("anx.oscsw"), "osc": D("anx.osc", i)} for i in range(3)],
+                    "filt": [{"sw": D("anx.filtsw"), "filt": D("anx.filt", i)} for i in range(2)], "fold": D("anx.fold")}
     return p
 
 

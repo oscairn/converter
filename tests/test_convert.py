@@ -338,6 +338,14 @@ class Reporting(unittest.TestCase):
         self.assertEqual(sec["converted"], 1)
         self.assertEqual([(i["param"], i["value"]) for i in sec["items"]], [("Filter Gain", 3)])
 
+    def test_block_compares_with_its_instances_own_defaults(self):
+        sec = {"converted": 0, "items": []}
+        filter2 = pfm.encode({"Filter Type": 5, "Filter Cutoff": 0}, "anx.filt")
+        report.Block(sec, "anx.filt", filter2, instance=1).finish("why")
+        self.assertEqual(sec["items"], [])
+        report.Block(sec, "anx.filt", filter2).finish("why")  # Filter 1's defaults: LPF24, cutoff 1023
+        self.assertEqual([(i["param"], i["value"]) for i in sec["items"]], [("Filter Type", 5), ("Filter Cutoff", 0)])
+
     def test_whole_block(self):
         sec = {"converted": 0, "items": []}
         data = pfm.encode({"Reverb Type": 5, "Reverb Return": 1}, "common.reverb")

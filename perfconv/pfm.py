@@ -62,7 +62,7 @@ def block_size(name):
 
 
 def params(name):
-    """[(key, offset, size, default)] of a block."""
+    """[(key, offset, size, default)] of a block; a default may be a list, one per instance."""
     return [tuple(p) for p in LAYOUT[BLOCKS[name]].get("params", [])]
 
 
@@ -247,13 +247,20 @@ def encode(values, name, template=None):
     return bytes(buf)
 
 
-def default_block(name):
-    """A block holding every parameter's documented default."""
+def _default(d, instance):
+    # A list holds one default per instance (element, oscillator, filter); the last is the rest's.
+    return d[min(instance, len(d) - 1)] if isinstance(d, list) else d
+
+
+def default_block(name, instance=0):
+    """A block holding every parameter's documented default (`instance`: 0-based element,
+    oscillator or filter number)."""
     t = LAYOUT[BLOCKS[name]]
     if t.get("string"):
         return encode("", name)
     buf = bytearray(t["size"])
     for key, off, size, d in t["params"]:
+        d = _default(d, instance)
         if size == 1:
             buf[off] = d & 0xFF
         else:
@@ -261,5 +268,5 @@ def default_block(name):
     return bytes(buf)
 
 
-def defaults(name):
-    return {key: d for key, _, _, d in params(name)}
+def defaults(name, instance=0):
+    return {key: _default(d, instance) for key, _, _, d in params(name)}

@@ -212,7 +212,7 @@ def convert_elements(elements, section, waves, boxes=(), offsets=None):
     groups = []
     xa_groups = {}
     for i, e in enumerate(elements, 1):
-        e1 = Block(section, "el.e1", e["e1"], f"el[{i}].e1")
+        e1 = Block(section, "el.e1", e["e1"], f"el[{i}].e1", instance=i - 1)
         osc = Block(section, "el.osc", e["osc"], f"el[{i}].osc")
         amp = Block(section, "el.amp", e["amp"], f"el[{i}].amp")
         pitch = Block(section, "el.pitch", e["pitch"], f"el[{i}].pitch")

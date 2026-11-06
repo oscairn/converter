@@ -11,6 +11,13 @@ installed files when it runs, and its tests build their own synthetic files from
 description in `perfconv/pfm.py` and `perfconv/layout.json`. Converted output is written where
 you ask and never belongs in this repository.
 
+The defaults in `perfconv/layout.json` are the printed defaults of the MIDI Data Table in the
+MONTAGE M Data List. Where it prints one per element, oscillator or filter, the layout holds a
+list, one per instance (the last for the rest); where the default depends on a type, it is the
+one for that type's own default (EQ 1 Frequency: 2-band's). Only where nothing is printed
+(the effect parameters, whose default is a named preset, and a few blank rows) is it the lowest
+value of the printed range, or 0.
+
 Status: early. FM-X, AN-X, AWM2 and Drum Parts become Octet, Oscairn Analog and Oscairn sfizz
 sounds; arpeggios become the Oscairn Arpeggiator in front of each Part; Part levels and pans,
 the Assignable Knobs, the Super Knob and the controller boxes whose law is measured become the
@@ -167,12 +174,12 @@ Set `OSCAIRN_PERFORMANCE_SCHEMA` to Oscairn's `docs/performance.schema.json` (an
   17; the closed form above index 241, where it was not measured), and the Master EQ's the scale
   the instrument displays, which the measurements confirm, rather than the nearest closed forms
   (within 1.52% and 5.16%) (Jacob).
+- `perfconv/layout.json` keeps its names, offsets, sizes and defaults, the defaults taken from
+  the Data List as described at the top (Jacob, 2026-11-06).
 
 ## Open decisions
 
 - How waveforms are decoded on the user's machine (wave providers are the interface either way).
-- Whether `perfconv/layout.json` (block layout: parameter names, offsets, sizes, defaults) stays
-  as it is, keeps names but drops defaults, or keeps offsets only.
 
 ## Licence
 
