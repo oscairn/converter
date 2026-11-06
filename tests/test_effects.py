@@ -125,6 +125,28 @@ class InThePart(unittest.TestCase):
         self.assertIn("part.ins.0", [i["block"] for i in rep.parts[0]["items"]])
 
 
+class Roles(unittest.TestCase):
+    convert = InThePart.convert
+
+    def test_effect_nodes_carry_their_roles(self):
+        # RFC 0016's node roles, in the Performance and in the Sound
+        p = fx.part(2, "Lead")
+        ins(p, 0, effects.VCM_EQ_501)
+        ins(p, 1, effects.VCM_EQ_501)
+        fx.set_values(p, ("p3",), "part.p3", _={"3-band EQ Mid Gain": 96, "2-band EQ 2 Type": 5})
+        fx.set_values(p, ("p2",), "part.p2", _={"Variation Send": 100})
+        perf = fx.performance(p)
+        fx.set_values(perf["common"], ("meq",), "common.meq", _={"Master EQ Mid Gain": 70})
+        fx.set_values(perf["common"], ("variation",), "common.variation", _={"Variation Type": effects.VCM_EQ_501})
+        _, doc, _, sounds = self.convert(perf)
+        roles = {n["name"]: n.get("role") for n in doc["nodes"]}
+        self.assertEqual(roles, {"Lead": None, "Lead Insertion A": "insertion-a", "Lead Insertion B": "insertion-b",
+                                 "Lead 3-band EQ": "part-eq", "Lead 2-band EQ": "part-eq", "Variation": "variation",
+                                 "Master EQ": "master-eq"})
+        self.assertEqual([n.get("role") for n in sounds[0][0]["nodes"]],
+                         [None, "insertion-a", "insertion-b", "part-eq", "part-eq"])
+
+
 class InThePerformance(unittest.TestCase):
     convert = InThePart.convert
 

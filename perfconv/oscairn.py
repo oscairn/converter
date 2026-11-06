@@ -30,17 +30,21 @@ def pads():
                                   for i in range(16)] for b in range(8)]}
 
 
-def node(key, name, plugin_id, version, path_hint, note_effect=False, assets=()):
-    """A plugin node: an instrument (notes in, stereo out) or a note effect (notes in and out)."""
-    return {"key": key, "name": name,
-            "plugin": {"format": "clap", "id": plugin_id, "version": version, "pathHint": path_hint},
-            "engine": key, "inputs": [], "outputs": [] if note_effect else [{"id": 0, "channels": 2, "flags": 1}],
-            "noteInputs": 1, "noteOutputs": 1 if note_effect else 0, "assets": list(assets), "enabled": True}
+def node(key, name, plugin_id, version, path_hint, note_effect=False, assets=(), role=None):
+    """A plugin node: an instrument (notes in, stereo out) or a note effect (notes in and out).
+    `role`: RFC 0016's node role (insertion-a, part-eq, reverb, arpeggiator ...) or None."""
+    n = {"key": key, "name": name,
+         "plugin": {"format": "clap", "id": plugin_id, "version": version, "pathHint": path_hint},
+         "engine": key, "inputs": [], "outputs": [] if note_effect else [{"id": 0, "channels": 2, "flags": 1}],
+         "noteInputs": 1, "noteOutputs": 1 if note_effect else 0, "assets": list(assets), "enabled": True}
+    if role:
+        n["role"] = role
+    return n
 
 
-def effect_node(key, name, plugin_id, version, path_hint):
+def effect_node(key, name, plugin_id, version, path_hint, role=None):
     """An audio effect: stereo in and out, no notes."""
-    n = node(key, name, plugin_id, version, path_hint)
+    n = node(key, name, plugin_id, version, path_hint, role=role)
     return {**n, "inputs": [{"id": 0, "channels": 2, "flags": 1}], "noteInputs": 0}
 
 

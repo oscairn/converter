@@ -198,11 +198,11 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
             ans = oscairn.NodeState(arp.PLUGIN_ID, astate)
             akey = f"node-{len(nodes) + 1}"
             nodes.append(oscairn.node(akey, unique(f"{pname} Arp"), arp.PLUGIN_ID, plugins.version(arp.PLUGIN_ID), plugins.hint(arp.PLUGIN_ID),
-                                      note_effect=True, assets=refs))
+                                      note_effect=True, assets=refs, role="arpeggiator"))
             states[akey] = ans
             chain.append(akey)
             snodes.append(oscairn.node("node-1", f"{pname} Arp", arp.PLUGIN_ID, plugins.version(arp.PLUGIN_ID), plugins.hint(arp.PLUGIN_ID),
-                                       note_effect=True, assets=refs))
+                                       note_effect=True, assets=refs, role="arpeggiator"))
             sstates["node-1"] = ans
             if not plugin_id:
                 sec["target"] += " with the arpeggiator"
@@ -227,10 +227,12 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
             if with_effects:
                 for label, text in effects.part(sec, p, pb):
                     ekey, eskey = f"node-{len(nodes) + 1}", f"node-{len(snodes) + 1}"
-                    nodes.append(oscairn.effect_node(ekey, unique(f"{pname} {label}"), effects.EQ, plugins.version(effects.EQ),
-                                                     plugins.hint(effects.EQ)))
-                    snodes.append(oscairn.effect_node(eskey, f"{pname} {label}", effects.EQ, plugins.version(effects.EQ), plugins.hint(effects.EQ)))
-                    states[ekey] = sstates[eskey] = oscairn.NodeState(effects.EQ, text)
+                    fid, role = effects.plugin_of(text), effects.ROLES[label]
+                    nodes.append(oscairn.effect_node(ekey, unique(f"{pname} {label}"), fid, plugins.version(fid),
+                                                     plugins.hint(fid), role=role))
+                    snodes.append(oscairn.effect_node(eskey, f"{pname} {label}", fid, plugins.version(fid), plugins.hint(fid),
+                                                      role=role))
+                    states[ekey] = sstates[eskey] = oscairn.NodeState(fid, text)
                     chain.append(ekey)
             sid = oscairn.stable_id("sound", source, str(index))
             sinfo = oscairn.info(sid, pname, f"{name}, part {index + 1}", [engine])
@@ -286,14 +288,14 @@ def _buses(fx, parts, part_sends, nodes, states, plugins):
     """Reverb and Variation as shared buses fed by the parts' sends, and the Master EQ on a bus every
     part and both of them play through (RFC 0016). A bus whose type is not built yet is kept muted,
     with no sends, to mark it."""
-    # TODO: node roles (reverb, variation, master-eq ...) once the Performance format has them
     def bus(name, label, state, level=1.0, pan=0.0, mute=False):
         part_id = len(parts) + 1
         chain = []
         if state:
             key = f"node-{len(nodes) + 1}"
-            nodes.append(oscairn.effect_node(key, label, effects.EQ, plugins.version(effects.EQ), plugins.hint(effects.EQ)))
-            states[key] = oscairn.NodeState(effects.EQ, state)
+            fid = effects.plugin_of(state)
+            nodes.append(oscairn.effect_node(key, label, fid, plugins.version(fid), plugins.hint(fid), role=effects.ROLES[label]))
+            states[key] = oscairn.NodeState(fid, state)
             chain.append(key)
         p = oscairn.part(part_id, name, chain, [], level, pan)
         p["input"] = {"kind": "bus", "port": 0, "zones": [], "devices": [], "maxNotes": 0}

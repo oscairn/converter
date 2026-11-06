@@ -33,6 +33,16 @@ FIVE_BAND, TWO_BAND, THREE_BAND, MASTER_EQ = 1, 2, 3, 4  # the EQ plugin's modes
 VCM_EQ_501 = 0x0D * 128 + 0x00  # effect type numbers are MSB x 128 + LSB
 
 
+# Node roles (RFC 0016) by the names effects get here
+ROLES = {"Insertion A": "insertion-a", "Insertion B": "insertion-b", "3-band EQ": "part-eq", "2-band EQ": "part-eq",
+         "Reverb": "reverb", "Variation": "variation", "Master Effect": "master-effect", "Master EQ": "master-eq"}
+
+
+def plugin_of(text):
+    """The plugin a state is for (its first line names it)."""
+    return text.split("\n", 1)[0].split()[1]
+
+
 def state(plugin_id, mode, values):
     """The plugin's state: its mode and that mode's parameters in order."""
     lines = [f"oscairn-effects-1 {plugin_id}", f"1={mode}"]

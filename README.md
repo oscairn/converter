@@ -140,14 +140,14 @@ Set `OSCAIRN_PERFORMANCE_SCHEMA` to Oscairn's `docs/performance.schema.json` (an
 
 - Oscairn's package format (RFC 0006) is still being written; the archive follows library
   archive format 3 as Oscairn reads it today and carries no plugin builds.
-- More effect types as the effects fork builds them (each a mode of a category plugin), node roles
-  once the Performance format has them, and the Master Effect.
+- More effect types as the effects fork builds them (each a mode of a category plugin), and the
+  Master Effect.
 - Performance format 11 is written (master level and pan, optional arp phrase assets with their
   `asset` lines; Part Volume controls on a power or dB curve; summed controls, one target per box
-  around the destination's base). aftertouch, breath and `button:1`/`button:2` sources. Not yet: node roles, the Tempo Cross Delay (`org.oscairn.effects.delay`), the measured three-band and printed
-  Master EQ frequency tables (decided), an option for sfizz's 1.84 dB reference output level
-  (decided: off by default), HP 24 dB Driven for
-  HPF24 (decision pending).
+  around the destination's base; aftertouch, breath and `button:1`/`button:2` sources; node
+  roles). Not yet: the Tempo Cross Delay (`org.oscairn.effects.delay`), the measured three-band
+  and printed Master EQ frequency tables (decided), an option for sfizz's 1.84 dB reference output
+  level (decided: off by default), HP 24 dB Driven for HPF24 (decision pending).
 - Instruments are written as Oscairn's instrument pool (`pool 1`), as Oscairn hosts engines
   without its sound contexts draft 5 that way; an engine that adopts draft 5 goes in
   `oscairn.NATIVE_CONTEXTS`.

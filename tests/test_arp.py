@@ -199,7 +199,8 @@ class Convert(unittest.TestCase):
         lead, kit_part, plain_part = [p for p in doc["parts"] if p["input"]["kind"] != "bus"]
         nodes = {n["key"]: n for n in doc["nodes"]}
         a, engine = lead["chain"]
-        self.assertEqual((nodes[a]["plugin"]["id"], nodes[a]["noteOutputs"], nodes[a]["outputs"]), (arp.PLUGIN_ID, 1, []))
+        self.assertEqual((nodes[a]["plugin"]["id"], nodes[a]["noteOutputs"], nodes[a]["outputs"], nodes[a]["role"]),
+                         (arp.PLUGIN_ID, 1, [], "arpeggiator"))
         self.assertEqual(nodes[engine]["plugin"]["id"], "org.oscairn.fm")
         part_wires = [(w["kind"], w["from"], w["to"]) for w in doc["wires"] if w["part"] == lead["id"]]
         self.assertEqual(part_wires, [("notes", "input", a), ("notes", a, engine), ("audio", engine, "output")])
