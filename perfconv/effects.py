@@ -9,15 +9,17 @@ plan measured (section 15), written again for this converter:
 * VCM EQ 501 (the five-band EQ): frequency index i is 10^((i + 48) / 40) Hz, Q index j is
   0.5 x 2^(j / 12), gains and output level (v - 180) / 10 dB (decision 14).
 * Part 2-band EQ: frequency 10^(1.2 + i / 80) Hz, gain and output (v - 64) / 2 dB, Q v / 10.
-* Part 3-band EQ: one frequency scale T(i) for all three bands, an octave split linearly into
-  25.5 steps from 55.113 Hz at index 50.5 through the tangent warp
-  44100 / (pi k) tan(pi k F / 44100), k = 1.2059 (the plan's closed form, within 1.52% of its
-  measured table); the mid band at T(i), the low shelf's corner at 2 T(i); the high shelf's
+* Part 3-band EQ: one frequency scale T(i) for the mid band and the low shelf, the table the
+  effects fork measured from renders for indices 46-241 (its decision 17), above that its closed
+  form (an octave split linearly into 25.5 steps from 55.113 Hz at index 50.5 through the tangent
+  warp 44100 / (pi k) tan(pi k F / 44100), k = 1.2059); the mid band at T(i), the low shelf's
+  corner at 2 T(i); the high shelf's
   half-gain frequency from the same linear-octave code at 54.267 Hz compressed by
   44100 / pi atan(pi F / 44100), its corner that of a 12 dB shelf through that point; gains
   (v - 64) x 0.375 dB; mid Q 0.7 x (10.3 / 0.7)^(j / 31).
-* Master EQ: frequency 20 x 10^(i / 20) Hz (the nearest formula to the measured scale, up to
-  5.16% off it), gains v - 64 dB, Q v / 10, shape 0 shelf, 1 peak.
+* Master EQ: frequency index i is the i-th value of the scale the instrument displays (20 Hz to
+  20 kHz, 20 steps a decade, rounded as audio scales print them), which the effects fork's
+  measurements confirm (its decision 17); gains v - 64 dB, Q v / 10, shape 0 shelf, 1 peak.
 
 State is the plugins' text state: `oscairn-effects-1 <plugin id>`, then `id=value` lines, the Mode
 parameter (ID 1) first and each mode's parameter i as ID mode << 8 | i.
@@ -109,6 +111,30 @@ def two_band(types, freqs, gains, qs, output):
 
 
 # Part 3-band EQ
+THREE_BAND_MEASURED_HZ = (  # indices 46-241
+    50.1, 51.2, 52.3, 53.3, 54.4, 56.1, 58.3, 60.4, 62.5, 64.7,
+    66.8, 69.0, 71.1, 73.3, 75.4, 77.49, 79.7, 81.8, 83.99, 86.09,
+    88.19, 90.39, 92.49, 94.69, 96.79, 98.99, 101.09, 103.19, 105.39, 107.49,
+    109.69, 113.99, 118.19, 122.49, 126.78, 131.08, 135.38, 139.99, 144.1, 148.46,
+    152.81, 157.13, 161.43, 165.67, 169.9, 174.26, 178.64, 182.92, 187.23, 191.6,
+    195.8, 200.11, 204.44, 208.72, 213.07, 217.4, 223.42, 232.03, 240.63, 249.28,
+    257.86, 266.5, 275.18, 283.71, 292.41, 301.06, 309.63, 318.3, 326.96, 335.54,
+    344.23, 352.92, 361.48, 370.18, 378.89, 387.47, 396.14, 404.86, 413.52, 422.13,
+    430.84, 439.55, 455.15, 472.48, 489.82, 507.28, 524.64, 542.09, 559.48, 576.89,
+    594.41, 611.82, 629.23, 646.77, 664.23, 681.68, 699.24, 716.74, 734.21, 751.82,
+    769.32, 786.93, 804.47, 822.0, 839.65, 857.2, 874.78, 895.94, 931.22, 966.44,
+    1001.79, 1037.19, 1072.52, 1108.0, 1143.52, 1179.07, 1214.56, 1250.19, 1285.87, 1321.49,
+    1357.26, 1393.06, 1428.9, 1464.69, 1500.63, 1536.61, 1572.53, 1608.6, 1644.7, 1680.87,
+    1716.97, 1753.23, 1789.53, 1847.63, 1920.42, 1993.52, 2066.72, 2140.22, 2213.81, 2287.74,
+    2361.76, 2436.01, 2510.58, 2585.27, 2660.29, 2735.43, 2810.93, 2886.55, 2962.4, 3038.62,
+    3114.98, 3191.68, 3268.56, 3345.69, 3423.2, 3500.85, 3578.91, 3657.11, 3735.76, 3893.59,
+    4052.83, 4213.23, 4374.83, 4537.8, 4702.14, 4867.85, 5035.01, 5203.73, 5373.92, 5545.74,
+    5719.35, 5894.61, 6071.51, 6250.4, 6431.1, 6614.05, 6798.84, 6985.91, 7175.27, 7366.94,
+    7561.12, 7757.65, 7957.07, 8159.37, 8447.41, 8869.69, 9305.53, 9757.18, 10226.01, 10714.28,
+    11224.96, 11761.16, 12327.18, 12929.07, 13574.35, 14273.67,
+)
+
+
 def _octave_code(i, base):
     u = (i - 50.5) / 25.5
     e = math.floor(u)
@@ -117,6 +143,9 @@ def _octave_code(i, base):
 
 def three_band_hz(i):
     """T(i): the mid band's centre, half the low shelf's corner."""
+    i = max(46, i)  # the lowest index the instrument offers
+    if i <= 241:
+        return THREE_BAND_MEASURED_HZ[i - 46]
     k = 1.2059
     return 44100 / (math.pi * k) * math.tan(math.pi * k * _octave_code(i, 55.113) / 44100)
 
@@ -147,8 +176,16 @@ def three_band(low_f, low_g, mid_f, mid_g, mid_q, high_f, high_g):
 
 
 # Master EQ
+MASTER_HZ_SCALE = (  # indices 0-60
+    20, 22, 25, 28, 32, 36, 40, 45, 50, 56, 63, 70, 80, 90, 100, 110,
+    125, 140, 160, 180, 200, 225, 250, 280, 315, 355, 400, 450, 500, 560, 630, 700,
+    800, 900, 1000, 1100, 1200, 1400, 1600, 1800, 2000, 2200, 2500, 2800, 3200, 3600, 4000, 4500,
+    5000, 5600, 6300, 7000, 8000, 9000, 10000, 11000, 12000, 14000, 16000, 18000, 20000,
+)
+
+
 def master_hz(i):
-    return 20 * 10 ** (i / 20)
+    return MASTER_HZ_SCALE[min(60, max(0, i))]
 
 
 MASTER_HZ = ((20, 2000), (20, 20000), (20, 20000), (20, 20000), (500, 20000))

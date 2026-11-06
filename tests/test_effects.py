@@ -31,6 +31,9 @@ class Laws(unittest.TestCase):
         # which the closed form meets within its 1.52%
         for i, hz in ((46, 50.1), (83, 139.7), (131, 503.8)):
             self.assertAlmostEqual(effects.three_band_hz(i) / hz, 1, delta=0.0152)
+        # the measured table (the effects fork's decision 17) for 46-241, its closed form above
+        self.assertEqual([effects.three_band_hz(i) for i in (40, 46, 83, 241)], [50.1, 50.1, 139.99, 14273.67])
+        self.assertAlmostEqual(effects.three_band_hz(242) / 15128.78, 1, delta=0.0001)
         self.assertAlmostEqual(effects.three_band_q(0), 0.7)
         self.assertAlmostEqual(effects.three_band_q(31), 10.3)
         v, _ = effects.three_band(54, 96, 141, 32, 0, 231, 64)
@@ -42,6 +45,8 @@ class Laws(unittest.TestCase):
 
     def test_master(self):
         self.assertAlmostEqual(effects.master_hz(40), 2000.0)
+        # the displayed scale, which the formula 20 x 10^(i / 20) misses by up to 5.16%
+        self.assertEqual([effects.master_hz(i) for i in (0, 23, 36, 56, 60)], [20, 280, 1200, 12000, 20000])
         v, out = effects.master_eq([(76, 41, 7, 0), (52, 14, 120, None), (64, 28, 7, None), (64, 44, 7, None),
                                     (64, 60, 7, 1)])
         self.assertEqual(len(v), 17)
