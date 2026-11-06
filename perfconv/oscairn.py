@@ -1,4 +1,4 @@
-"""Oscairn documents: Performances (format 11), Sounds (format 7) and library archives (format 3).
+"""Oscairn documents: Performances (format 12), Sounds (format 8) and library archives (format 3).
 
 Formats: oscairn/docs/performance-format.md and docs/library-archive.md (RFC 0021, RFC 0006).
 Documents are written compactly, as Oscairn writes them; `info.hash` is computed as Oscairn
@@ -14,8 +14,8 @@ import shutil
 import sys
 import zipfile
 
-PERFORMANCE_VERSION = 11
-SOUND_VERSION = 7
+PERFORMANCE_VERSION = 12
+SOUND_VERSION = 8
 LIBRARY_VERSION = 3
 MAJOR = {"root": 0, "scale": [0, 2, 4, 5, 7, 9, 11]}  # a Performance's key, C major by default
 
@@ -36,7 +36,8 @@ def node(key, name, plugin_id, version, path_hint, note_effect=False, assets=(),
     n = {"key": key, "name": name,
          "plugin": {"format": "clap", "id": plugin_id, "version": version, "pathHint": path_hint},
          "engine": key, "inputs": [], "outputs": [] if note_effect else [{"id": 0, "channels": 2, "flags": 1}],
-         "noteInputs": 1, "noteOutputs": 1 if note_effect else 0, "assets": list(assets), "enabled": True}
+         "noteInputs": 1, "noteOutputs": 1 if note_effect else 0, "assets": list(assets), "enabled": True,
+         "sound": None}  # an instance of its own: no parts share one (RFC 0021 slice 3)
     if role:
         n["role"] = role
     return n

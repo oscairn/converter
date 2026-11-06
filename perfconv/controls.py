@@ -1,5 +1,5 @@
 """Controller boxes, Assignable Knobs and the Super Knob -> Oscairn controls (RFC 0011's control
-tree, docs/performance-format.md: `controls` and `assignments`, format 11).
+tree, docs/performance-format.md: `controls` and `assignments`, format 12).
 
 The law, measured on the reference with an FM-X sine probe (a Part box from Assignable Knob 1,
 the knob stored at 0-1023, ratios -128..+127): a box moves its destination by
