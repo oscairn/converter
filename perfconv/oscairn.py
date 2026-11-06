@@ -157,11 +157,10 @@ def _sha256_file(path):
 
 # Instruments Oscairn hosts with their own sound contexts (oscairn.sound-contexts/draft-5); every
 # other instrument (notes in, audio out, no audio in, no notes out) it wraps in a pool of prepared
-# instances, whose snapshot is `pool 1`. Octet speaks draft 5 (dexed's oscairn branch since its
-# SDK headers at Oscairn 3b58efe), so Oscairn loads its state directly and refuses a pool; sfizz
-# is still on draft 4. shortcut: per plugin ID, not per build; add an engine here when its
-# released build speaks Oscairn's draft.
-NATIVE_CONTEXTS = frozenset({"org.oscairn.fm"})
+# instances, whose snapshot is `pool 1`, and a native one refuses a pool. The converter asks each
+# build it finds (perfconv/clapinfo.py); this set is only for an engine whose build is not here or
+# not loadable here: the released builds of Octet and sfizz (0.2.0 on) speak draft 5.
+NATIVE_CONTEXTS = frozenset({"org.oscairn.fm", "org.oscairn.sfizz"})
 
 
 def _quoted(name):

@@ -47,9 +47,10 @@ def find_plugins(extra):
 
 
 def plugin_versions(found, overrides=()):
-    """{plugin ID: version}: each found build's declared versions (a build that does not declare
-    the ID it was found for is dropped from `found`), then `ID=VERSION` overrides."""
-    versions, read = {}, {}
+    """({plugin ID: version}, {plugin ID: hosts its own sound contexts}): what each found build
+    declares (a build that does not declare the ID it was found for is dropped from `found`),
+    then `ID=VERSION` overrides."""
+    versions, contexts, read = {}, {}, {}
     for pid, build in list(found.items()):
         if build not in read:
             read[build] = clapinfo.descriptors(build)
@@ -60,13 +61,13 @@ def plugin_versions(found, overrides=()):
             print(f"{build} does not declare {pid}; not used for it", file=sys.stderr)
             del found[pid]
             continue
-        versions[pid] = declared[pid]["version"]
+        versions[pid], contexts[pid] = declared[pid]["version"], declared[pid]["contexts"]
     for o in overrides:
         pid, sep, version = o.partition("=")
         if not sep or not pid or not version:
             raise SystemExit(f"--plugin-version wants ID=VERSION, not {o!r}")
         versions[pid] = version
-    return versions
+    return versions, contexts
 
 
 def main(argv=None):
@@ -113,7 +114,8 @@ def main(argv=None):
             print(f"user waveforms: {len(skipped)} compressed keybanks left out (they need a decoder)", file=sys.stderr)
     waves = Waves(args.waves, args.user_waves, indexes)
     found = find_plugins(args.plugin_dir)
-    plugins = performance.Plugins(found, plugin_versions(found, args.plugin_version), packed=args.pack_plugins)
+    versions, contexts = plugin_versions(found, args.plugin_version)
+    plugins = performance.Plugins(found, versions, packed=args.pack_plugins, contexts=contexts)
     arps = None if args.no_arps else arp.Library(args.factory_arps, args.user_arps)
     reports, items = [], []
     for n, f in enumerate(files, 1):

@@ -246,6 +246,25 @@ class Versions(Cli):
                           for f in ("none.clap", "empty.clap", "eight.clap")},
                          {"none.clap": False, "empty.clap": False, "eight.clap": True})
 
+    @unittest.skipUnless(shutil.which("cc"), "needs a C compiler")
+    def test_a_sample_part_is_pooled_or_not_as_its_build_declares(self):
+        # Oscairn refuses a pool for an instrument that hosts its own sound contexts, and needs one otherwise
+        for defines, pooled in (([], True), (["CONTEXTS=8"], False)):
+            with self.subTest(defines=defines):
+                plugins = os.path.join(self.tmp.name, "plugins")
+                shutil.rmtree(plugins, ignore_errors=True)
+                build_fake_clap(plugins, "oscairn-sfizz.clap", 'ID="org.oscairn.sfizz"', *defines)
+                self.write("400001-Performance.pfm", fx.performance(fx.part(0, "Piano")))
+                _, out = self.run_cli("--plugin-dir", plugins)
+                with zipfile.ZipFile(os.path.join(out, "Converted Performances.olib")) as z:
+                    item = next(n for n in z.namelist() if n.endswith("/performance.json"))[:-len("performance.json")]
+                    doc = json.loads(z.read(item + "performance.json"))
+                    key = next(n["key"] for n in doc["nodes"] if n["plugin"]["id"] == "org.oscairn.sfizz")
+                    snapshot = z.read(f"{item}nodes/{key}/snapshot")
+                    state = z.read(f"{item}nodes/{key}/{'0/' if pooled else ''}state/state.clap")
+                self.assertEqual(snapshot.startswith(b"pool 1\n"), pooled)
+                self.assertTrue(state.startswith(b"oscairn-sfizz-2\n" if pooled else b"oscairn-sfizz-contexts-1\n"))
+
     def test_a_build_that_cannot_be_loaded_takes_the_given_version(self):
         plugins = os.path.join(self.tmp.name, "plugins")
         os.makedirs(plugins)

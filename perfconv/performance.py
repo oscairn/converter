@@ -14,13 +14,19 @@ def ranges(lo, hi):
 class Plugins:
     """Where the engines are installed on this machine (pathHint) and their versions: {plugin ID:
     version} as the builds declare them (cli reads them, perfconv/clapinfo.py). `packed`: the
-    archive carries the builds, so a hint names only the bundle, never a folder on this machine."""
+    archive carries the builds, so a hint names only the bundle, never a folder on this machine.
+    `contexts`: {plugin ID: whether its build hosts its own sound contexts}, as the builds declare it."""
 
-    def __init__(self, paths=None, versions=None, packed=False):
-        self.paths, self.versions, self.packed = paths or {}, versions or {}, packed
+    def __init__(self, paths=None, versions=None, packed=False, contexts=None):
+        self.paths, self.versions, self.packed, self.contexts = paths or {}, versions or {}, packed, contexts or {}
 
     def version(self, plugin_id):
         return self.versions.get(plugin_id, DEFAULT_VERSION)
+
+    def pooled(self, plugin_id):
+        """Whether Oscairn wraps this instrument in a pool: unless its build hosts its own sound
+        contexts (for a build not read here, oscairn.NATIVE_CONTEXTS says)."""
+        return not self.contexts.get(plugin_id, plugin_id in oscairn.NATIVE_CONTEXTS)
 
     def hint(self, plugin_id):
         """The installed build, or where a CLAP would usually be installed (Oscairn then tries
@@ -143,7 +149,7 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
             values = fmx.convert(p["fmx"], pb, sec, portamento_master, offsets, perf_shift)
             boxes = controls.Part(sec, p["ctrlbox"], p2, [pfm.decode(o["sw"], "fmx.opsw") for o in p["fmx"]["op"]],
                                   values, fmx.value_range, level_of)
-            pooled = fmx.PLUGIN_ID not in oscairn.NATIVE_CONTEXTS
+            pooled = plugins.pooled(fmx.PLUGIN_ID)
             # pooled, each instance loads Octet's plain CLAP state (the patch); its contexts form needs draft 5
             state = fmx.patch_text(values, pname) if pooled else fmx.snapshot(values, pname, pname)
             ns = oscairn.NodeState(fmx.PLUGIN_ID, state, pool=pooled, name=pname)
@@ -152,7 +158,7 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
         elif p["engine"] == 3:
             boxes = controls.Part(sec, p["ctrlbox"], p2, [], None, None, level_of)
             state = anx.convert(p["anx"], pb, sec, portamento_master, pname)
-            ns = oscairn.NodeState(anx.PLUGIN_ID, state, pool=anx.PLUGIN_ID not in oscairn.NATIVE_CONTEXTS, name=pname)
+            ns = oscairn.NodeState(anx.PLUGIN_ID, state, pool=plugins.pooled(anx.PLUGIN_ID), name=pname)
             plugin_id = anx.PLUGIN_ID
             for k in ("Velocity Sensitivity Depth", "Velocity Sensitivity Offset", "AEG Attack Time", "AEG Decay Time",
                       "AEG Sustain Level", "AEG Release Time", "FEG Depth", "Filter Cutoff Frequency",
@@ -170,8 +176,11 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
             groups = awm2.convert_elements(p["elements"], sec, waves, raw_boxes) if p["engine"] == 0 else \
                 awm2.convert_drum(p["keys"], sec, waves)
             regions = sum(len(r) for _, r in groups)
-            sstate, used = awm2.state(f"{name}, part {index + 1}: {pname}", groups, pack_samples)
-            ns = oscairn.NodeState(awm2.PLUGIN_ID, sstate, pool=awm2.PLUGIN_ID not in oscairn.NATIVE_CONTEXTS, name=pname)
+            pooled = plugins.pooled(awm2.PLUGIN_ID)
+            # pooled, each instance loads sfizz's plain state; else its contexts snapshot, one sound
+            sstate, used = awm2.state(f"{name}, part {index + 1}: {pname}", groups, pack_samples,
+                                      context=None if pooled else pname)
+            ns = oscairn.NodeState(awm2.PLUGIN_ID, sstate, pool=pooled, name=pname)
             for ref, at, file in used:
                 assets[at] = file
                 node_assets.append(ref)

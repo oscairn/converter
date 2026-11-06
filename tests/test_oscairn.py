@@ -86,19 +86,29 @@ class Documents(unittest.TestCase):
         from perfconv import performance, pfm
         from perfconv.waves import Waves
         from tests import fixtures as fx
-        for engine in (0, 2, 3):
+        builds = {"org.oscairn.fm": True, "org.oscairn.sfizz": False}  # as builds might declare them
+        for engine, plugins in [(e, p) for e in (0, 2, 3) for p in (performance.Plugins(), performance.Plugins(contexts=builds))]:
             p = fx.part(engine)
             if engine == 0:
                 fx.set_values(p, ("p3",), "part.p3", _={"2-band EQ 1 Type": 1})
             _, (doc, states), _, _ = performance.convert(pfm.write(fx.performance(p)), "x.pfm", Waves(None, None, []),
-                                                         performance.Plugins(), None, None)
+                                                         plugins, None, None)
             for key, ns in states.items():
                 node = next(n for n in doc["nodes"] if n["key"] == key)
+                pid = node["plugin"]["id"]
                 instrument = not node["inputs"] and node["outputs"] and not node["noteOutputs"]
-                native = node["plugin"]["id"] in oscairn.NATIVE_CONTEXTS
-                self.assertEqual(ns.pool, bool(instrument) and not native, (engine, node["plugin"]["id"]))
-                if node["plugin"]["id"] == "org.oscairn.fm":  # Octet hosts its own contexts: its snapshot, no pool
+                native = plugins.contexts.get(pid, pid in oscairn.NATIVE_CONTEXTS)
+                self.assertEqual(ns.pool, bool(instrument) and not native, (engine, pid))
+                if pid == "org.oscairn.fm":  # Octet hosts its own contexts: its snapshot, no pool
                     self.assertTrue(ns.state.startswith("octet-contexts 1\n"))
+                if pid == "org.oscairn.sfizz":  # pooled, each instance takes sfizz's plain state
+                    self.assertTrue(ns.state.startswith(b"oscairn-sfizz-2\n" if ns.pool else b"oscairn-sfizz-contexts-1\n"))
+
+    def test_released_engines_without_a_build_here(self):
+        # Octet and sfizz 0.2.0 host their own sound contexts; Oscairn Analog does not yet
+        from perfconv import performance
+        self.assertEqual({p: performance.Plugins().pooled(p) for p in ("org.oscairn.fm", "org.oscairn.sfizz", "org.oscairn.analog")},
+                         {"org.oscairn.fm": False, "org.oscairn.sfizz": False, "org.oscairn.analog": True})
 
     def test_schema_when_available(self):
         try:
