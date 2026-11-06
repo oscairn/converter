@@ -113,7 +113,7 @@ def main(argv=None):
             print(f"user waveforms: {len(skipped)} compressed keybanks left out (they need a decoder)", file=sys.stderr)
     waves = Waves(args.waves, args.user_waves, indexes)
     found = find_plugins(args.plugin_dir)
-    plugins = performance.Plugins(found, plugin_versions(found, args.plugin_version))
+    plugins = performance.Plugins(found, plugin_versions(found, args.plugin_version), packed=args.pack_plugins)
     arps = None if args.no_arps else arp.Library(args.factory_arps, args.user_arps)
     reports, items = [], []
     for n, f in enumerate(files, 1):

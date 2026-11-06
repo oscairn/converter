@@ -13,10 +13,11 @@ def ranges(lo, hi):
 
 class Plugins:
     """Where the engines are installed on this machine (pathHint) and their versions: {plugin ID:
-    version} as the builds declare them (cli reads them, perfconv/clapinfo.py)."""
+    version} as the builds declare them (cli reads them, perfconv/clapinfo.py). `packed`: the
+    archive carries the builds, so a hint names only the bundle, never a folder on this machine."""
 
-    def __init__(self, paths=None, versions=None):
-        self.paths, self.versions = paths or {}, versions or {}
+    def __init__(self, paths=None, versions=None, packed=False):
+        self.paths, self.versions, self.packed = paths or {}, versions or {}, packed
 
     def version(self, plugin_id):
         return self.versions.get(plugin_id, DEFAULT_VERSION)
@@ -24,6 +25,8 @@ class Plugins:
     def hint(self, plugin_id):
         """The installed build, or where a CLAP would usually be installed (Oscairn then tries
         its plugin store, and opens a stand-in if the plugin is nowhere)."""
+        if self.packed:  # Oscairn requires a hint; with no folder it falls through to its plugin store
+            return PLUGIN_FILES[plugin_id]
         if plugin_id in self.paths:
             return self.paths[plugin_id]
         folder = os.path.expanduser("~/Library/Audio/Plug-Ins/CLAP") if sys.platform == "darwin" else os.path.expanduser("~/.clap")

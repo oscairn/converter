@@ -133,6 +133,30 @@ class Samples(Cli):
         self.assertEqual(len(sfizz), 4)  # both parts, in the Performance and in their Sounds
         self.assertTrue(all(n["assets"] == [ref] for n in sfizz))
 
+    def test_a_packed_archive_holds_no_path_of_this_machine(self):
+        waves_dir, samples, plugins = (os.path.join(self.tmp.name, d) for d in ("sfz", "samples", "plugins"))
+        for d in (waves_dir, samples, plugins):
+            os.makedirs(d)
+        with open(os.path.join(waves_dir, "0006 Wave.sfz"), "w") as f:
+            f.write("<region> sample=../samples/low.wav lokey=0 hikey=127 pitch_keycenter=60\n")
+        with open(os.path.join(samples, "low.wav"), "wb") as f:
+            f.write(b"RIFFlow")
+        with open(os.path.join(plugins, "oscairn-fm.clap"), "wb") as f:
+            f.write(b"another platform's build")
+        self.write("400001-Performance.pfm", fx.performance(fx.part(0, "PCM"), fx.part(2, "FM"), fx.part(3, "AN")))
+        _, out = self.run_cli("--waves", waves_dir, "--plugin-dir", plugins, "--plugin-version", "org.oscairn.fm=1.0.0",
+                              "--pack-plugins", "--pack-samples")
+        local = [p.encode() for p in {self.tmp.name, os.path.realpath(self.tmp.name), os.path.expanduser("~")}]
+        with zipfile.ZipFile(os.path.join(out, "Converted Performances.olib")) as z:
+            hints = {json.loads(z.read(n))["nodes"][0]["plugin"]["pathHint"] for n in z.namelist()
+                     if n.endswith(("/performance.json", "/sound.json"))}
+            for name in z.namelist():
+                if not name.startswith("Plugins/"):  # the builds themselves
+                    data = z.read(name)
+                    self.assertFalse([p for p in local if p in data], name)
+                    self.assertNotRegex(data, rb'"(/|[A-Za-z]:[\\\\/]|~/)', name)
+        self.assertIn("oscairn-fm.clap", hints)
+
 
 # A CLAP build that declares one plugin, as perfconv/clapinfo.py reads it.
 FAKE_CLAP = r"""
