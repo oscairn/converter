@@ -17,7 +17,10 @@ Files (macOS, under /Library/Yamaha/Expanded Softsynth Plugin for MONTAGE M/):
   samples are 16-bit big-endian.
 
 Linear keybanks are written as WAV; compressed ones are reported (they need a decoder, see the
-README's open decisions).
+README's open decisions). A looped keybank's WAV goes on for LOOP_PAD frames after its loop end,
+repeating the loop's start: an SFZ player interpolating near the loop end reads past it and must
+find what the loop plays next, not the end of the file (a click at every pass otherwise).
+loop_end stays on the keybank's last sample.
 """
 import json
 import os
@@ -26,6 +29,7 @@ import struct
 import wave
 
 DEFAULT_ROOT = "/Library/Yamaha/Expanded Softsynth Plugin for MONTAGE M"
+LOOP_PAD = 64  # frames; sfizz's interpolators read at most this far from a position
 
 
 def msgpack(data):
@@ -155,6 +159,9 @@ def extract(root, out):
                     skipped.append((fname, k, "no storage item"))
                     continue
                 pcm = read_linear(storage, where["address"], kb["start"], kb["samples"])
+                if not kb["noloop"]:
+                    loop = [pcm[i:i + 2] for i in range(2 * kb["loop_start"], len(pcm), 2)]
+                    pcm += b"".join(loop[k % len(loop)] for k in range(LOOP_PAD))
                 wav = f"{select:02X}{number:04X}-{k:03d}.wav"
                 with wave.open(os.path.join(out, "samples", wav), "wb") as w:
                     w.setnchannels(1)

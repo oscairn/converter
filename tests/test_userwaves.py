@@ -64,9 +64,13 @@ class UserWaves(unittest.TestCase):
         entries = json.load(open(index))["waveforms"]
         self.assertEqual([(e["wave_select"], e["number"], e["name"]) for e in entries], [(25, 3, "Test Organ")])
         with wave.open(os.path.join(out, "samples", "190003-000.wav")) as w:
-            self.assertEqual((w.getframerate(), w.getnframes()), (44100, 40))
-            got = struct.unpack("<40h", w.readframes(40))
-        self.assertEqual(list(got), [v * 100 for v in self.first])
+            self.assertEqual((w.getframerate(), w.getnframes()), (44100, 40 + userwaves.LOOP_PAD))
+            got = struct.unpack("<%dh" % (40 + userwaves.LOOP_PAD), w.readframes(40 + userwaves.LOOP_PAD))
+        self.assertEqual(list(got[:40]), [v * 100 for v in self.first])
+        # after the loop end, the loop again from its start (samples 21-39, repeated)
+        self.assertEqual(list(got[40:]), [self.first[21 + k % 19] * 100 for k in range(userwaves.LOOP_PAD)])
+        with wave.open(os.path.join(out, "samples", "190003-001.wav")) as w:
+            self.assertEqual(w.getnframes(), 16)  # no loop, nothing added
         sfz = open(os.path.join(out, entries[0]["sfz"])).read()
         self.assertIn("loop_start=21 loop_end=39", sfz)
         self.assertIn("pan=-100", sfz)
