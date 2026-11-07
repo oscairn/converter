@@ -101,6 +101,12 @@ class Provider(unittest.TestCase):
         groups = awm2.convert_elements(p["elements"], self.sec(), self.waves)
         self.assertEqual([(g["seq_length"], g["seq_position"]) for g, _ in groups], [(2, 1), (2, 2)])
 
+    def test_inverted_limits_play_outside_them(self):
+        p = fx.part(0)
+        fx.set_values(p, ("elements", 0, "osc"), "el.osc", _={"Note Limit Low": 72, "Note Limit High": 48})
+        (g, rs), = awm2.convert_elements(p["elements"], self.sec(), self.waves)
+        self.assertEqual(sorted((r["lokey"], r["hikey"]) for r in rs), [(0, 48), (72, 127)])
+
     def test_missing_wave_is_reported(self):
         p = fx.part(0)
         fx.set_values(p, ("elements", 0, "osc"), "el.osc", Wave_Number=99)

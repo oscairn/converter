@@ -270,10 +270,15 @@ def convert_elements(elements, section, waves, boxes=(), offsets=None):
         for b in (e1, osc, amp, pitch, filt):
             b.finish(ELEMENT_TODO)
         rs = []
+        # a low limit above the high one plays what lies outside them (both ends)
+        keys = [(lo, hi)] if lo <= hi else [(0, hi), (lo, 127)]
+        vels = [(lov, hiv)] if lov <= hiv else [(1, hiv), (lov, 127)]
         for r in regions or []:
-            clip = _clip(r, lo, hi, lov, hiv)
-            if clip:
-                rs.append(_region(r, *clip, {**_tune(r, fine), **_transpose(r, g["transpose"])}))
+            for (klo, khi) in keys:
+                for (vlo, vhi) in vels:
+                    clip = _clip(r, klo, khi, vlo, vhi)
+                    if clip:
+                        rs.append(_region(r, *clip, {**_tune(r, fine), **_transpose(r, g["transpose"])}))
         groups.append((g, rs))
     # XA Cycle: round robin in element order; Random: equal random ranges.
     for (xa, _), members in xa_groups.items():
