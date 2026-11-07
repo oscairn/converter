@@ -183,9 +183,12 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
                 {(b[0], awm2.ELEMENT_LEVEL) for b in raw_boxes if b}
             boxes = controls.Part(sec, p["ctrlbox"], p2, [], None, None, level_of,
                                   handled=handled if p["engine"] == 0 else ())
-            groups = awm2.convert_elements(p["elements"], sec, waves, raw_boxes, awm2.part_offsets(p2, offsets, sec)) \
+            groups = awm2.convert_elements(p["elements"], sec, waves, raw_boxes, awm2.part_offsets(p2, offsets, sec),
+                                           mono=p1["Mono/Poly Mode"] == 0) \
                 if p["engine"] == 0 else \
                 awm2.convert_drum(p["keys"], sec, waves)
+            for n in awm2.switches_used(groups):  # A.SW elements follow the part's Assign Switch controls
+                boxes.switch_target(n, awm2.SWITCH_PARAMS[n])
             for k in ("Velocity Sensitivity Depth", "Velocity Sensitivity Offset"):
                 p2.drop(k, "Oscairn Sampler and Oscairn's zones have no Part velocity law to hold it yet")
             regions = sum(len(r) for _, r in groups)

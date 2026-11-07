@@ -124,6 +124,20 @@ class OperatorLevel(unittest.TestCase):
         self.assertEqual(octet_values(states)[1051], 40)  # unipolar boxes at rest: no change
         self.assertAlmostEqual(drive(*((c["targets"][0], 1.0) for c in doc["controls"])) * 99, 40 + 4 * 0.75 * 5 * 2)
 
+    def test_assign_switches_set_the_sample_engines_switches(self):
+        # A.SW elements: the part's Assign Switch 1 control sets the sampler's switch parameter
+        p = fx.part(0)
+        fx.set_values(p, ("elements", 0, "osc"), "el.osc", _={"XA Control": 6})
+        _, doc, _, sounds = convert(fx.performance(p))
+        (c,) = doc["controls"]
+        self.assertEqual(doc["assignments"], [{"control": "button:1", "kind": "control", "id": c["id"], "part": 1}])
+        node = next(n["key"] for n in doc["nodes"] if n["plugin"]["id"] == "org.oscairn.sampler")
+        (t,) = c["targets"]
+        self.assertEqual((t["kind"], t["node"], t["param"], c["value"]), ("parameter", node, 2, 0.0))
+        self.assertEqual((apply(t, 0.0), apply(t, 1.0)), (0.0, 1.0))
+        sdoc = sounds[0][0]
+        self.assertEqual(sdoc["controls"][0]["targets"][0]["param"], 2)
+
     def test_unmeasured_destinations_and_sources_are_reported(self):
         box(self.part, 0, 8, 104, 20)  # feedback: no law yet
         box(self.part, 1, 40, 106, 20)  # no Oscairn control stands for this source

@@ -15,10 +15,14 @@ written as the stored code, which the fork reads (its decision 22).
 import math
 import os
 
-from . import controls, oscairn
+from . import controls, oscairn, pfm
 from .report import APPROXIMATED, Block, DROPPED, TODO, add
 
 PLUGIN_ID = "org.oscairn.sampler"
+# XA Control values the fork's element selection decides (Legato, Cycle, Random, A.SW Off/1 On/2 On)
+SELECTED_XA = (1, 3, 4, 5, 6, 7)
+# The plugin's Assign Switch 1 and 2 parameters (CLAP IDs), which A.SW elements follow
+SWITCH_PARAMS = {1: 2, 2: 3}
 PLUGIN_FILE = "oscairn-sampler.clap"
 # Filter codes the reference does not load (9, 20), passes untouched (18) or plays flat with the
 # filter gain only (21): the sfizz fork's decision 22. Codes 0-21 are written as stored.
@@ -204,13 +208,19 @@ def _profile(blocks, section, boxes, offsets=None):
     return g
 
 
-def convert_elements(elements, section, waves, boxes=(), offsets=None):
+def convert_elements(elements, section, waves, boxes=(), offsets=None, mono=False):
     """AWM2 elements -> list of SFZ groups [(group opcodes, [region opcodes])]. `boxes`: the
     Part's controller boxes as (source, destination, ratio, bipolar, source position or None),
     None for those switched off;
-    `offsets`: the Part offsets, part_offsets()."""
+    `offsets`: the Part offsets, part_offsets(); `mono`: the Part's Mono/Poly Mode is Mono.
+
+    XA Control: Key Off elements are release regions (the fork's K42). Legato, Cycle, Random and
+    A.SW elements, and every element of a mono Part, go to the fork's element selection: each
+    group carries its element's number, XA Control, element group and note and velocity limits
+    (oscairn_element...), and oscairn_mono=1 in a mono Part."""
     groups = []
-    xa_groups = {}
+    selection = mono or any(pfm.decode(e["e1"], "el.e1")["Element Switch"] and pfm.decode(e["osc"], "el.osc")["XA Control"] in SELECTED_XA
+                            for e in elements)
     for i, e in enumerate(elements, 1):
         e1 = Block(section, "el.e1", e["e1"], f"el[{i}].e1", instance=i - 1)
         osc = Block(section, "el.osc", e["osc"], f"el[{i}].osc")
@@ -237,14 +247,19 @@ def convert_elements(elements, section, waves, boxes=(), offsets=None):
         if osc["Element Pan"] != 64:
             g["oscairn_pan"] = osc.peek("Element Pan")  # the reference's balance law (the fork's K1)
         xa, group_no = osc["XA Control"], osc["Element Group Number"]
-        if xa == 1:
-            g["trigger"] = "legato"
-        elif xa == 2:  # key off: without another voice of the key, released 2.0 s after it starts (the fork's K42)
+        if xa == 2:  # key off: without another voice of the key, released 2.0 s after it starts (the fork's K42)
             g["trigger"], g["rt_dead"], g["oscairn_keyoff"] = "release", 1, 1
-        elif xa in (3, 4):
-            xa_groups.setdefault((xa, group_no), []).append(g)
-        elif xa >= 5:
-            add(section, DROPPED, osc.label, "XA Control", "assignable-switch layers need controller mapping", xa)
+        elif selection:
+            g["oscairn_element"] = i
+            if xa:
+                g["oscairn_xa"] = xa
+            if group_no:
+                g["oscairn_element_group"] = group_no + 1
+            for opcode, value, default in (("lokey", lo, 0), ("hikey", hi, 127), ("lovel", lov, 1), ("hivel", hiv, 127)):
+                if value != default:
+                    g[f"oscairn_element_{opcode}"] = value
+            if mono:
+                g["oscairn_mono"] = 1
         if e1["Key On Delay Tempo Sync Switch"]:
             g["oscairn_delay_note"] = osc["Key On Delay Note Length"]
             osc.skip("Key On Delay Time Length")
@@ -287,15 +302,14 @@ def convert_elements(elements, section, waves, boxes=(), offsets=None):
                     if clip:
                         rs.append(_region(r, *clip, {**_tune(r, fine), **_transpose(r, g["transpose"])}))
         groups.append((g, rs))
-    # XA Cycle: round robin in element order; Random: equal random ranges.
-    for (xa, _), members in xa_groups.items():
-        n = len(members)
-        for k, g in enumerate(members):
-            if xa == 3:
-                g["seq_length"], g["seq_position"] = n, k + 1
-            else:
-                g["lorand"], g["hirand"] = round(k / n, 4), round((k + 1) / n, 4)
     return groups
+
+
+def switches_used(groups):
+    """The Assign Switches (1, 2) the groups' A.SW elements follow: A.SW Off both, A.SW1 On and
+    A.SW2 On their own."""
+    xa = {g.get("oscairn_xa") for g, _ in groups}
+    return [n for n in (1, 2) if 5 in xa or n + 5 in xa]
 
 
 def convert_drum(keys, section, waves):

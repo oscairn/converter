@@ -197,6 +197,11 @@ class Part:
             return self.controls[physical], rest
         return None, None
 
+    def switch_target(self, n, param):
+        """Assign Switch n (1 or 2) setting an engine's own switch parameter `param` (0 off, 1 on)."""
+        control, _ = self._source(15 + n, None)
+        control["targets"].append(("switch", param))
+
     def _volume(self, boxes):
         """Part Volume boxes: a part level target each, adding the level the box adds on the
         reference at the stored Part Volume (the base); the level at rest is the base plus each
@@ -236,6 +241,9 @@ class Part:
                 if t[0] == "param":
                     _, param, lo, hi, p0, k_units, bipolar, label = t
                     pt.append(parameter_target(node[0], param, lo, hi, p0, k_units, bipolar, self.section, label))
+                    st.append({**pt[-1], "node": node[1]})
+                elif t[0] == "switch":
+                    pt.append(target("parameter", 0.0, 1.0, node=node[0], param=t[1]))
                     st.append({**pt[-1], "node": node[1]})
                 else:
                     _, base, lo, hi, curve = t

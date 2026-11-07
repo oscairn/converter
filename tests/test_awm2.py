@@ -93,19 +93,43 @@ class Provider(unittest.TestCase):
         fx.set_values(p, ("elements", 1, "e1"), "el.e1", Element_Switch=0)
         self.assertEqual(len(awm2.convert_elements(p["elements"], self.sec(), self.waves)), 1)
 
-    def test_xa_cycle_is_a_round_robin(self):
-        p = fx.part(0, elements=2)
-        for i in range(2):
+    def test_xa_control_goes_to_the_element_selection(self):
+        # Cycle, Random, Legato and A.SW elements: every element carries its number, XA Control,
+        # group and limits for the fork's selection, Key Off stays a release region
+        p = fx.part(0, elements=4)
+        for i, (xa, group, limits) in enumerate([(0, 0, {}), (3, 1, {"Note Limit Low": 48, "Note Limit High": 72}),
+                                                 (2, 0, {}), (6, 7, {"Velocity Limit Low": 20, "Velocity Limit High": 100})]):
             fx.set_values(p, ("elements", i, "e1"), "el.e1", Element_Switch=1)
-            fx.set_values(p, ("elements", i, "osc"), "el.osc", XA_Control=3, Element_Group_Number=1)
-        groups = awm2.convert_elements(p["elements"], self.sec(), self.waves)
-        self.assertEqual([(g["seq_length"], g["seq_position"]) for g, _ in groups], [(2, 1), (2, 2)])
+            fx.set_values(p, ("elements", i, "osc"), "el.osc", _={"XA Control": xa, "Element Group Number": group, **limits})
+        sec = self.sec()
+        (normal, _), (cycle, _), (key_off, _), (switch, _) = awm2.convert_elements(p["elements"], sec, self.waves)
+        self.assertEqual({k: v for k, v in normal.items() if k.startswith(("oscairn_element", "oscairn_xa", "trigger", "seq_", "lorand"))},
+                         {"oscairn_element": 1})
+        self.assertEqual((cycle["oscairn_element"], cycle["oscairn_xa"], cycle["oscairn_element_group"]), (2, 3, 2))
+        self.assertEqual((cycle["oscairn_element_lokey"], cycle["oscairn_element_hikey"]), (48, 72))
+        self.assertNotIn("seq_length", cycle)
+        self.assertEqual((key_off["trigger"], key_off["rt_dead"], key_off["oscairn_keyoff"]), ("release", 1, 1))
+        self.assertNotIn("oscairn_element", key_off)
+        self.assertEqual((switch["oscairn_element"], switch["oscairn_xa"], switch["oscairn_element_group"]), (4, 6, 8))
+        self.assertEqual((switch["oscairn_element_lovel"], switch["oscairn_element_hivel"]), (20, 100))
+        self.assertFalse([i for i in sec["items"] if i["param"] == "XA Control" and i["status"] != "converted"])
+        self.assertEqual(awm2.switches_used([(switch, [])]), [1])
+        self.assertEqual(awm2.switches_used([({"oscairn_xa": 5}, [])]), [1, 2])
+        self.assertEqual(awm2.switches_used([({"oscairn_xa": 7}, []), (normal, [])]), [2])
 
     def test_inverted_limits_play_outside_them(self):
         p = fx.part(0)
         fx.set_values(p, ("elements", 0, "osc"), "el.osc", _={"Note Limit Low": 72, "Note Limit High": 48})
         (g, rs), = awm2.convert_elements(p["elements"], self.sec(), self.waves)
         self.assertEqual(sorted((r["lokey"], r["hikey"]) for r in rs), [(0, 48), (72, 127)])
+
+    def test_a_mono_part_selects_its_elements_and_a_poly_part_without_xa_is_unchanged(self):
+        p = fx.part(0, elements=2)
+        fx.set_values(p, ("elements", 1, "e1"), "el.e1", Element_Switch=1)
+        poly = awm2.convert_elements(p["elements"], self.sec(), self.waves)
+        self.assertFalse([k for g, _ in poly for k in g if k.startswith(("oscairn_element", "oscairn_mono", "oscairn_xa"))])
+        mono = awm2.convert_elements(p["elements"], self.sec(), self.waves, mono=True)
+        self.assertEqual([(g["oscairn_element"], g["oscairn_mono"]) for g, _ in mono], [(1, 1), (2, 1)])
 
     def test_key_on_delay(self):
         p = fx.part(0, elements=3)
