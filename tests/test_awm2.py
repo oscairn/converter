@@ -107,6 +107,19 @@ class Provider(unittest.TestCase):
         (g, rs), = awm2.convert_elements(p["elements"], self.sec(), self.waves)
         self.assertEqual(sorted((r["lokey"], r["hikey"]) for r in rs), [(0, 48), (72, 127)])
 
+    def test_key_on_delay(self):
+        p = fx.part(0, elements=3)
+        fx.set_values(p, ("elements", 0, "osc"), "el.osc", _={"Key On Delay Time Length": 40})
+        for i in (1, 2):
+            fx.set_values(p, ("elements", i, "e1"), "el.e1", _={"Element Switch": 1, "Key On Delay Tempo Sync Switch": i - 1})
+        fx.set_values(p, ("elements", 2, "osc"), "el.osc", _={"Key On Delay Note Length": 14, "Key On Delay Time Length": 40})
+        sec = self.sec()
+        (timed, _), (none, _), (synced, _) = awm2.convert_elements(p["elements"], sec, self.waves)
+        self.assertEqual((timed.get("oscairn_delay"), timed.get("oscairn_delay_note")), (40, None))
+        self.assertFalse([k for k in none if k.startswith("oscairn_delay")])
+        self.assertEqual((synced.get("oscairn_delay"), synced.get("oscairn_delay_note")), (None, 14))
+        self.assertFalse([i for i in sec["items"] if i["param"].startswith("Key On Delay") and i["status"] != "converted"])
+
     def test_missing_wave_is_reported(self):
         p = fx.part(0)
         fx.set_values(p, ("elements", 0, "osc"), "el.osc", Wave_Number=99)

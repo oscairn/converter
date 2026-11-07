@@ -245,6 +245,13 @@ def convert_elements(elements, section, waves, boxes=(), offsets=None):
             xa_groups.setdefault((xa, group_no), []).append(g)
         elif xa >= 5:
             add(section, DROPPED, osc.label, "XA Control", "assignable-switch layers need controller mapping", xa)
+        if e1["Key On Delay Tempo Sync Switch"]:
+            g["oscairn_delay_note"] = osc["Key On Delay Note Length"]
+            osc.skip("Key On Delay Time Length")
+        else:
+            osc.skip("Key On Delay Note Length")
+            if osc["Key On Delay Time Length"]:
+                g["oscairn_delay"] = osc.peek("Key On Delay Time Length")
         level = amp["Element Level"]
         for k, box in enumerate(boxes):
             if box and box[1] == ELEMENT_LEVEL and e1.peek(f"Controller Set {k + 1} Switch"):
