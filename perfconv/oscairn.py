@@ -160,8 +160,8 @@ def _sha256_file(path):
 # other instrument (notes in, audio out, no audio in, no notes out) it wraps in a pool of prepared
 # instances, whose snapshot is `pool 1`, and a native one refuses a pool. The converter asks each
 # build it finds (perfconv/clapinfo.py); this set is only for an engine whose build is not here or
-# not loadable here: the released builds of Octet, sfizz and Oscairn Analog (0.2.0 on) speak draft 5.
-NATIVE_CONTEXTS = frozenset({"org.oscairn.fm", "org.oscairn.sfizz", "org.oscairn.analog"})
+# not loadable here: the released builds of Octet, Oscairn Sampler and Oscairn Analog (0.2.0 on) speak draft 5.
+NATIVE_CONTEXTS = frozenset({"org.oscairn.fm", "org.oscairn.sampler", "org.oscairn.analog"})
 
 
 def _quoted(name):

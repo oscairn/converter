@@ -303,13 +303,13 @@ class Provider(unittest.TestCase):
         self.assertIn("<control> oscairn_profile=1 set_cc7=127\n", text)  # sfizz's volume at full: the part holds the Part Volume
         state, used = awm2.state("T", groups)
         self.assertEqual(used, [])
-        directory, library, base, patch = sfizz_fields(state)
-        self.assertEqual((directory, library, base), ("/x/s", "", ""))
+        directory, library, base, patch, bus = sfizz_fields(state)
+        self.assertEqual((directory, library, base, bus), ("/x/s", "", "", "0"))
         self.assertIn("sample=a b.wav", patch)
         self.assertIn("sample=sub/c.wav", patch)
 
     def test_packed_samples_resolve_through_the_user_library(self):
-        # sfizz state 2: with a base library, sample= paths are asset paths under it (RFC 0009: user
+        # state 4: with a base library, sample= paths are asset paths under it (RFC 0009: user
         # library files at <first 16 hex digits of the SHA-256>/<name>)
         with tempfile.TemporaryDirectory() as d:
             a, c = os.path.join(d, "a b.wav"), os.path.join(d, "c.wav")
@@ -319,7 +319,7 @@ class Provider(unittest.TestCase):
             groups = [({"transpose": 0}, [{"sample": a, "lokey": 1}, {"sample": c, "lokey": 2}, {"sample": a, "lokey": 3}])]
             state, used = awm2.state("T", groups, pack=True)
         ha, hc = (hashlib.sha256(x).hexdigest() for x in (b"A", b"C"))
-        directory, library, base, patch = sfizz_fields(state)
+        directory, library, base, patch, _ = sfizz_fields(state)
         self.assertEqual((directory, library, base), ("", "user", ""))
         self.assertIn(f"lokey=1 sample={ha[:16]}/a b.wav\n", patch)
         self.assertIn(f"lokey=2 sample={hc[:16]}/c.wav\n", patch)
@@ -330,18 +330,18 @@ class Provider(unittest.TestCase):
         groups = [({"transpose": 0}, [{"sample": "/w/a.wav", "lokey": 1}])]
         plain, _ = awm2.state("T", groups)
         snap, _ = awm2.state("T", groups, context="Pad é" + "x" * 70)
-        fields = sfizz_fields(snap, b"oscairn-sfizz-contexts-1\n", 8 * 6 + 1)
+        fields = sfizz_fields(snap, b"oscairn-sampler-contexts-3\n", 8 * 7 + 1)
         self.assertEqual(fields[:2], ["1", ("Pad é" + "x" * 70).encode()[:63].decode()])
-        self.assertEqual(fields[2:6], sfizz_fields(plain))
-        self.assertEqual(fields[6:48], [""] * 42)  # seven free slots
-        self.assertEqual(fields[48], "0" * 16)  # every channel plays slot 0
+        self.assertEqual(fields[2:7], sfizz_fields(plain))
+        self.assertEqual(fields[7:56], ["", "", "", "", "", "", "0"] * 7)  # seven free slots
+        self.assertEqual(fields[56], "0" * 16)  # every channel plays slot 0
 
     def test_part_without_regions_has_an_empty_patch(self):
-        self.assertEqual(awm2.state("T", [({"transpose": 0}, [])]), (b"oscairn-sfizz-2\n0\n\n0\n\n0\n\n0\n\n", []))
+        self.assertEqual(awm2.state("T", [({"transpose": 0}, [])]), (b"oscairn-sampler-4\n0\n\n0\n\n0\n\n0\n\n1\n0\n", []))
 
 
-def sfizz_fields(state, head=b"oscairn-sfizz-2\n", count=4):
-    """The fields of an "oscairn-sfizz-2" state (or another `head`), checking each length."""
+def sfizz_fields(state, head=b"oscairn-sampler-4\n", count=5):
+    """The fields of an "oscairn-sampler-4" state (or another `head`), checking each length."""
     assert state.startswith(head)
     at, out = len(head), []
     for _ in range(count):

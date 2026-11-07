@@ -1,4 +1,4 @@
-"""AWM2 and Drum Parts -> SFZ for Oscairn sfizz (org.oscairn.sfizz, the sfizz fork's plan).
+"""AWM2 and Drum Parts -> SFZ for Oscairn Sampler (org.oscairn.sampler, the sfizz fork's plan).
 
 One <group> per element (or drum key) with its waveform's regions clipped to the element's key
 and velocity range. Patches start with `<control> oscairn_profile=1`, under which the fork's
@@ -18,8 +18,8 @@ import os
 from . import controls, oscairn
 from .report import APPROXIMATED, Block, DROPPED, TODO, add
 
-PLUGIN_ID = "org.oscairn.sfizz"
-PLUGIN_FILE = "oscairn-sfizz.clap"
+PLUGIN_ID = "org.oscairn.sampler"
+PLUGIN_FILE = "oscairn-sampler.clap"
 # Filter codes the reference does not load (9, 20), passes untouched (18) or plays flat with the
 # filter gain only (21): the sfizz fork's decision 22. Codes 0-21 are written as stored.
 PASSING_FILTERS = {9: "does not load on the reference: passes the signal through",
@@ -251,7 +251,7 @@ def convert_elements(elements, section, waves, boxes=(), offsets=None):
                 src, _, ratio, bipolar, x = box
                 level += controls.offset(ELEMENT_LEVEL_SCALE, ratio, x or 0.0, bipolar)
                 add(section, APPROXIMATED, e1.label, f"Controller Set {k + 1} Switch",
-                    "an element level box, held at its source's position (Oscairn sfizz has no parameter a control "
+                    "an element level box, held at its source's position (Oscairn Sampler has no parameter a control "
                     "could move) by Part Volume's scale (not measured)" + ("" if x is not None else
                                                                           "; the source's resting position is not known: taken as 0"), ratio)
         level = min(127, max(0, round(level)))
@@ -347,7 +347,7 @@ def convert_drum(keys, section, waves):
 def sfz_text(title, groups, header=None, root=None):
     """The patch; with `root`, sample paths relative to it."""
     # The Part Volume is the Oscairn part's level, so sfizz's volume (CC 7, default 100: -4.15 dB) is at 127.
-    out = [f"// {title}", "// Written by performance-converter for Oscairn sfizz.", "<control> oscairn_profile=1 set_cc7=127"]
+    out = [f"// {title}", "// Written by performance-converter for Oscairn Sampler.", "<control> oscairn_profile=1 set_cc7=127"]
     if header:
         out += ["<global>"] + [f"{k}={v}" for k, v in header.items()]
     for g, regions in groups:
@@ -362,8 +362,8 @@ def sfz_text(title, groups, header=None, root=None):
 
 
 def state(title, groups, pack=False, context=None):
-    """The plugin's state ("oscairn-sfizz-2"), or with a `context` name its sound-contexts
-    snapshot ("oscairn-sfizz-contexts-1": that one sound in slot 0, every channel on it), and the
+    """The plugin's state ("oscairn-sampler-4"), or with a `context` name its sound-contexts
+    snapshot ("oscairn-sampler-contexts-3": that one sound in slot 0, every channel on it), and the
     assets it uses, [(reference, archive path,
     sample file)]. Without `pack`: the folder samples resolve from (the deepest one holding them
     all) and the patch with sample paths relative to it. With `pack`: each sample is an asset of
@@ -384,12 +384,13 @@ def state(title, groups, pack=False, context=None):
     # sfizz refuses a patch without regions, which would fail the whole Performance; an empty
     # patch loads and plays nothing
     text = sfz_text(title, groups, root=root or None) if samples else ""
-    patch = (root, library, "", text)  # directory, base library, base path (its root), patch
+    # directory, base library, base path (its root), patch, output bus (Main)
+    patch = (root, library, "", text, "0")
     if context is None:
-        head, fields = "oscairn-sfizz-2", patch
-    else:  # slots: used flag, name (under 64 bytes), the patch; seven free slots; each channel's slot
+        head, fields = "oscairn-sampler-4", patch
+    else:  # slots: used flag, name (under 64 bytes), the patch and its bus; seven free slots; each channel's slot
         name = context.encode()[:63].decode(errors="ignore")
-        head, fields = "oscairn-sfizz-contexts-1", ("1", name, *patch, *[""] * 42, "0" * 16)
+        head, fields = "oscairn-sampler-contexts-3", ("1", name, *patch, *(["", "", "", "", "", "", "0"] * 7), "0" * 16)
     out = head.encode() + b"\n"
     for field in fields:
         b = field.encode()
