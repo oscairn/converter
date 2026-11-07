@@ -63,17 +63,24 @@ class UserWaves(unittest.TestCase):
         self.assertEqual(skipped, [("190003-Waveform.wfm", 2, "compressed samples need a decoder")])
         entries = json.load(open(index))["waveforms"]
         self.assertEqual([(e["wave_select"], e["number"], e["name"]) for e in entries], [(25, 3, "Test Organ")])
+        # the loop (samples 21-39) moves 76 frames later, four whole loops, the least that makes
+        # 64; the file goes on with it for 64 frames past the new loop end
+        n = 40 + 76 + 64
         with wave.open(os.path.join(out, "samples", "190003-000.wav")) as w:
-            self.assertEqual((w.getframerate(), w.getnframes()), (44100, 40 + userwaves.LOOP_PAD))
-            got = struct.unpack("<%dh" % (40 + userwaves.LOOP_PAD), w.readframes(40 + userwaves.LOOP_PAD))
+            self.assertEqual((w.getframerate(), w.getnframes()), (44100, n))
+            got = struct.unpack("<%dh" % n, w.readframes(n))
         self.assertEqual(list(got[:40]), [v * 100 for v in self.first])
-        # after the loop end, the loop again from its start (samples 21-39, repeated)
-        self.assertEqual(list(got[40:]), [self.first[21 + k % 19] * 100 for k in range(userwaves.LOOP_PAD)])
+        self.assertEqual(list(got[40:]), [self.first[21 + k % 19] * 100 for k in range(n - 40)])
         with wave.open(os.path.join(out, "samples", "190003-001.wav")) as w:
             self.assertEqual(w.getnframes(), 16)  # no loop, nothing added
         sfz = open(os.path.join(out, entries[0]["sfz"])).read()
-        self.assertIn("loop_start=21 loop_end=39", sfz)
+        self.assertIn("loop_start=97 loop_end=115", sfz)
         self.assertIn("pan=-100", sfz)
+
+    def test_loop_shift(self):
+        self.assertEqual(userwaves.loop_shift(1000), 64)
+        self.assertEqual(userwaves.loop_shift(64), 64)
+        self.assertEqual(userwaves.loop_shift(19), 76)
 
     def test_index_feeds_the_wave_provider(self):
         from perfconv.waves import Waves

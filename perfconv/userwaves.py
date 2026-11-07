@@ -17,10 +17,11 @@ Files (macOS, under /Library/Yamaha/Expanded Softsynth Plugin for MONTAGE M/):
   samples are 16-bit big-endian.
 
 Linear keybanks are written as WAV; compressed ones are reported (they need a decoder, see the
-README's open decisions). A looped keybank's WAV goes on for LOOP_PAD frames after its loop end,
-repeating the loop's start: an SFZ player interpolating near the loop end reads past it and must
-find what the loop plays next, not the end of the file (a click at every pass otherwise).
-loop_end stays on the keybank's last sample.
+README's open decisions). A looped keybank's loop is written loop_shift() frames later in a WAV
+that goes on with the loop cyclically for LOOP_PAD frames past the new loop end: an SFZ player
+interpolating near the loop point reads a few frames on each side, and must find the loop's own
+frames there, not the end of the file after the loop end or the frames before the loop after its
+start (a click at every pass otherwise). The first pass plays what looping played before.
 """
 import json
 import os
@@ -30,6 +31,11 @@ import wave
 
 DEFAULT_ROOT = "/Library/Yamaha/Expanded Softsynth Plugin for MONTAGE M"
 LOOP_PAD = 64  # frames; sfizz's interpolators read at most this far from a position
+
+
+def loop_shift(length):
+    """Frames a loop of `length` frames moves: LOOP_PAD, or the whole loops that make at least that."""
+    return LOOP_PAD if length >= LOOP_PAD else length * -(-LOOP_PAD // length)
 
 
 def msgpack(data):
@@ -159,9 +165,11 @@ def extract(root, out):
                     skipped.append((fname, k, "no storage item"))
                     continue
                 pcm = read_linear(storage, where["address"], kb["start"], kb["samples"])
+                shift = 0
                 if not kb["noloop"]:
                     loop = [pcm[i:i + 2] for i in range(2 * kb["loop_start"], len(pcm), 2)]
-                    pcm += b"".join(loop[k % len(loop)] for k in range(LOOP_PAD))
+                    shift = loop_shift(len(loop))
+                    pcm += b"".join(loop[k % len(loop)] for k in range(shift + LOOP_PAD))
                 wav = f"{select:02X}{number:04X}-{k:03d}.wav"
                 with wave.open(os.path.join(out, "samples", wav), "wb") as w:
                     w.setnchannels(1)
@@ -175,7 +183,8 @@ def extract(root, out):
                 if kb["pan"] != 64:
                     r.append(f"pan={max(-100, min(100, round((kb['pan'] - 64) / 63 * 100)))}")
                 if not kb["noloop"]:
-                    r += ["loop_mode=loop_continuous", f"loop_start={kb['loop_start']}", f"loop_end={kb['samples'] - 1}"]
+                    r += ["loop_mode=loop_continuous", f"loop_start={kb['loop_start'] + shift}",
+                          f"loop_end={kb['samples'] - 1 + shift}"]
                 regions.append("<region> " + " ".join(r))
             if not regions:
                 continue
