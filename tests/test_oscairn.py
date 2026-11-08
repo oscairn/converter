@@ -42,7 +42,7 @@ class Documents(unittest.TestCase):
                                        oscairn.wire("audio", 1, "node-1", "output", True)],
                                       [oscairn.part(1, "Lead", ["node-1"], [oscairn.zone((36, 60), (1, 127))])])
         folder = os.path.join(self.tmp.name, "P.oscairn")
-        oscairn.write_item(folder, doc, {"node-1": oscairn.NodeState("org.oscairn.fm", "octet-contexts 1\n")}, "performance.json")
+        oscairn.write_item(folder, doc, {"node-1": oscairn.NodeState("org.oscairn.fm", "oscairn-fm-contexts 2\n")}, "performance.json")
         return folder
 
     def test_content_hash_as_the_reader_recomputes_it(self):
@@ -103,7 +103,7 @@ class Documents(unittest.TestCase):
                 native = plugins.contexts.get(pid, pid in oscairn.NATIVE_CONTEXTS)
                 self.assertEqual(ns.pool, bool(instrument) and not native, (engine, pid))
                 if pid == "org.oscairn.fm":  # Octet hosts its own contexts: its snapshot, no pool
-                    self.assertTrue(ns.state.startswith("octet-contexts 1\n"))
+                    self.assertTrue(ns.state.startswith("oscairn-fm-contexts 2\n"))
                 if pid == "org.oscairn.sampler":  # pooled, each instance takes the plain state
                     self.assertTrue(ns.state.startswith(b"oscairn-sampler-4\n" if ns.pool else b"oscairn-sampler-contexts-3\n"))
 

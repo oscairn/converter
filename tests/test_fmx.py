@@ -98,7 +98,7 @@ class State(unittest.TestCase):
     def test_patch_text(self):
         text = fmx.patch_text({5: 1, 61: 500, 130: 0.25}, "Brass")
         lines = text.splitlines()
-        self.assertEqual(lines[0], "oscairn-fm-state 1")
+        self.assertEqual(lines[0], "oscairn-fm-state 2")
         self.assertEqual(lines[1], "name " + b"Brass     ".hex())
         self.assertIn("p 5 1", lines)
         self.assertIn("p 130 0.25", lines)
@@ -110,11 +110,11 @@ class State(unittest.TestCase):
     def test_snapshot_counts_its_lines(self):
         snap = fmx.snapshot({5: 1, 61: 500}, "Brass", "Brass Part")
         lines = snap.splitlines()
-        self.assertEqual(lines[0], "octet-contexts 1")
+        self.assertEqual(lines[0], "oscairn-fm-contexts 2")
         _, c, name, count = lines[1].split()
         self.assertEqual(c, "0")
         self.assertEqual(bytes.fromhex(name).decode(), "Brass Part")
-        self.assertEqual(lines[2:2 + int(count)][0], "oscairn-fm-state 1")
+        self.assertEqual(lines[2:2 + int(count)][0], "oscairn-fm-state 2")
         self.assertEqual(lines[2 + int(count)], "channels " + " ".join(["0"] * 16))
 
 

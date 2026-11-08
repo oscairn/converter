@@ -366,8 +366,9 @@ def voice_name(name):
 
 
 def patch_text(values, name):
-    """Octet's patch text ("oscairn-fm-state 1"); parameters left out take Octet's defaults."""
-    lines = ["oscairn-fm-state 1", "name " + voice_name(name).encode("ascii").hex()]
+    """Octet's patch text ("oscairn-fm-state 2"); parameters left out take Octet's defaults (the
+    Output Bus, 134, is Main)."""
+    lines = ["oscairn-fm-state 2", "name " + voice_name(name).encode("ascii").hex()]
     for pid in sorted(values):
         v = values[pid]
         lines.append(f"p {pid} {int(v) if float(v).is_integer() else repr(float(v))}")
@@ -375,8 +376,8 @@ def patch_text(values, name):
 
 
 def snapshot(values, name, context_name):
-    """The plugin's state as Oscairn saves it ("octet-contexts 1"): one sound context, every
+    """The plugin's state as Oscairn saves it ("oscairn-fm-contexts 2"): one sound context, every
     channel on it."""
     text = patch_text(values, name)
     hex_name = context_name.encode("utf-8")[:63].hex() or "-"
-    return f"octet-contexts 1\ncontext 0 {hex_name} {text.count(chr(10))}\n{text}channels {' '.join(['0'] * 16)}\n"
+    return f"oscairn-fm-contexts 2\ncontext 0 {hex_name} {text.count(chr(10))}\n{text}channels {' '.join(['0'] * 16)}\n"
