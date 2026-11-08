@@ -105,12 +105,15 @@ EG = ["Attack Time", "Decay Time", "Sustain Level", "Release Time"]
 LFO = ["Wave", "Speed", "Key On Reset", "Phase", "Delay Time", "Fade In Time"]
 
 
+CONTEXTS = 16  # the plugin's sound contexts (0.4): its snapshot has a line for each
+
+
 def snapshot(state, name):
     """The plugin's sound-contexts snapshot as it saves one ("oscairn-analog-sounds-2"): the
     patch state as its one sound, its Output Bus Main (0), then the patch in hex, every channel on
-    it, the other seven slots free."""
+    it, the other slots free."""
     from .oscairn import _quoted
-    return (f"oscairn-analog-sounds-2\n1 {_quoted(name)} 0 {state.hex()}\n" + "0\n" * 7 + "0 " * 16 + "\n").encode()
+    return (f"oscairn-analog-sounds-2\n1 {_quoted(name)} 0 {state.hex()}\n" + "0\n" * (CONTEXTS - 1) + "0 " * 16 + "\n").encode()
 
 
 def convert(a, pb, section, portamento_master, name):

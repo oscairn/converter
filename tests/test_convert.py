@@ -342,7 +342,7 @@ class Versions(Cli):
                     used, name, bus, patch = lines[1].split(" ")
                     self.assertEqual((used, name, bus), ("1", '"Lead"', "0"))
                     self.assertTrue(bytes.fromhex(patch).startswith(b"sub3"))
-                    self.assertEqual(lines[2:], ["0"] * 7 + ["0 " * 16, ""])
+                    self.assertEqual(lines[2:], ["0"] * 15 + ["0 " * 16, ""])  # Oscairn Analog 0.4 has 16 sounds
 
     def test_a_build_that_cannot_be_loaded_takes_the_given_version(self):
         plugins = os.path.join(self.tmp.name, "plugins")
