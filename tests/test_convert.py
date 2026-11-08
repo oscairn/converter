@@ -308,11 +308,11 @@ class Versions(Cli):
                     state = z.read(f"{item}nodes/{key}/{'0/' if pooled else ''}state/state.clap")
                 if pooled:
                     self.assertTrue(state.startswith(b"sub3"))
-                else:  # the plugin's own snapshot: the patch, in hex, as its one sound, every channel on it
+                else:  # the plugin's own snapshot: the patch, on Main, in hex, as its one sound, every channel on it
                     lines = state.decode().split("\n")
-                    self.assertEqual(lines[0], "oscairn-analog-sounds-1")
-                    used, name, patch = lines[1].split(" ")
-                    self.assertEqual((used, name), ("1", '"Lead"'))
+                    self.assertEqual(lines[0], "oscairn-analog-sounds-2")
+                    used, name, bus, patch = lines[1].split(" ")
+                    self.assertEqual((used, name, bus), ("1", '"Lead"', "0"))
                     self.assertTrue(bytes.fromhex(patch).startswith(b"sub3"))
                     self.assertEqual(lines[2:], ["0"] * 7 + ["0 " * 16, ""])
 

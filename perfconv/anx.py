@@ -106,10 +106,11 @@ LFO = ["Wave", "Speed", "Key On Reset", "Phase", "Delay Time", "Fade In Time"]
 
 
 def snapshot(state, name):
-    """The plugin's sound-contexts snapshot as it saves one ("oscairn-analog-sounds-1"): the
-    patch state as its one sound, in hex, every channel on it, the other seven slots free."""
+    """The plugin's sound-contexts snapshot as it saves one ("oscairn-analog-sounds-2"): the
+    patch state as its one sound, its Output Bus Main (0), then the patch in hex, every channel on
+    it, the other seven slots free."""
     from .oscairn import _quoted
-    return (f"oscairn-analog-sounds-1\n1 {_quoted(name)} {state.hex()}\n" + "0\n" * 7 + "0 " * 16 + "\n").encode()
+    return (f"oscairn-analog-sounds-2\n1 {_quoted(name)} 0 {state.hex()}\n" + "0\n" * 7 + "0 " * 16 + "\n").encode()
 
 
 def convert(a, pb, section, portamento_master, name):
