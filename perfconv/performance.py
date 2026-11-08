@@ -15,10 +15,12 @@ class Plugins:
     """Where the engines are installed on this machine (pathHint) and their versions: {plugin ID:
     version} as the builds declare them (cli reads them, perfconv/clapinfo.py). `packed`: the
     archive carries the builds, so a hint names only the bundle, never a folder on this machine.
-    `contexts`: {plugin ID: whether its build hosts its own sound contexts}, as the builds declare it."""
+    `contexts`: {plugin ID: whether its build hosts its own sound contexts}, as the builds declare it.
+    `outputs`: {plugin ID: its audio outputs}, as the builds declare them."""
 
-    def __init__(self, paths=None, versions=None, packed=False, contexts=None):
+    def __init__(self, paths=None, versions=None, packed=False, contexts=None, outputs=None):
         self.paths, self.versions, self.packed, self.contexts = paths or {}, versions or {}, packed, contexts or {}
+        self.outputs = outputs or {}
 
     def version(self, plugin_id):
         return self.versions.get(plugin_id, RELEASED.get(plugin_id, DEFAULT_VERSION))
@@ -241,7 +243,7 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
                 (" with the arpeggiator" if arp_part else "")
             key = f"node-{len(nodes) + 1}"
             nodes.append(oscairn.node(key, unique(pname), plugin_id, plugins.version(plugin_id), plugins.hint(plugin_id),
-                                      assets=node_assets))
+                                      assets=node_assets, outputs=plugins.outputs.get(plugin_id)))
             states[key] = ns
             if arp_part:
                 # The Part's note limits and Note Shift act on what its arpeggio plays (measured: every
@@ -252,7 +254,7 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
             chain.append(key)
             skey = f"node-{len(snodes) + 1}"
             snodes.append(oscairn.node(skey, pname, plugin_id, plugins.version(plugin_id), plugins.hint(plugin_id),
-                                       assets=node_assets))
+                                       assets=node_assets, outputs=plugins.outputs.get(plugin_id)))
             sstates[skey] = ns
             if with_effects:
                 for label, text in effects.part(sec, p, pb):

@@ -191,11 +191,22 @@ static uint32_t capacity(const P *p) {
 #endif
 }
 static const void *contexts[7] = {(void *)capacity};
+#ifdef BUSES
+typedef struct { uint32_t id; char name[256]; uint32_t flags, channel_count; const char *port_type; uint32_t in_place_pair; } I;
+static uint32_t port_count(const P *p, bool input) { return input ? 0 : 1 + BUSES; }
+static bool port_get(const P *p, uint32_t i, bool input, I *info) {
+    if (input || i > BUSES) return false;
+    memset(info, 0, sizeof *info); info->id = i; info->flags = i == 0; info->channel_count = 2; return true; }
+static const void *audio_ports[2] = {(void *)port_count, (void *)port_get};
+#endif
 static bool plugin_init(const P *p) { return true; }
 static void destroy(const P *p) {}
 static const void *get_extension(const P *p, const char *id) {
 #ifdef CONTEXTS
     if (strcmp(id, "oscairn.sound-contexts/draft-5") == 0) return contexts;
+#endif
+#ifdef BUSES
+    if (strcmp(id, "clap.audio-ports") == 0) return audio_ports;
 #endif
     return 0;
 }
@@ -256,6 +267,23 @@ class Versions(Cli):
         self.assertEqual({f: clapinfo.descriptors(os.path.join(d, f))["org.oscairn.fm"]["contexts"]
                           for f in ("none.clap", "empty.clap", "eight.clap")},
                          {"none.clap": False, "empty.clap": False, "eight.clap": True})
+
+    @unittest.skipUnless(shutil.which("cc"), "needs a C compiler")
+    def test_an_instrument_node_lists_every_audio_output_its_build_declares(self):
+        main = {"id": 0, "channels": 2, "flags": 1}
+        for defines, outputs in (([], [main]), (["BUSES=2"], [main, {"id": 1, "channels": 2, "flags": 0},
+                                                              {"id": 2, "channels": 2, "flags": 0}])):
+            with self.subTest(defines=defines):
+                plugins = os.path.join(self.tmp.name, "plugins")
+                shutil.rmtree(plugins, ignore_errors=True)
+                build_fake_clap(plugins, "oscairn-fm.clap", "CONTEXTS=8", *defines)
+                self.write("400001-Performance.pfm", fx.performance(fx.part(2, "FM")))
+                _, out = self.run_cli("--plugin-dir", plugins)
+                with zipfile.ZipFile(os.path.join(out, "Converted Performances.olib")) as z:
+                    item = next(n for n in z.namelist() if n.endswith("/performance.json"))
+                    doc = json.loads(z.read(item))
+                node = next(n for n in doc["nodes"] if n["plugin"]["id"] == "org.oscairn.fm")
+                self.assertEqual(node["outputs"], outputs)
 
     @unittest.skipUnless(shutil.which("cc"), "needs a C compiler")
     def test_a_build_that_writes_to_stdout_or_exits_is_read_or_given_up(self):

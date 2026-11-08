@@ -1,5 +1,6 @@
-"""The plugin IDs and versions a CLAP build declares, read from its plugin factory, and whether each
-plugin hosts its own sound contexts (Oscairn's oscairn.sound-contexts/draft-5 with a capacity).
+"""The plugin IDs and versions a CLAP build declares, read from its plugin factory, whether each
+plugin hosts its own sound contexts (Oscairn's oscairn.sound-contexts/draft-5 with a capacity), and
+its audio outputs.
 
 Loading a build runs its code, so `descriptors` does it in a child process with a timeout and
 its output captured; `python3 perfconv/clapinfo.py BUILD` prints them as JSON.
@@ -34,6 +35,16 @@ _PLUGIN_CALL = ctypes.CFUNCTYPE(ctypes.c_bool, ctypes.c_void_p)
 _PLUGIN_EXT = ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_void_p, ctypes.c_char_p)
 _CAPACITY = ctypes.CFUNCTYPE(ctypes.c_uint32, ctypes.c_void_p)
 SOUND_CONTEXTS = b"oscairn.sound-contexts/draft-5"
+AUDIO_PORTS = b"clap.audio-ports"
+
+
+class _PortInfo(ctypes.Structure):  # clap_audio_port_info_t
+    _fields_ = [("id", ctypes.c_uint32), ("name", ctypes.c_char * 256), ("flags", ctypes.c_uint32),
+                ("channel_count", ctypes.c_uint32), ("port_type", ctypes.c_char_p), ("in_place_pair", ctypes.c_uint32)]
+
+
+_PORT_COUNT = ctypes.CFUNCTYPE(ctypes.c_uint32, ctypes.c_void_p, ctypes.c_bool)
+_PORT_GET = ctypes.CFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_uint32, ctypes.c_bool, ctypes.POINTER(_PortInfo))
 
 
 class _Host(ctypes.Structure):  # clap_host_t: offers no extensions, ignores requests
@@ -46,21 +57,40 @@ _host_ext, _host_call = _HOST_EXT(lambda h, i: None), _HOST_CALL(lambda h: None)
 _HOST = _Host(_Version(1, 2, 0), None, b"performance-converter", b"", b"", b"0", _host_ext, _host_call, _host_call, _host_call)
 
 
-def _contexts(factory, plugin_id):
-    """Whether the plugin offers oscairn.sound-contexts/draft-5 with a capacity, as Oscairn reads it."""
+def _outputs(plugin, get_extension):
+    """The audio outputs after init, [{"id", "channels", "flags"}] as a Performance lists them; None
+    without the audio-ports extension."""
+    ext = get_extension(plugin, AUDIO_PORTS)
+    if not ext:
+        return None
+    funcs = ctypes.cast(ext, ctypes.POINTER(ctypes.c_void_p))
+    out = []
+    for i in range(_PORT_COUNT(funcs[0])(plugin, False)):
+        info = _PortInfo()
+        if not _PORT_GET(funcs[1])(plugin, i, False, ctypes.byref(info)):
+            raise ValueError(f"audio output {i} cannot be read")
+        out.append({"id": info.id, "channels": info.channel_count, "flags": info.flags})
+    return out
+
+
+def _probe(factory, plugin_id):
+    """(whether the plugin offers oscairn.sound-contexts/draft-5 with a capacity, as Oscairn reads
+    it; its audio outputs, or None)."""
     funcs = ctypes.cast(factory, ctypes.POINTER(ctypes.c_void_p))
     if not funcs[2]:
-        return False
+        return False, None
     plugin = _CREATE(funcs[2])(factory, ctypes.addressof(_HOST), plugin_id)
     if not plugin:
-        return False
+        return False, None
     # clap_plugin_t: desc, plugin_data, init, destroy, ..., get_extension (10)
     pf = ctypes.cast(plugin, ctypes.POINTER(ctypes.c_void_p))
     try:
         if not _PLUGIN_CALL(pf[2])(plugin):
-            return False
-        ext = _PLUGIN_EXT(pf[10])(plugin, SOUND_CONTEXTS)
-        return bool(ext) and _CAPACITY(ctypes.cast(ext, ctypes.POINTER(ctypes.c_void_p))[0])(plugin) > 0
+            return False, None
+        get_extension = _PLUGIN_EXT(pf[10])
+        ext = get_extension(plugin, SOUND_CONTEXTS)
+        contexts = bool(ext) and _CAPACITY(ctypes.cast(ext, ctypes.POINTER(ctypes.c_void_p))[0])(plugin) > 0
+        return contexts, _outputs(plugin, get_extension)
     finally:
         _HOST_CALL(pf[3])(plugin)
 
@@ -77,7 +107,7 @@ def _binary(build):
 
 
 def read(build):
-    """{plugin ID: {"version", "contexts"}} in this process (it runs the build's code)."""
+    """{plugin ID: {"version", "contexts", "outputs"}} in this process (it runs the build's code)."""
     lib = ctypes.CDLL(_binary(build), mode=ctypes.RTLD_LOCAL)
     entry = _Entry.in_dll(lib, "clap_entry")
     if not entry.init(os.path.abspath(build).encode()):
@@ -92,8 +122,9 @@ def read(build):
         for i in range(count(factory)):
             d = get(factory, i)
             if d:
+                contexts, outputs = _probe(factory, d.contents.id)
                 out[d.contents.id.decode()] = {"version": (d.contents.version_ or b"").decode(),
-                                               "contexts": _contexts(factory, d.contents.id)}
+                                               "contexts": contexts, "outputs": outputs}
         return out
     finally:
         entry.deinit()
@@ -112,7 +143,7 @@ def _limit():
 
 
 def descriptors(build, timeout=20):
-    """{plugin ID: {"version", "contexts"}} a build declares, read in a child process; None if it cannot be loaded
+    """{plugin ID: {"version", "contexts", "outputs"}} a build declares, read in a child process; None if it cannot be loaded
     here (another platform's build, a crash, a hang). The reason goes to stderr."""
     try:
         r = subprocess.run([sys.executable, "-I", os.path.abspath(__file__), build], capture_output=True,

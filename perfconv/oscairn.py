@@ -30,12 +30,17 @@ def pads():
                                   for i in range(16)] for b in range(8)]}
 
 
-def node(key, name, plugin_id, version, path_hint, note_effect=False, assets=(), role=None):
+MAIN_OUTPUT = [{"id": 0, "channels": 2, "flags": 1}]  # one stereo main output
+
+
+def node(key, name, plugin_id, version, path_hint, note_effect=False, assets=(), role=None, outputs=None):
     """A plugin node: an instrument (notes in, stereo out) or a note effect (notes in and out).
-    `role`: RFC 0016's node role (insertion-a, part-eq, reverb, arpeggiator ...) or None."""
+    `role`: RFC 0016's node role (insertion-a, part-eq, reverb, arpeggiator ...) or None.
+    `outputs`: an instrument's audio outputs as its build declares them (Oscairn refuses a node
+    whose list differs; wires use the first, its main output); None: MAIN_OUTPUT."""
     n = {"key": key, "name": name,
          "plugin": {"format": "clap", "id": plugin_id, "version": version, "pathHint": path_hint},
-         "engine": key, "inputs": [], "outputs": [] if note_effect else [{"id": 0, "channels": 2, "flags": 1}],
+         "engine": key, "inputs": [], "outputs": [] if note_effect else [dict(o) for o in outputs or MAIN_OUTPUT],
          "noteInputs": 1, "noteOutputs": 1 if note_effect else 0, "assets": list(assets), "enabled": True,
          "sound": None}  # an instance of its own: no parts share one (RFC 0021 slice 3)
     if role:
