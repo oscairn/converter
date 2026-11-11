@@ -369,6 +369,18 @@ class Provider(unittest.TestCase):
         self.assertEqual(used, [({"library": "user", "path": f"{ha[:16]}/a b.wav", "sha256": ha}, f"Assets/{ha[:16]}/a b.wav", a),
                                 ({"library": "user", "path": f"{hc[:16]}/c.wav", "sha256": hc}, f"Assets/{hc[:16]}/c.wav", c)])
 
+    def test_samples_can_resolve_through_another_asset_library(self):
+        with tempfile.TemporaryDirectory() as d:
+            a = os.path.join(d, "a.wav")
+            with open(a, "wb") as f:
+                f.write(b"A")
+            state, used = awm2.state("T", [({"transpose": 0}, [{"sample": a, "lokey": 1}])], pack="local.samples")
+        h = hashlib.sha256(b"A").hexdigest()
+        directory, library, base, patch, _ = sfizz_fields(state)
+        self.assertEqual((directory, library, base), ("", "local.samples", ""))
+        self.assertIn(f"lokey=1 sample={h[:16]}/a.wav\n", patch)
+        self.assertEqual(used, [({"library": "local.samples", "path": f"{h[:16]}/a.wav", "sha256": h}, f"Assets/{h[:16]}/a.wav", a)])
+
     def test_contexts_snapshot_holds_the_state_as_its_one_sound(self):
         groups = [({"transpose": 0}, [{"sample": "/w/a.wav", "lokey": 1}])]
         plain, _ = awm2.state("T", groups)

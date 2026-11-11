@@ -53,7 +53,8 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
     """Returns (report, performance (doc, node states) or None, [sound (doc, node states)],
     {archive path: bytes, or the file to copy} of the assets its nodes use). `arps`: an
     arp.Library, or None to leave arpeggios out (reported). `with_effects` False leaves effects
-    out (reported), for comparisons. `pack_samples`: sample Parts' samples become assets."""
+    out (reported), for comparisons. `pack_samples`: sample Parts' samples become assets (of the
+    asset library it names, when a string)."""
     perf = pfm.read(data)
     c = perf["common"]
     name = pfm.decode(c["name"], "common.name") or os.path.basename(source)

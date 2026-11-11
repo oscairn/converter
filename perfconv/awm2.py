@@ -393,18 +393,18 @@ def state(title, groups, pack=False, context=None):
     assets it uses, [(reference, archive path,
     sample file)]. Without `pack`: the folder samples resolve from (the deepest one holding them
     all) and the patch with sample paths relative to it. With `pack`: each sample is an asset of
-    the user library (`<hash>/<name>`, RFC 0009), the state's base is that library's root and the
-    patch names the samples by those paths, which sfizz resolves through Oscairn's assets."""
+    the user library (`<hash>/<name>`, RFC 0009), or of the asset library `pack` names when it is a
+    string, the state's base is that library's root and the patch names the samples by those
+    paths, which sfizz resolves through Oscairn's assets."""
     samples = [r["sample"] for _, rs in groups for r in rs]
     used, library, root = [], "", ""
     if pack and samples:
-        refs = {}
+        refs, library = {}, pack if isinstance(pack, str) else "user"
         for x in dict.fromkeys(samples):
-            ref, at = oscairn.file_asset(x)
+            ref, at = oscairn.file_asset(x, library)
             refs[x] = ref["path"]
             used.append((ref, at, x))
         groups = [(g, [{**r, "sample": refs[r["sample"]]} for r in rs]) for g, rs in groups]
-        library = "user"
     elif samples:
         root = os.path.commonpath([os.path.dirname(x) for x in samples])
     # sfizz refuses a patch without regions, which would fail the whole Performance; an empty

@@ -65,13 +65,13 @@ def asset(file_name, data):
 _digests = {}
 
 
-def file_asset(path):
-    """asset() for a file on disk, hashed once per run."""
+def file_asset(path, library="user"):
+    """asset() for a file on disk, hashed once per run; `library`: the asset library it is in."""
     if path not in _digests:
         _digests[path] = _sha256_file(path)
     h = _digests[path]
     name = _UNSAFE.sub("_", os.path.basename(path)).lstrip(".") or "sample"
-    return {"library": "user", "path": f"{h[:16]}/{name}", "sha256": h}, f"Assets/{h[:16]}/{name}"
+    return {"library": library, "path": f"{h[:16]}/{name}", "sha256": h}, f"Assets/{h[:16]}/{name}"
 
 
 def wire(kind, part, src, dst, fader, level=1, pan=0, mute=False, zones=(), send=0):
@@ -258,7 +258,9 @@ def _item_files(root, item_path):
         path = os.path.join(root, item_path, doc)
         if os.path.isfile(path):
             with open(path, encoding="utf-8") as f:
-                out += ["Assets/" + a["path"] for n in json.load(f).get("nodes", []) for a in n.get("assets", [])]
+                # only the user library's: another library's files are installed from its own package
+                out += ["Assets/" + a["path"] for n in json.load(f).get("nodes", []) for a in n.get("assets", [])
+                        if a.get("library", "user") == "user"]
     return sorted(set(out))
 
 

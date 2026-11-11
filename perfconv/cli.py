@@ -98,6 +98,9 @@ def main(argv=None):
                    help="carry the engines' builds (from --plugin-dir or the standard CLAP folders) in the archive")
     c.add_argument("--pack-samples", action="store_true",
                    help="carry sample Parts' samples in the archive as assets, for a library that plays on any device")
+    c.add_argument("--sample-library", metavar="ID",
+                   help="make sample Parts' samples assets of a local asset library with this ID, written to "
+                        "DIR/sample-library/ for packing as an asset package; the archive does not carry them")
     c.add_argument("--no-archive", action="store_true", help="write the library folder only")
     c.add_argument("--limit", type=int, help="convert at most this many performances")
     args = ap.parse_args(argv)
@@ -126,12 +129,19 @@ def main(argv=None):
                 data = fh.read()
             rep, (doc, states), sounds, assets = performance.convert(data, f, waves, plugins, os.path.join(out, "sfz"), arps,
                                                                      with_effects=not args.no_effects,
-                                                                     pack_samples=args.pack_samples)
+                                                                     pack_samples=args.sample_library or args.pack_samples)
             for path, blob in assets.items():
-                target = os.path.join(staging, path)
+                sample = isinstance(blob, str)
+                target = (os.path.join(out, "sample-library", path.removeprefix("Assets/")) if sample and args.sample_library
+                          else os.path.join(staging, path))
                 if not os.path.exists(target):
                     os.makedirs(os.path.dirname(target), exist_ok=True)
-                    if isinstance(blob, str):  # a sample file
+                    if sample and args.sample_library:
+                        try:
+                            os.link(blob, target)  # the library can be large: no second copy where a link will do
+                        except OSError:
+                            shutil.copyfile(blob, target)
+                    elif sample:
                         shutil.copyfile(blob, target)
                     else:
                         with open(target, "wb") as fh:

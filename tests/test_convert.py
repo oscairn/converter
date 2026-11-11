@@ -135,6 +135,29 @@ class Samples(Cli):
         self.assertEqual(len(sfizz), 4)  # both parts, in the Performance and in their Sounds
         self.assertTrue(all(n["assets"] == [ref] for n in sfizz))
 
+    def test_sample_library_references_them_and_leaves_them_out_of_the_archive(self):
+        waves_dir, samples = os.path.join(self.tmp.name, "sfz"), os.path.join(self.tmp.name, "samples")
+        os.makedirs(waves_dir)
+        os.makedirs(samples)
+        with open(os.path.join(waves_dir, "0006 Wave.sfz"), "w") as f:
+            f.write("<region> sample=../samples/low.wav lokey=0 hikey=127 pitch_keycenter=60\n")
+        with open(os.path.join(samples, "low.wav"), "wb") as f:
+            f.write(b"RIFFlow")
+        self.write("400001-Performance.pfm", fx.performance(fx.part(0, "PCM")))
+        _, out = self.run_cli("--waves", waves_dir, "--sample-library", "local.samples")
+        h = hashlib.sha256(b"RIFFlow").hexdigest()
+        ref = {"library": "local.samples", "path": f"{h[:16]}/low.wav", "sha256": h}
+        with open(os.path.join(out, "sample-library", h[:16], "low.wav"), "rb") as f:
+            self.assertEqual(f.read(), b"RIFFlow")
+        with zipfile.ZipFile(os.path.join(out, "Converted Performances.olib")) as z:
+            manifest = json.loads(z.read("library.json"))
+            self.assertFalse([n for n in z.namelist() if n.startswith("Assets/")])
+            docs = [json.loads(z.read(i["path"] + ("/performance.json" if i["kind"] == "performance" else "/sound.json")))
+                    for i in manifest["items"]]
+        sfizz = [n for d in docs for n in d["nodes"] if n["plugin"]["id"] == "org.oscairn.sampler"]
+        self.assertEqual(len(sfizz), 2)  # the part, in the Performance and in its Sound
+        self.assertTrue(all(n["assets"] == [ref] for n in sfizz))
+
     def test_a_packed_archive_holds_no_path_of_this_machine(self):
         waves_dir, samples, plugins = (os.path.join(self.tmp.name, d) for d in ("sfz", "samples", "plugins"))
         for d in (waves_dir, samples, plugins):
