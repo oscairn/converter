@@ -79,6 +79,11 @@ def pins(overrides):
     return out
 
 
+LOCAL_WARNING = ("warning: --plugin-dir/--pack-plugins: this library uses local, self-signed plugin builds and is for "
+                 "testing only. A library of real sounds names the published, signed packages (--published, the "
+                 "default) or carries them (--pack-published).")
+
+
 def main(argv=None):
     try:
         return _main(argv)
@@ -110,7 +115,8 @@ def _main(argv=None):
                    help="the repository's root key, trusted (default: the official repository's)")
     c.add_argument("--package-cache", default="~/.cache/performance-converter", metavar="DIR",
                    help="where package files are kept by their hash")
-    c.add_argument("--plugin-dir", action="append", default=[], help="a folder holding the engines' .clap files")
+    c.add_argument("--plugin-dir", action="append", default=[],
+                   help="testing only: a folder holding local builds of the engines' .clap files")
     c.add_argument("--plugin-version", action="append", default=[], metavar="ID=VERSION",
                    help="pin a plugin's published version; with local builds, the version of one not here or not loadable")
     c.add_argument("--factory-arps", default=arp.FACTORY, metavar="DIR",
@@ -120,7 +126,7 @@ def _main(argv=None):
     c.add_argument("--no-arps", action="store_true", help="leave arpeggios out (reported)")
     c.add_argument("--no-effects", action="store_true", help="leave effects out (reported), as for comparisons")
     c.add_argument("--pack-plugins", action="store_true",
-                   help="carry the engines' builds (from --plugin-dir or the standard CLAP folders) in the archive")
+                   help="testing only: carry local builds (from --plugin-dir or the standard CLAP folders) in the archive")
     c.add_argument("--pack-samples", action="store_true",
                    help="carry sample Parts' samples in the archive as assets, for a library that plays on any device")
     c.add_argument("--sample-library", metavar="ID",
@@ -146,6 +152,7 @@ def _main(argv=None):
     if args.plugin_dir or args.pack_plugins:
         if args.published or args.pack_published:
             ap.error("--plugin-dir and --pack-plugins (local builds, for testing) go with neither --published nor --pack-published")
+        print(LOCAL_WARNING, file=sys.stderr)
         found = find_plugins(args.plugin_dir)
         versions, contexts, outputs = plugin_versions(found, args.plugin_version)
         plugins = performance.Plugins(found, versions, packed=args.pack_plugins, contexts=contexts, outputs=outputs)

@@ -131,6 +131,14 @@ class Published(unittest.TestCase):
         self.assertEqual(z.read("Licenses/org.oscairn.fm/SOURCE"), b"https://example.invalid/src v0.4.2\n")
         self.assertTrue(all(n["plugin"]["pathHint"] == n["plugin"]["pathHint"].rsplit("/", 1)[-1] for n in doc["nodes"]))
 
+    def test_local_builds_are_marked_for_testing(self):
+        with open(os.path.join(self.src, "400001-Performance.pfm"), "wb") as f:
+            f.write(pfm.write(fx.performance(fx.part(2, "FM"))))
+        err = io.StringIO()
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+            cli.main(["convert", self.src, "--out", os.path.join(self.tmp.name, "out"), "--plugin-dir", self.tmp.name])
+        self.assertIn("local, self-signed plugin builds and is for testing only", err.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()
