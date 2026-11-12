@@ -131,6 +131,29 @@ class Published(unittest.TestCase):
         self.assertEqual(z.read("Licenses/org.oscairn.fm/SOURCE"), b"https://example.invalid/src v0.4.2\n")
         self.assertTrue(all(n["plugin"]["pathHint"] == n["plugin"]["pathHint"].rsplit("/", 1)[-1] for n in doc["nodes"]))
 
+    def test_the_library_names_the_repository_of_each_plugin_on_the_web(self):
+        web = "https://packages.example.org/test"
+
+        def urlopen(url, timeout=None):  # the fixture as a web host: its files, and its blobs at the blob base
+            for base, folder in ((web + "/", REPOSITORY), ("https://example.invalid/blobs-", os.path.join(REPOSITORY, "blobs"))):
+                if url.startswith(base):
+                    return open(os.path.join(folder, *url[len(base):].split("/")), "rb")
+            raise OSError(f"not here: {url}")
+
+        with mock.patch("urllib.request.urlopen", urlopen):
+            for args in ((), ("--pack-published",)):
+                with self.subTest(args=args):
+                    _, manifest, doc = self.archive(self.convert(fx.part(2, "FM"), args=("--repository", web, *args)))
+                    used = sorted({n["plugin"]["id"] for n in doc["nodes"]})
+                    self.assertIn("org.oscairn.fm", used)
+                    self.assertEqual(manifest["pluginRepositories"],
+                                     [{"format": "clap", "id": i, "repository": {"address": web, "key": ROOT_KEY}} for i in used])
+                    self.assertNotIn("pluginRepositories", doc)  # Performance 13 refuses it
+            with self.assertRaisesRegex(published.Unavailable, "not a repository address"):
+                self.repository(address="https://Packages.example.org/test")
+        _, manifest, _ = self.archive(self.convert(fx.part(2, "FM")))  # a folder is never named
+        self.assertNotIn("pluginRepositories", manifest)
+
     def test_local_builds_are_marked_for_testing(self):
         with open(os.path.join(self.src, "400001-Performance.pfm"), "wb") as f:
             f.write(pfm.write(fx.performance(fx.part(2, "FM"))))

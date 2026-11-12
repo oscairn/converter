@@ -31,6 +31,7 @@ OFFICIAL = "https://packages.oscairn.org"
 OFFICIAL_ROOT_KEY = "6a7eceba0a34104fea44e99e8c904fc53f410b4ad7ee615bbb51bf6876630841"
 SMALL = 64 << 20  # the most read of a root, its signature or an index
 _HEX64 = re.compile(r"^[0-9a-f]{64}$")
+_ADDRESS = re.compile(r"^https://[a-z0-9.-]+(:[0-9]{1,5})?(/[^/?#@\s]+)*$")  # library-archive.md's pluginRepositories
 
 
 class Unavailable(Exception):
@@ -74,6 +75,9 @@ class Repository:
 
     def __init__(self, address, root_key, cache):
         self.address, self.web = address.rstrip("/"), address.startswith("https://")
+        if self.web and not _ADDRESS.match(self.address):
+            raise Unavailable(f"{address}: not a repository address as Oscairn lists one (https://, a lowercase host, "
+                              "no user, query or fragment)")
         self.cache = os.path.abspath(os.path.expanduser(cache))
         root_bytes = self._read("repository.json")
         try:
@@ -270,10 +274,6 @@ class Plugins(performance.Plugins):
         """The published bundle's name: Oscairn finds the build in its plugin store by ID and version."""
         return self._need(plugin_id).entry["builds"][0]["path"].rsplit("/", 1)[-1]
 
-    # Where a repository hint goes once Oscairn defines one (it is being designed): today neither
-    # a node's `plugin`, a lock entry nor a library manifest has a field for the repository, so
-    # only the plugin's ID and version (and its builds' digests in the lock) name the release.
-    # Set it on each node's `plugin`, or on these lock entries, from self.repository.address.
     def lock(self, nodes):
         """The document's lock: each published build of each plugin its nodes use, by platform and digest."""
         out, seen = [], set()
@@ -286,6 +286,17 @@ class Plugins(performance.Plugins):
             out += [{"format": "clap", "id": pid, "version": entry["version"], "platform": b["platform"], "sha256": b["sha256"]}
                     for b in entry["builds"]]
         return out
+
+    def repositories(self, used):
+        """The library manifest's `pluginRepositories`: for each CLAP plugin in `used` ({(format,
+        ID, version)}) taken from this repository, its address and root key. Only for a repository
+        on the web (never a folder). Not in Performances or Sounds: their readers refuse it until
+        Performance 14 and Sound 9 (Oscairn's docs/library-archive.md, "For converters")."""
+        if not self.repository.web:
+            return []
+        where = {"address": self.repository.address, "key": self.repository.root["rootKey"]}
+        return [{"format": "clap", "id": pid, "repository": dict(where)}
+                for pid in sorted({pid for fmt, pid, _ in used if fmt == "clap" and pid in self.chosen})]
 
     def packages(self):
         """What a converted library needs from the repository: each package release, the plugins

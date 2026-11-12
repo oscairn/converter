@@ -44,6 +44,10 @@ class Plugins:
         """A document's lock entries for these nodes: none for local builds."""
         return []
 
+    def repositories(self, used):
+        """A library manifest's `pluginRepositories`: none for local builds."""
+        return []
+
     def packages(self):
         """The repository packages a converted library needs: none for local builds."""
         return []

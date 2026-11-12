@@ -211,7 +211,8 @@ def _main(argv=None):
         base = os.path.join(out, oscairn._UNSAFE.sub("_", args.name))
         for path in oscairn.write_archives(base, lib_id, args.name, staging, items,
                                            plugins=plugins.paths if args.pack_plugins else None,
-                                           packer=plugins.packer if args.pack_published else None):
+                                           packer=plugins.packer if args.pack_published else None,
+                                           repositories=plugins.repositories):
             print(f"archive: {path}")
     for p in plugins.packages():
         print(f"package: {p['id']} {p['version']} from {p['repository']} ("

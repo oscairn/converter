@@ -325,13 +325,14 @@ def _plugin_entries(used, builds):
     return plugins, files
 
 
-def write_archive(path, library_id, name, root, items, plugins=None, packer=None):
+def write_archive(path, library_id, name, root, items, plugins=None, packer=None, repositories=None):
     """Packs the given items (folders under `root`) into one library archive. items:
     [(kind, id, name, path in the archive)]. `plugins`: {plugin ID: build path} of builds to carry,
     each one the items use (shortcut: as this device's platform only, even for a universal binary;
     add builds per platform when one is converted for another device). `packer`, instead: a function
     from {(format, ID, version)} used to (manifest `plugins`, {archive path: file}), such as
-    published.Plugins.packer."""
+    published.Plugins.packer. `repositories`: a function from those to the manifest's
+    `pluginRepositories` (written when it gives any)."""
     rel = sorted({f for it in items for f in _item_files(root, it[3])})
     used = _used(root, items)
     packed, builds = packer(used) if packer else _plugin_entries(used, plugins)
@@ -341,6 +342,9 @@ def write_archive(path, library_id, name, root, items, plugins=None, packer=None
                 "kind": "library",
                 "items": [{"kind": k, "id": i, "name": n, "path": p} for k, i, n, p in items],
                 "plugins": packed, "files": files}
+    hints = repositories(used) if repositories else []
+    if hints:
+        manifest["pluginRepositories"] = hints
     text = _compact(manifest) + "\n"
     if len(text.encode()) > MANIFEST_LIMIT or len(rel) + 1 > ENTRY_LIMIT:
         raise ValueError(f"{path}: too many files for one archive; split it (write_archives)")
@@ -366,7 +370,7 @@ _EPOCH = (1980, 1, 1, 0, 0, 0)  # every entry's time: the same content gives the
 
 
 def write_archives(base, library_id, name, root, groups, budget=MANIFEST_LIMIT * 3 // 4, plugins=None,
-                   byte_budget=SIZE_LIMIT * 7 // 8, packer=None):
+                   byte_budget=SIZE_LIMIT * 7 // 8, packer=None, repositories=None):
     """Packs groups of items (a Performance with its Sounds, kept together) into as few archives
     as fit Oscairn's manifest and size limits: `base.olib`, or `base 1.olib`, `base 2.olib` ...
     (a sample several groups use goes into each archive that needs it; the plugin builds are
@@ -391,6 +395,6 @@ def write_archives(base, library_id, name, root, groups, budget=MANIFEST_LIMIT *
         one = len(chunks) == 1
         path = f"{base}.olib" if one else f"{base} {k}.olib"
         write_archive(path, library_id if one else stable_id(library_id, str(k)),
-                      name if one else f"{name} ({k} of {len(chunks)})", root, items, plugins, packer)
+                      name if one else f"{name} ({k} of {len(chunks)})", root, items, plugins, packer, repositories)
         paths.append(path)
     return paths
