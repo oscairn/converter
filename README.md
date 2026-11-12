@@ -44,12 +44,17 @@ user performances; any `.pfm` files or folders of them work too. Options:
 | `--user-waves DIR` | User waveforms, the same layout |
 | `--wave-index FILE` | A wave index for any Wave Select, libraries included (below); repeatable |
 | `--user-content [DIR]` | Read user and library waveforms from the instrument plugin's content folder (its default macOS folder if none given) into `DIR/userwaves` and use them; 16-bit linear samples only, compressed ones are reported |
-| `--plugin-dir DIR` | Where `oscairn-fm.clap` and `oscairn-analog.clap` are, for the Performances' plugin path hints (standard CLAP folders are searched too) |
-| `--plugin-version ID=VERSION` | A plugin's version, for a build that is not found or cannot be loaded on this machine (repeatable). Otherwise each node and packed build carries the version its build declares, read by loading the build in a child process (`perfconv/clapinfo.py`), or 0.1.0 |
+| `--published` | The default: each plugin is the published, signed release from the package repository, named by plugin ID and version ([Plugins](#plugins)) |
+| `--pack-published` | As `--published`, and the archive carries every platform's published build of each plugin used, with its publisher's signatures, for offline installs |
+| `--plugin-version ID=VERSION` | Pin a plugin's published version (repeatable; the plugin's own version, such as `org.oscairn.effects.reverb=0.5.2`). With local builds: the version of one not found or not loadable here |
+| `--repository ADDRESS` | The package repository: an `https://` address or a folder in the same layout (default `https://packages.oscairn.org`) |
+| `--repository-key HEX` | The repository's root key, trusted (default: the official repository's, `6a7eceba...0841`) |
+| `--package-cache DIR` | Where package files are kept by their SHA-256 (default `~/.cache/performance-converter`) |
+| `--plugin-dir DIR` | **Testing only.** Local builds of the engines (`oscairn-fm.clap` ...), for the path hints; the standard CLAP folders are searched too. Each node carries the version its build declares, read by loading the build in a child process (`perfconv/clapinfo.py`), or 0.1.0. The run warns that the library is for testing |
 | `--factory-arps DIR`, `--user-arps DIR` | The instrument plugin's factory and user/library arpeggio folders (default: where it installs them) |
 | `--no-arps` | Leave arpeggios out (reported) |
 | `--no-effects` | Leave effects out (reported), as for comparisons with effects off |
-| `--pack-plugins` | Carry the engines' builds the Performances use (from `--plugin-dir`, else the standard CLAP folders) in the archive, as this machine's platform; installing puts them into Oscairn's plugin store, unsigned, so Oscairn asks to install anyway. The nodes' path hints then name only the bundle (`oscairn-fm.clap`), no folder of this machine, so Oscairn finds each build in its store by ID and version; with `--pack-samples` too, the archive holds no local path at all |
+| `--pack-plugins` | **Testing only** (warns, as `--plugin-dir`). Carry the engines' local builds the Performances use (from `--plugin-dir`, else the standard CLAP folders) in the archive, as this machine's platform; installing puts them into Oscairn's plugin store, unsigned, so Oscairn asks to install anyway. The nodes' path hints then name only the bundle (`oscairn-fm.clap`), no folder of this machine, so Oscairn finds each build in its store by ID and version; with `--pack-samples` too, the archive holds no local path at all |
 | `--pack-samples` | Carry the sample Parts' samples in the archive as assets (`Assets/<hash>/<file>`, RFC 0009), so the library plays on a device without the wave provider; installing puts them into Oscairn's user library. Plays from Oscairn 399d04d on, which gives pooled instances the asset store (checked with all 84 of a user library loading and sounding, with the local sample folders unreadable) |
 | `--sample-library ID` | Make the sample Parts' samples assets of a local asset library with this ID (RFC 0009), at the same `<hash>/<file>` paths, and write its files to `DIR/sample-library/` (hard links where it can) instead of the archive. Pack that folder with `oscairn-sign asset-package` and install it before the library; with `--redistribute no` (or a `LicenseRef-` license) Oscairn leaves its files out of exports |
 | `--no-archive` | Write the library folder only |
@@ -69,6 +74,47 @@ A file that cannot be read is reported and skipped; the run goes on. A run is on
 Only past what Oscairn reads (a 64 MiB manifest, 1,048,576 entries, 8 GiB in all) is it split into
 `NAME 1.olib`, `NAME 2.olib` ..., each a library of its own; a Performance and its Sounds always
 stay in one archive.
+
+## Plugins
+
+**The rule (Jacob's):** a library built from his own sounds, the Yamaha stock sounds or future
+Roland sounds either carries the published, signed packages from Oscairn's package repository
+(`packages.oscairn.org`), or names them by plugin ID and version so Oscairn downloads them. Local
+self-signed builds (`--plugin-dir`, `--pack-plugins`) are only for active testing.
+
+With `--published` (the default) the converter reads the repository's signed root and index as
+Oscairn does ([RFC 0031](https://github.com/oscairn/oscairn/blob/main/docs/rfcs/0031-package-repository-and-distribution.md),
+`perfconv/published.py`): the index key signed by the trusted root key, the root signed by the
+index key, the index and each package file by the SHA-256 they are named by, each package's
+manifest by its publisher's key and each build by its digest and its publisher's build
+signature (Ed25519, `perfconv/ed25519.py`). For each plugin a converted item needs it takes the
+newest stable release, not yanked, whose plugin version is in the series the converter writes
+(`performance.SUPPORTED`: FM 0.4, Analog 0.4, Sampler 0.6, Arpeggiator 0.1, FX EQ and Delay 0.1,
+Dynamics 0.2, Reverb 0.5), or the version `--plugin-version` pins. A plugin is found in the
+package of its own ID or one it is under (`org.oscairn.effects` holds `org.oscairn.effects.eq`).
+Its capabilities (sound contexts draft 5, audio outputs) are read from the published build for
+this machine's platform, downloaded to the cache, checked and loaded in a child process.
+
+- **References** (`--published`): each node names the plugin by ID and version, its path hint
+  only the bundle's name (`oscairn-fm.clap`), so Oscairn finds the build in its plugin store,
+  and each document's `lock` lists every published platform build by its digest, each hashed by
+  the converter. The archive carries no builds. `library.json`'s `pluginRepositories` names, for
+  each plugin the items use, the repository's address and root key (a folder repository is never
+  named; Performances and Sounds do not carry it until their next format versions). Oscairn does
+  not yet read it or fetch a library's plugins on its own: install the packages the run prints
+  (`package: org.oscairn.fm 0.4.8 from ...`, also in `report.json`'s `packages`) from the Catalog
+  first.
+- **Packed** (`--pack-published`): `pluginRepositories` as above, and each plugin's published
+  builds, for every platform published for that version, at their published paths with their
+  publisher's signatures, and each package's license texts and source under
+  `Licenses/<package ID>/`. Installing it puts them
+  into the plugin store, trusted wherever the publisher is. A library archive cannot carry an
+  asset library or name one it needs, so the asset libraries a plugin package brings
+  (`org.oscairn.analog-factory`, `org.oscairn.fm-cartridges`) are only printed and listed in
+  `report.json`; converted sounds carry their own patches and do not need them.
+- A plugin or version that is not published, a package file that does not match the index, or a
+  signature that does not verify stops the run with the reason. Nothing falls back to local
+  builds.
 
 ## What converts
 
@@ -141,13 +187,16 @@ preset waveforms and some libraries use, need a decoder the converter does not h
 python3 -m unittest discover -s tests -t .
 ```
 
+`tests/repository` is a small signed package repository whose builds are text files, made with
+Oscairn's `oscairn-sign` and the official repository's index builder by
+`tests/make_repository.sh`; the tests need no network.
+
 Set `OSCAIRN_PERFORMANCE_SCHEMA` to Oscairn's `docs/performance.schema.json` (and install
 `jsonschema`) to check written Performances against the schema too.
 
 ## What changes next
 
-- Oscairn's package format (RFC 0006) is still being written; the archive follows library
-  archive format 3 as Oscairn reads it today and carries no plugin builds.
+- `pluginRepositories` in Performances and Sounds once Performance 14 and Sound 9 take it.
 - More effect types as the effects fork builds them (each a mode of a category plugin), and the
   compressor's side-chain input once the dynamics plugin has one.
 - Performance format 13 is written (every node with an instance of its own, `sound` null; master level and pan, optional arp phrase assets with their
