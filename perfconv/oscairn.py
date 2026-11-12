@@ -296,9 +296,8 @@ def build_digest(build):
     return hashlib.sha256("".join(f"{r}\n{_sha256_file(f)}\n" for r, f in files).encode()).hexdigest()
 
 
-def _plugin_entries(root, items, builds):
-    """The manifest's `plugins` and {archive path: file} for each CLAP plugin the items use that
-    `builds` ({plugin ID: path}) has, as this device's build."""
+def _used(root, items):
+    """{(format, ID, version)} of every plugin the items' nodes use."""
     used = set()
     for it in items:
         for doc in ("performance.json", "sound.json"):
@@ -306,6 +305,12 @@ def _plugin_entries(root, items, builds):
             if os.path.isfile(p):
                 with open(p, encoding="utf-8") as f:
                     used |= {(n["plugin"]["format"], n["plugin"]["id"], n["plugin"]["version"]) for n in json.load(f).get("nodes", [])}
+    return used
+
+
+def _plugin_entries(used, builds):
+    """The manifest's `plugins` and {archive path: file} for each CLAP plugin in `used` that
+    `builds` ({plugin ID: path}) has, as this device's build."""
     plugins, files, here = [], {}, _platform()
     for fmt, pid, version in sorted(used):
         build = (builds or {}).get(pid)
@@ -320,13 +325,16 @@ def _plugin_entries(root, items, builds):
     return plugins, files
 
 
-def write_archive(path, library_id, name, root, items, plugins=None):
+def write_archive(path, library_id, name, root, items, plugins=None, packer=None):
     """Packs the given items (folders under `root`) into one library archive. items:
     [(kind, id, name, path in the archive)]. `plugins`: {plugin ID: build path} of builds to carry,
     each one the items use (shortcut: as this device's platform only, even for a universal binary;
-    add builds per platform when one is converted for another device)."""
+    add builds per platform when one is converted for another device). `packer`, instead: a function
+    from {(format, ID, version)} used to (manifest `plugins`, {archive path: file}), such as
+    published.Plugins.packer."""
     rel = sorted({f for it in items for f in _item_files(root, it[3])})
-    packed, builds = _plugin_entries(root, items, plugins)
+    used = _used(root, items)
+    packed, builds = packer(used) if packer else _plugin_entries(used, plugins)
     files = {r: _sha256_file(os.path.join(root, r)) for r in rel}
     files.update({r: _sha256_file(f) for r, f in builds.items()})
     manifest = {"format": "oscairn.library", "version": LIBRARY_VERSION, "id": library_id, "name": name,
@@ -358,7 +366,7 @@ _EPOCH = (1980, 1, 1, 0, 0, 0)  # every entry's time: the same content gives the
 
 
 def write_archives(base, library_id, name, root, groups, budget=MANIFEST_LIMIT * 3 // 4, plugins=None,
-                   byte_budget=SIZE_LIMIT * 7 // 8):
+                   byte_budget=SIZE_LIMIT * 7 // 8, packer=None):
     """Packs groups of items (a Performance with its Sounds, kept together) into as few archives
     as fit Oscairn's manifest and size limits: `base.olib`, or `base 1.olib`, `base 2.olib` ...
     (a sample several groups use goes into each archive that needs it; the plugin builds are
@@ -383,6 +391,6 @@ def write_archives(base, library_id, name, root, groups, budget=MANIFEST_LIMIT *
         one = len(chunks) == 1
         path = f"{base}.olib" if one else f"{base} {k}.olib"
         write_archive(path, library_id if one else stable_id(library_id, str(k)),
-                      name if one else f"{name} ({k} of {len(chunks)})", root, items, plugins)
+                      name if one else f"{name} ({k} of {len(chunks)})", root, items, plugins, packer)
         paths.append(path)
     return paths

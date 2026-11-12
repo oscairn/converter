@@ -102,6 +102,8 @@ def _main(argv=None):
     c.add_argument("--published", action="store_true",
                    help="(the default) name each plugin's published, signed release from the package repository by "
                         "ID and version: the newest the converter supports, or the one --plugin-version pins")
+    c.add_argument("--pack-published", action="store_true",
+                   help="as --published, and carry every platform's published, signed build in the archive")
     c.add_argument("--repository", default=published.OFFICIAL, metavar="ADDRESS",
                    help="the package repository: an https:// address or a folder (default: Oscairn's official one)")
     c.add_argument("--repository-key", default=published.OFFICIAL_ROOT_KEY, metavar="HEX",
@@ -142,8 +144,8 @@ def _main(argv=None):
             print(f"user waveforms: {len(skipped)} compressed keybanks left out (they need a decoder)", file=sys.stderr)
     waves = Waves(args.waves, args.user_waves, indexes)
     if args.plugin_dir or args.pack_plugins:
-        if args.published:
-            ap.error("--plugin-dir and --pack-plugins (local builds, for testing) do not go with --published")
+        if args.published or args.pack_published:
+            ap.error("--plugin-dir and --pack-plugins (local builds, for testing) go with neither --published nor --pack-published")
         found = find_plugins(args.plugin_dir)
         versions, contexts, outputs = plugin_versions(found, args.plugin_version)
         plugins = performance.Plugins(found, versions, packed=args.pack_plugins, contexts=contexts, outputs=outputs)
@@ -201,12 +203,16 @@ def _main(argv=None):
         lib_id = oscairn.stable_id("library", args.name)
         base = os.path.join(out, oscairn._UNSAFE.sub("_", args.name))
         for path in oscairn.write_archives(base, lib_id, args.name, staging, items,
-                                           plugins=plugins.paths if args.pack_plugins else None):
+                                           plugins=plugins.paths if args.pack_plugins else None,
+                                           packer=plugins.packer if args.pack_published else None):
             print(f"archive: {path}")
     for p in plugins.packages():
         print(f"package: {p['id']} {p['version']} from {p['repository']} ("
               + ", ".join(f"{x['id']} {x['version']}" for x in p["plugins"]) + ")"
               + "".join(f"; needs asset library {a['id']} {a['version']}" for a in p["assets"]))
+    if args.pack_published and any(p["assets"] for p in plugins.packages()):
+        print("note: a library archive cannot carry asset libraries; install those named above from the repository",
+              file=sys.stderr)
     s = report.summary(reports)
     with open(os.path.join(out, "report.json"), "w") as f:
         json.dump({"summary": s, "packages": plugins.packages(), "performances": [r.to_json() for r in reports]}, f,

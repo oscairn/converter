@@ -9,7 +9,8 @@ publisher's key (`oscairn-archive-1\\0` and `library.json`) and each build by it
 publisher's build signature (`oscairn-build-1\\0` and the format, ID, version, platform and digest,
 each followed by `\\0`). `Plugins` picks a plugin's newest supported release, or a pinned one,
 reads what it declares from this platform's published build (perfconv/clapinfo.py), and writes
-nodes that name it by ID and version.
+nodes that name it by ID and version; its `packer` gives an archive every platform's published
+build with its signatures.
 
 Anything missing or not verifying raises `Unavailable`, which stops the run: nothing falls back
 to a local build.
@@ -296,3 +297,26 @@ class Plugins(performance.Plugins):
                 "plugins": [], "assets": c.version.get("requires", {}).get("packages", [])})
             rec["plugins"].append({"format": "clap", "id": pid, "version": c.entry["version"]})
         return list(out.values())
+
+    def packer(self, used):
+        """write_archive's plugins for `used` ({(format, ID, version)}): each plugin's published
+        builds, every platform, with their signatures, at their published paths; and each
+        package's license texts and source under Licenses/<package ID>/."""
+        plugins, files = [], {}
+        for fmt, pid, version in sorted(used):
+            c = self.chosen.get(pid)
+            if fmt != "clap" or not c or c.entry["version"] != version:
+                continue
+            plugins.append(dict(c.entry))
+            for name, path in self.repository.unpack(c.archive, [n for n in c.manifest.get("files", {}) if any(
+                    n == b["path"] or n.startswith(b["path"] + "/") for b in c.entry["builds"])], c.manifest["files"]).items():
+                files[name] = path
+            licenses = [n for n in c.manifest.get("files", {}) if n.startswith("Licenses/")]
+            for name, path in self.repository.unpack(c.archive, licenses, c.manifest["files"]).items():
+                files[f"Licenses/{c.package['id']}/{name.removeprefix('Licenses/')}"] = path
+            if c.manifest.get("source"):  # the object code's directions to its source (GPL §6) travel with it
+                source = os.path.join(self.repository.cache, "unpacked", os.path.basename(c.archive), "SOURCE")
+                with open(source, "w") as f:
+                    f.write(f"{c.manifest['source']['url']} {c.manifest['source']['revision']}\n")
+                files[f"Licenses/{c.package['id']}/SOURCE"] = source
+        return plugins, files

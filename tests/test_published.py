@@ -113,6 +113,24 @@ class Published(unittest.TestCase):
         self.assertEqual((needs["org.oscairn.fm"]["version"], needs["org.oscairn.fm"]["assets"]),
                          ("0.4.2", [{"id": "org.oscairn.fm-cartridges", "version": "1.0.0"}]))
 
+    def test_pack_published_carries_every_platform_s_signed_build(self):
+        z, manifest, doc = self.archive(self.convert(fx.part(2, "FM"), args=("--pack-published",)))
+        fm = next(p for p in manifest["plugins"] if p["id"] == "org.oscairn.fm")
+        self.assertEqual(sorted(b["platform"] for b in fm["builds"]), ["linux-arm64", "macos-arm64"])
+        key = None
+        for b in fm["builds"]:
+            data = z.read(b["path"])
+            self.assertEqual(data.decode().split(), ["org.oscairn.fm", "0.4.2", b["platform"]])
+            self.assertEqual(oscairn.hashlib.sha256(data).hexdigest(), b["sha256"])
+            self.assertEqual(manifest["files"][b["path"]], b["sha256"])
+            message = b"oscairn-build-1\0" + b"".join(x.encode() + b"\0" for x in ("clap", "org.oscairn.fm", "0.4.2", b["platform"], b["sha256"]))
+            key = b["signatures"][0]["key"]
+            self.assertTrue(ed25519.verify(bytes.fromhex(key), message, bytes.fromhex(b["signatures"][0]["signature"])))
+        self.assertEqual(published.key_id(key), self.repository().index["packages"][1]["publisher"]["key"])
+        self.assertEqual(z.read("Licenses/org.oscairn.fm/LICENSE"), b"test licence\n")
+        self.assertEqual(z.read("Licenses/org.oscairn.fm/SOURCE"), b"https://example.invalid/src v0.4.2\n")
+        self.assertTrue(all(n["plugin"]["pathHint"] == n["plugin"]["pathHint"].rsplit("/", 1)[-1] for n in doc["nodes"]))
+
 
 if __name__ == "__main__":
     unittest.main()
