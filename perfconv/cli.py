@@ -11,7 +11,7 @@ import shutil
 import sys
 import traceback
 
-from . import anx, arp, clapinfo, fmx, oscairn, performance, report
+from . import anx, arp, clapinfo, fmx, oscairn, performance, published, report
 from . import userwaves
 from .waves import Waves
 
@@ -64,15 +64,29 @@ def plugin_versions(found, overrides=()):
         versions[pid], contexts[pid] = declared[pid]["version"], declared[pid]["contexts"]
         if declared[pid].get("outputs") is not None:
             outputs[pid] = declared[pid]["outputs"]
+    versions.update(pins(overrides))
+    return versions, contexts, outputs
+
+
+def pins(overrides):
+    """{plugin ID: version} from `ID=VERSION` arguments."""
+    out = {}
     for o in overrides:
         pid, sep, version = o.partition("=")
         if not sep or not pid or not version:
             raise SystemExit(f"--plugin-version wants ID=VERSION, not {o!r}")
-        versions[pid] = version
-    return versions, contexts, outputs
+        out[pid] = version
+    return out
 
 
 def main(argv=None):
+    try:
+        return _main(argv)
+    except published.Unavailable as e:  # never a silent fallback to local builds
+        raise SystemExit(f"performance-converter: {e}")
+
+
+def _main(argv=None):
     ap = argparse.ArgumentParser(prog="performance-converter", description=__doc__.splitlines()[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
     c = sub.add_parser("convert", help="convert performances")
@@ -85,9 +99,18 @@ def main(argv=None):
     c.add_argument("--user-content", nargs="?", const=userwaves.DEFAULT_ROOT, metavar="DIR",
                    help="read user and library waveforms from the instrument plugin's content folder "
                         "(default folder if none given) into DIR/userwaves")
+    c.add_argument("--published", action="store_true",
+                   help="(the default) name each plugin's published, signed release from the package repository by "
+                        "ID and version: the newest the converter supports, or the one --plugin-version pins")
+    c.add_argument("--repository", default=published.OFFICIAL, metavar="ADDRESS",
+                   help="the package repository: an https:// address or a folder (default: Oscairn's official one)")
+    c.add_argument("--repository-key", default=published.OFFICIAL_ROOT_KEY, metavar="HEX",
+                   help="the repository's root key, trusted (default: the official repository's)")
+    c.add_argument("--package-cache", default="~/.cache/performance-converter", metavar="DIR",
+                   help="where package files are kept by their hash")
     c.add_argument("--plugin-dir", action="append", default=[], help="a folder holding the engines' .clap files")
     c.add_argument("--plugin-version", action="append", default=[], metavar="ID=VERSION",
-                   help="a plugin's version, for a build that is not here or cannot be loaded here")
+                   help="pin a plugin's published version; with local builds, the version of one not here or not loadable")
     c.add_argument("--factory-arps", default=arp.FACTORY, metavar="DIR",
                    help="the instrument plugin's factory arpeggio folder (default: where it installs them)")
     c.add_argument("--user-arps", default=arp.USER, metavar="DIR",
@@ -118,9 +141,15 @@ def main(argv=None):
         if skipped:
             print(f"user waveforms: {len(skipped)} compressed keybanks left out (they need a decoder)", file=sys.stderr)
     waves = Waves(args.waves, args.user_waves, indexes)
-    found = find_plugins(args.plugin_dir)
-    versions, contexts, outputs = plugin_versions(found, args.plugin_version)
-    plugins = performance.Plugins(found, versions, packed=args.pack_plugins, contexts=contexts, outputs=outputs)
+    if args.plugin_dir or args.pack_plugins:
+        if args.published:
+            ap.error("--plugin-dir and --pack-plugins (local builds, for testing) do not go with --published")
+        found = find_plugins(args.plugin_dir)
+        versions, contexts, outputs = plugin_versions(found, args.plugin_version)
+        plugins = performance.Plugins(found, versions, packed=args.pack_plugins, contexts=contexts, outputs=outputs)
+    else:
+        plugins = published.Plugins(published.Repository(args.repository, args.repository_key, args.package_cache),
+                                    pins(args.plugin_version))
     arps = None if args.no_arps else arp.Library(args.factory_arps, args.user_arps)
     reports, items = [], []
     for n, f in enumerate(files, 1):
@@ -148,13 +177,17 @@ def main(argv=None):
                             fh.write(blob)
             group = []
             for sdoc, sstates in sounds:
+                sdoc["lock"]["plugins"] = plugins.lock(sdoc["nodes"])
                 folder = oscairn.folder_name(sdoc["info"]["name"], sdoc["info"]["id"], ".osound")
                 oscairn.write_item(os.path.join(staging, "Sounds", folder), sdoc, sstates, "sound.json")
                 group.append(("sound", sdoc["info"]["id"], sdoc["info"]["name"], "Sounds/" + folder))
+            doc["lock"]["plugins"] = plugins.lock(doc["nodes"])
             folder = oscairn.folder_name(doc["info"]["name"], doc["info"]["id"], ".oscairn")
             oscairn.write_item(os.path.join(staging, "Performances", folder), doc, states, "performance.json")
             group.append(("performance", doc["info"]["id"], doc["info"]["name"], "Performances/" + folder))
             items.append(group)
+        except published.Unavailable:
+            raise  # the run stops: a library without its plugins' releases is not made
         except Exception as e:  # one bad file must not stop the run; it is reported
             rep = report.Report(f, os.path.basename(f))
             rep.error = f"{type(e).__name__}: {e}"
@@ -170,9 +203,14 @@ def main(argv=None):
         for path in oscairn.write_archives(base, lib_id, args.name, staging, items,
                                            plugins=plugins.paths if args.pack_plugins else None):
             print(f"archive: {path}")
+    for p in plugins.packages():
+        print(f"package: {p['id']} {p['version']} from {p['repository']} ("
+              + ", ".join(f"{x['id']} {x['version']}" for x in p["plugins"]) + ")"
+              + "".join(f"; needs asset library {a['id']} {a['version']}" for a in p["assets"]))
     s = report.summary(reports)
     with open(os.path.join(out, "report.json"), "w") as f:
-        json.dump({"summary": s, "performances": [r.to_json() for r in reports]}, f, indent=1, ensure_ascii=False)
+        json.dump({"summary": s, "packages": plugins.packages(), "performances": [r.to_json() for r in reports]}, f,
+                  indent=1, ensure_ascii=False)
     text = report.summary_text(s)
     with open(os.path.join(out, "summary.txt"), "w") as f:
         f.write(text + "\n")

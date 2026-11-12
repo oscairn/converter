@@ -1,0 +1,118 @@
+"""Plugins from a package repository: tests/repository, made by tests/make_repository.sh with
+Oscairn's oscairn-sign. Its builds are text files ("<IDs> <version> <platform>"), so reading
+what a build declares is stood in for."""
+import contextlib
+import io
+import json
+import os
+import shutil
+import tempfile
+import unittest
+import zipfile
+from unittest import mock
+
+from perfconv import cli, ed25519, oscairn, pfm, published
+from tests import fixtures as fx
+
+REPOSITORY = os.path.join(os.path.dirname(__file__), "repository")
+with open(os.path.join(REPOSITORY, "ROOT_KEY")) as _f:
+    ROOT_KEY = _f.read().strip()
+
+
+def declared(build, timeout=20):
+    """clapinfo.descriptors for a test build: every plugin it names, at its version."""
+    with open(build) as f:
+        ids, version, _ = f.read().split()
+    out = {}
+    for i in ids.split(","):
+        pid, _, own = i.partition("@")
+        out[pid] = {"version": own or version, "contexts": True, "outputs": None}
+    return out
+
+
+class Published(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.src = os.path.join(self.tmp.name, "src")
+        os.makedirs(self.src)
+        for p in (mock.patch("perfconv.clapinfo.descriptors", declared),
+                  mock.patch("perfconv.oscairn._platform", lambda: "macos-arm64")):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def repository(self, root_key=ROOT_KEY, address=REPOSITORY):
+        return published.Repository(address, root_key, os.path.join(self.tmp.name, "cache"))
+
+    def convert(self, *parts, args=()):
+        with open(os.path.join(self.src, "400001-Performance.pfm"), "wb") as f:
+            f.write(pfm.write(fx.performance(*parts)))
+        out = os.path.join(self.tmp.name, "out")
+        with contextlib.redirect_stdout(io.StringIO()):
+            code = cli.main(["convert", self.src, "--out", out, "--no-arps", "--repository", REPOSITORY,
+                             "--repository-key", ROOT_KEY, "--package-cache", os.path.join(self.tmp.name, "cache"), *args])
+        self.assertEqual(code, 0)
+        return out
+
+    def archive(self, out):
+        z = zipfile.ZipFile(os.path.join(out, "Converted Performances.olib"))
+        self.addCleanup(z.close)
+        manifest = json.loads(z.read("library.json"))
+        item = next(i for i in manifest["items"] if i["kind"] == "performance")
+        return z, manifest, json.loads(z.read(item["path"] + "/performance.json"))
+
+    def test_the_newest_stable_supported_version_is_taken(self):
+        # 0.4.3 is yanked, 0.4.4 beta and 0.5.0 past the series the converter writes
+        _, version, _, _, entry = self.repository().find("org.oscairn.fm")
+        self.assertEqual((version["version"], entry["version"]), ("0.4.2", "0.4.2"))
+        _, version, _, _, entry = self.repository().find("org.oscairn.effects.eq")  # under its package's ID
+        self.assertEqual((version["version"], entry["version"]), ("0.1.0", "0.1.1"))
+
+    def test_a_pinned_version_is_taken(self):
+        _, _, doc = self.archive(self.convert(fx.part(2, "FM"), args=("--plugin-version", "org.oscairn.fm=0.4.1")))
+        self.assertEqual({n["plugin"]["version"] for n in doc["nodes"] if n["plugin"]["id"] == "org.oscairn.fm"}, {"0.4.1"})
+        with self.assertRaisesRegex(published.Unavailable, r"no version 0\.4\.3"):  # yanked
+            self.repository().find("org.oscairn.fm", "0.4.3")
+
+    def test_an_unpublished_plugin_stops_the_run(self):
+        with self.assertRaisesRegex(SystemExit, r"org.oscairn.analog: .*\(no release holds it\)"):
+            self.convert(fx.part(2, "FM"), fx.part(3, "AN"))
+        self.assertFalse(os.path.exists(os.path.join(self.tmp.name, "out", "Converted Performances.olib")))
+        with self.assertRaisesRegex(published.Unavailable, r"no version 9\.9\.9 \(published: 0\.5\.0, 0\.4\.4, 0\.4\.2, 0\.4\.1\)"):
+            self.repository().find("org.oscairn.fm", "9.9.9")
+
+    def test_a_bad_signature_or_an_untrusted_root_key_is_refused(self):
+        bad = os.path.join(self.tmp.name, "bad")
+        shutil.copytree(REPOSITORY, bad)
+        with open(os.path.join(bad, "repository.sig")) as f:
+            sig = json.load(f)
+        sig[0]["signature"] = ("0" if sig[0]["signature"][0] != "0" else "1") + sig[0]["signature"][1:]
+        with open(os.path.join(bad, "repository.sig"), "w") as f:
+            json.dump(sig, f)
+        with self.assertRaisesRegex(published.Unavailable, "does not verify"):
+            self.repository(address=bad)
+        with self.assertRaisesRegex(published.Unavailable, "is not the one trusted"):
+            self.repository(root_key=published.OFFICIAL_ROOT_KEY)
+
+    def test_nodes_name_the_published_release_by_id_and_version(self):
+        out = self.convert(fx.part(2, "FM"))
+        _, manifest, doc = self.archive(out)
+        fm = [n["plugin"] for n in doc["nodes"] if n["plugin"]["id"] == "org.oscairn.fm"]
+        self.assertEqual(fm, [{"format": "clap", "id": "org.oscairn.fm", "version": "0.4.2", "pathHint": "oscairn-fm.clap"}])
+        self.assertEqual(manifest["plugins"], [])  # referenced, not carried
+        locked = {(e["id"], e["platform"]) for e in doc["lock"]["plugins"]}
+        self.assertIn(("org.oscairn.fm", "macos-arm64"), locked)
+        self.assertIn(("org.oscairn.fm", "linux-arm64"), locked)
+        _, _, archive, release, _ = self.repository().find("org.oscairn.fm")
+        digests = {b["platform"]: b["sha256"] for b in release["plugins"][0]["builds"]}
+        self.assertEqual({e["platform"]: e["sha256"] for e in doc["lock"]["plugins"] if e["id"] == "org.oscairn.fm"}, digests)
+        with open(os.path.join(out, "report.json")) as f:
+            needs = {p["id"]: p for p in json.load(f)["packages"]}
+        self.assertEqual((needs["org.oscairn.fm"]["version"], needs["org.oscairn.fm"]["assets"]),
+                         ("0.4.2", [{"id": "org.oscairn.fm-cartridges", "version": "1.0.0"}]))
+
+
+if __name__ == "__main__":
+    unittest.main()

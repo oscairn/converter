@@ -177,7 +177,8 @@ class Convert(unittest.TestCase):
             f.write(pfm.write(perf))
         out = os.path.join(self.tmp.name, "out")
         with redirect_stdout(io.StringIO()):
-            code = cli.main(["convert", self.src, "--out", out, "--factory-arps", self.fac, "--user-arps", self.usr, *extra])
+            code = cli.main(["convert", self.src, "--out", out, "--plugin-dir", self.tmp.name, "--factory-arps", self.fac,
+                            "--user-arps", self.usr, *extra])
         self.assertEqual(code, 0)
         return out
 
