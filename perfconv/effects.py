@@ -27,6 +27,25 @@ plan measured (section 15), written again for this converter:
   steps to index 65 (14.0 s), then 1 s steps to 18.0 s; initial delay 0.1 + 199.9 j / 127 ms; HPF
   and LPF on the Master EQ's frequency scale; high and low ratio v / 10; diffusion, room size and
   decay as stored.
+* The delays (Cross, Tempo Cross, Tempo Mono, Tempo Stereo, L/R and L/C/R Delay): times in ms
+  v / 10 (0.1-1,638.3 ms), the tempo types' times as Table #13's note index (0-19, as stored);
+  feedback, lag, L/R diffusion and dry/wet v - 64 (-63..+63; dry/wet D63>W..D<W63); input select
+  as stored; high damping v / 10; L/C/R's level C as stored; every type's EQ (parameters 13-16):
+  low and high shelf frequency Table #3 (the Master EQ's scale) at v, gains v - 64 dB.
+* Speeds of the tremolo and rotary types: s(i) = step(i) x 44100 / 2^24 Hz, step(i) = 16 i up to
+  63, then 1024 + 32 (i - 64), 1472 + 64 (i - 77), 2304 + 128 (i - 89), 4096 + 256 (i - 102),
+  7424 + 512 (i - 114) and 14080 + 1024 (i - 126) from 64, 77, 89, 102, 114 and 126 (Table #1
+  prints these to 0.01 Hz).
+* ROTARY SPEAKER 1 (Rotary A): Speed Control (parameter 16) 0 slow, 1 fast; the four speeds s(i);
+  rotor and horn ramp times 0.1 v s; depths 100 v / 127 %; balance 100 (v - 64) / 63 %; EQ shelves
+  Table #3 at v, gains v - 64 dB; mic angle 3 v degrees (the plugin steps the depths, balance and
+  angle itself).
+* AUTO PAN: speed s(v); L/R depth 100 trunc(32768 v / 127) / 32768 %; F/R depth
+  100 floor(v / 4) / 31 %; direction, wave and input mode as stored; low, high and mid frequency
+  Table #3 at v, gains v - 64 dB, mid width v / 10.
+* TREMOLO: speed s(v); AM depth as Auto Pan's L/R depth, PM depth as its F/R depth; the EQ as Auto
+  Pan's; phase difference 3 (v - 64) degrees from 64 up, 180 (v - 62.5) / 58.5 below, snapped to
+  the nearest of 90 q + 0, 30, 45 or 60 degrees (-180..180, a tie to the one nearer 0, -180 as 180).
 
 State is the plugins' text state: `oscairn-effects-1 <plugin id>`, then `id=value` lines, the Mode
 parameter (ID 1) first and each mode's parameter i as ID mode << 8 | i.
@@ -41,12 +60,22 @@ EQ = "org.oscairn.effects.eq"
 DELAY = "org.oscairn.effects.delay"
 DYNAMICS = "org.oscairn.effects.dynamics"
 REVERB = "org.oscairn.effects.reverb"
+TREMOLO_ROTARY = "org.oscairn.effects.tremolo-rotary"
 FIVE_BAND, TWO_BAND, THREE_BAND, MASTER_EQ = 1, 2, 3, 4  # the EQ plugin's modes
-TEMPO_CROSS = 1  # the delay plugin's mode
+TEMPO_CROSS, CROSS, TEMPO_STEREO, LR, LCR, TEMPO_MONO = 1, 2, 3, 4, 5, 6  # the delay plugin's modes
 CIRCUIT_COMPRESSOR = 1  # the dynamics plugin's mode
 HALL_A = 3  # the reverb plugin's mode
+ROTARY_A, AUTO_PAN_MODE, TREMOLO_MODE = 1, 2, 3  # the tremolo & rotary plugin's modes
 VCM_EQ_501 = 0x0D * 128 + 0x00  # effect type numbers are MSB x 128 + LSB
+CROSS_DELAY = 0x02 * 128 + 0x00
 TEMPO_CROSS_DELAY = 0x02 * 128 + 0x10
+TEMPO_DELAY_MONO = 0x02 * 128 + 0x20
+TEMPO_DELAY_STEREO = 0x02 * 128 + 0x28
+DELAY_LR = 0x02 * 128 + 0x40
+DELAY_LCR = 0x02 * 128 + 0x50
+AUTO_PAN = 0x06 * 128 + 0x00
+TREMOLO = 0x06 * 128 + 0x10
+ROTARY_SPEAKER_1 = 0x06 * 128 + 0x20
 VCM_COMPRESSOR_376 = 0x08 * 128 + 0x00
 REV_X_HALL = 0x01 * 128 + 0x00
 
@@ -111,14 +140,146 @@ def five_band(params):
     return v, c.out
 
 
-# Tempo Cross Delay
+# The delay family (Cross, Tempo Cross, Tempo Mono, Tempo Stereo, L/R, L/C/R Delay)
+def _signed(c, name, v):
+    """A value stored around 64 (feedback, lag, diffusion, dry/wet) as -63..+63."""
+    return c(name, v - 64, -63, 63)
+
+
+def _ms(c, name, v):
+    """A delay time stored in tenths of a ms (1-16,383)."""
+    return c(name, v / 10, 0.1, 1638.3)
+
+
+def _damping(c, v):
+    return c("High Damping", v / 10, 0.1, 1.0)
+
+
+def delay_eq(c, p):
+    """Parameters 13-16: the output EQ's shelves, frequencies by Table #3 (the Master EQ's scale),
+    gains v - 64 dB."""
+    return [c("Low Shelf Frequency", master_hz(p[12]), 32, 2000), c("Low Shelf Gain", p[13] - 64, -12, 12),
+            c("High Shelf Frequency", master_hz(p[14]), 500, 16000), c("High Shelf Gain", p[15] - 64, -12, 12)]
+
+
+def cross_delay(params):
+    """Parameter 1-16 (raw) -> Cross Delay: the two times, feedback, input, high damping, dry/wet,
+    the EQ."""
+    c, p = Clamp(), params
+    return [_ms(c, "Time L>R", p[0]), _ms(c, "Time R>L", p[1]), _signed(c, "Feedback", p[2]), min(4, max(0, p[3])),
+            _damping(c, p[4]), _signed(c, "Mix", p[9])] + delay_eq(c, p), c.out
+
+
 def tempo_cross(params):
-    """Parameter 1-16 (raw) -> the delay's Tempo Cross Delay values, as displayed: the two times
-    (the same note list, 32nd triplet to six quarters), feedback -63..+63, input, high damping
-    0.1-1.0, lag -63..+63 ms, dry/wet D63>W..D<W63 as -63..+63. Parameters 13-16 (its EQ) changed
-    nothing on the reference (the effects fork's decision 23) and have no parameter."""
-    p = params
-    return [p[0], p[1], p[2] - 64, p[3], p[4] / 10, p[5] - 64, p[9] - 64], []
+    """Parameter 1-16 (raw) -> Tempo Cross Delay: the two times (Table #13's note index, 32nd
+    triplet to six quarters), feedback, input, high damping, lag, dry/wet, the EQ."""
+    c, p = Clamp(), params
+    return [c("Time L>R", p[0], 0, 19), c("Time R>L", p[1], 0, 19), _signed(c, "Feedback", p[2]), min(4, max(0, p[3])),
+            _damping(c, p[4]), _signed(c, "Lag", p[5]), _signed(c, "Mix", p[9])] + delay_eq(c, p), c.out
+
+
+def tempo_delay(params):
+    """Parameter 1-16 (raw) -> Tempo Stereo or Tempo Mono Delay (one parameter list): the note
+    index, feedback, high damping, L/R diffusion, lag, dry/wet, the EQ."""
+    c, p = Clamp(), params
+    return [c("Delay Time", p[0], 0, 19), _signed(c, "Feedback", p[1]), _damping(c, p[2]),
+            _signed(c, "L/R Diffusion", p[3]), _signed(c, "Lag", p[4]), _signed(c, "Mix", p[9])] + delay_eq(c, p), c.out
+
+
+def delay_lr(params):
+    """Parameter 1-16 (raw) -> L/R Delay: times L and R, feedback times 1 and 2, feedback, high
+    damping, dry/wet, the EQ."""
+    c, p = Clamp(), params
+    return [_ms(c, "Time L", p[0]), _ms(c, "Time R", p[1]), _ms(c, "Feedback Time 1", p[2]),
+            _ms(c, "Feedback Time 2", p[3]), _signed(c, "Feedback", p[4]), _damping(c, p[5]),
+            _signed(c, "Mix", p[9])] + delay_eq(c, p), c.out
+
+
+def delay_lcr(params):
+    """Parameter 1-16 (raw) -> L/C/R Delay: times L, R and C, feedback time, feedback, level C (as
+    stored), high damping, dry/wet, the EQ."""
+    c, p = Clamp(), params
+    return [_ms(c, "Time L", p[0]), _ms(c, "Time R", p[1]), _ms(c, "Time C", p[2]), _ms(c, "Feedback Time", p[3]),
+            _signed(c, "Feedback", p[4]), c("Level C", p[5], 0, 127), _damping(c, p[6]),
+            _signed(c, "Mix", p[9])] + delay_eq(c, p), c.out
+
+
+# Tremolo & Rotary: Rotary A (ROTARY SPEAKER 1), Auto Pan, Tremolo
+def speed_step(i):
+    """The modulation types' speed index i (0-127) as the phase step per 44.1 kHz sample in 2^-24
+    turns: 16 i up to 63, then runs whose step doubles."""
+    i = min(127, max(0, i))
+    if i <= 63:
+        return 16 * i
+    for start, base, step in ((126, 14080, 1024), (114, 7424, 512), (102, 4096, 256), (89, 2304, 128),
+                              (77, 1472, 64), (64, 1024, 32)):
+        if i >= start:
+            return base + step * (i - start)
+
+
+def speed_hz(i):
+    """s(i): the speed index in Hz (Table #1, which prints it to 0.01 Hz), held to the plugins'
+    39.7 Hz ceiling (s(127) is 39.7018; the rotary plays the nearest speed, still index 127)."""
+    return min(39.7, speed_step(i) * 44100 / 2 ** 24)
+
+
+def insert_eq(c, low_f, low_g, high_f, high_g, mid_f, mid_g, width):
+    """The tremolo modes' three-band EQ: Table #3 frequencies, gains v - 64 dB, width v / 10."""
+    return [c("Low Shelf Frequency", master_hz(low_f), 32, 2000), c("Low Shelf Gain", low_g - 64, -12, 12),
+            c("High Shelf Frequency", master_hz(high_f), 500, 16000), c("High Shelf Gain", high_g - 64, -12, 12),
+            c("Mid Frequency", master_hz(mid_f), 100, 10000), c("Mid Gain", mid_g - 64, -12, 12),
+            c("Mid Width", width / 10, 0.1, 12)]
+
+
+def am_depth(v):
+    """L/R or AM depth 0-127 in %, in the platform's 1/32768 steps."""
+    return 100 * math.trunc(32768 * min(127, max(0, v)) / 127) / 32768
+
+
+def stepped_depth(v):
+    """F/R or PM depth 0-127 in %, in 31 steps (floor(v / 4))."""
+    return 100 * (min(127, max(0, v)) // 4) / 31
+
+
+PHASES = sorted({90 * q + o for q in range(-2, 3) for o in (0, 30, 45, 60)} & set(range(-180, 181)))
+
+
+def phase_degrees(v):
+    """LFO Phase Difference 4-124: the angle 3 (v - 64) above 64, 180 (v - 62.5) / 58.5 below,
+    snapped to the nearest of the sixteen phases (a tie goes to the one nearer 0; -180 is 180)."""
+    v = min(124, max(4, v))
+    a = 3 * (v - 64) if v >= 64 else 180 * (v - 62.5) / 58.5
+    best = min(PHASES, key=lambda p: (abs(p - a), abs(p)))
+    return 180 if best == -180 else best
+
+
+def rotary(params):
+    """Parameter 1-16 (raw) -> Rotary A: Speed (parameter 16), the slow and fast speeds s(i),
+    the ramp times 0.1 s a step, depths 100 v / 127 %, balance 100 (v - 64) / 63 %, the shelves,
+    the mic angle 3 v degrees."""
+    c, p = Clamp(), params
+    return [min(1, max(0, p[15])), c("Rotor Slow Speed", speed_hz(p[0]), 0, 2.65), c("Horn Slow Speed", speed_hz(p[1]), 0, 2.65),
+            speed_hz(p[2]), speed_hz(p[3]), c("Rotor Ramp Time", p[4] / 10, 0, 12.7), c("Horn Ramp Time", p[5] / 10, 0, 12.7),
+            c("Rotor Depth", 100 * p[6] / 127, 0, 100), c("Horn Depth", 100 * p[7] / 127, 0, 100),
+            c("Balance", 100 * (p[8] - 64) / 63, -100, 100), c("Low Shelf Frequency", master_hz(p[10]), 32, 2000),
+            c("Low Shelf Gain", p[11] - 64, -12, 12), c("High Shelf Frequency", master_hz(p[12]), 500, 16000),
+            c("High Shelf Gain", p[13] - 64, -12, 12), c("Mic Angle", 3 * p[14], 0, 180)], c.out
+
+
+def auto_pan(params):
+    """Parameter 1-16 (raw) -> Auto Pan: speed s(v), L/R depth, F/R depth, direction, wave, the
+    EQ, input mode."""
+    c, p = Clamp(), params
+    return [speed_hz(p[0]), am_depth(p[1]), stepped_depth(p[2]), min(5, max(0, p[3])), min(28, max(0, p[4]))] + \
+        insert_eq(c, p[5], p[6], p[7], p[8], p[10], p[11], p[12]) + [min(1, max(0, p[14]))], c.out
+
+
+def tremolo(params):
+    """Parameter 1-16 (raw) -> Tremolo: speed s(v), AM depth, PM depth, the EQ, phase difference,
+    input mode."""
+    c, p = Clamp(), params
+    return [speed_hz(p[0]), am_depth(p[1]), stepped_depth(p[2])] + \
+        insert_eq(c, p[5], p[6], p[7], p[8], p[10], p[11], p[12]) + [phase_degrees(p[13]), min(1, max(0, p[14]))], c.out
 
 
 # VCM Compressor 376
@@ -177,8 +338,17 @@ def side_chain(sec, block, key, t):
 
 
 # Types built, by number: (plugin, mode, the parameters they read (1-based), raw parameters -> (values, clamped))
+EQ_READ = (13, 14, 15, 16)
 BUILT = {VCM_EQ_501: (EQ, FIVE_BAND, range(1, 15), lambda p: five_band(p[:14])),
-         TEMPO_CROSS_DELAY: (DELAY, TEMPO_CROSS, (1, 2, 3, 4, 5, 6, 10, 13, 14, 15, 16), tempo_cross),
+         CROSS_DELAY: (DELAY, CROSS, (1, 2, 3, 4, 5, 10) + EQ_READ, cross_delay),
+         TEMPO_CROSS_DELAY: (DELAY, TEMPO_CROSS, (1, 2, 3, 4, 5, 6, 10) + EQ_READ, tempo_cross),
+         TEMPO_DELAY_STEREO: (DELAY, TEMPO_STEREO, (1, 2, 3, 4, 5, 10) + EQ_READ, tempo_delay),
+         TEMPO_DELAY_MONO: (DELAY, TEMPO_MONO, (1, 2, 3, 4, 5, 10) + EQ_READ, tempo_delay),
+         DELAY_LR: (DELAY, LR, (1, 2, 3, 4, 5, 6, 10) + EQ_READ, delay_lr),
+         DELAY_LCR: (DELAY, LCR, (1, 2, 3, 4, 5, 6, 7, 10) + EQ_READ, delay_lcr),
+         ROTARY_SPEAKER_1: (TREMOLO_ROTARY, ROTARY_A, (*range(1, 10), *range(11, 17)), rotary),
+         AUTO_PAN: (TREMOLO_ROTARY, AUTO_PAN_MODE, (1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 15), auto_pan),
+         TREMOLO: (TREMOLO_ROTARY, TREMOLO_MODE, (1, 2, 3, 6, 7, 8, 9, 11, 12, 13, 14, 15), tremolo),
          VCM_COMPRESSOR_376: (DYNAMICS, CIRCUIT_COMPRESSOR, (1, 2, 3, 4, 5, 11), compressor),
          REV_X_HALL: (REVERB, HALL_A, range(1, 10), rev_x_hall)}
 

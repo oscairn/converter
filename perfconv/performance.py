@@ -58,10 +58,12 @@ RELEASED = {anx.PLUGIN_ID: "0.2.0", awm2.PLUGIN_ID: "0.6.0"}  # engines whose cu
 # The plugin versions whose formats the converter writes, by series (0.x: a new minor version may
 # change them): --published takes the newest published release in its plugin's series.
 SUPPORTED = {fmx.PLUGIN_ID: "0.4", anx.PLUGIN_ID: "0.4", awm2.PLUGIN_ID: "0.6", arp.PLUGIN_ID: "0.1",
-             effects.EQ: "0.1", effects.DELAY: "0.1", effects.DYNAMICS: "0.2", effects.REVERB: "0.5"}
+             effects.EQ: "0.1", effects.DELAY: "0.2", effects.DYNAMICS: "0.2", effects.REVERB: "0.5",
+             effects.TREMOLO_ROTARY: "0.2"}
 PLUGIN_FILES = {fmx.PLUGIN_ID: "oscairn-fm.clap", anx.PLUGIN_ID: "oscairn-analog.clap", arp.PLUGIN_ID: arp.PLUGIN_FILE,
                 awm2.PLUGIN_ID: awm2.PLUGIN_FILE, effects.EQ: effects.PLUGIN_FILE,
-                effects.DELAY: effects.PLUGIN_FILE, effects.DYNAMICS: effects.PLUGIN_FILE, effects.REVERB: effects.PLUGIN_FILE}
+                effects.DELAY: effects.PLUGIN_FILE, effects.DYNAMICS: effects.PLUGIN_FILE, effects.REVERB: effects.PLUGIN_FILE,
+                effects.TREMOLO_ROTARY: effects.PLUGIN_FILE}
 ENGINE_NAMES = {fmx.PLUGIN_ID: "Octet", anx.PLUGIN_ID: "Oscairn Analog", awm2.PLUGIN_ID: "Oscairn Sampler"}
 
 

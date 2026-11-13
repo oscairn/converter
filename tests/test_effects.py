@@ -80,6 +80,87 @@ class Laws(unittest.TestCase):
         _, out = effects.rev_x_hall([0, 10, 0, 60, 10, 0, 1, 1, 0] + [0] * 7)  # HPF past 8 kHz, LPF below 1 kHz
         self.assertEqual([n for n, _ in out], ["HPF Cutoff", "LPF Cutoff"])
 
+    def law(self, t, raw):
+        plugin, mode, _, fn = effects.BUILT[t]
+        values, out = fn(raw)
+        self.assertEqual(out, [])
+        return effects.state(plugin, mode, values)
+
+    def test_cross_delay(self):
+        # ST Final's Insertion B: times in tenths of a ms, feedback and dry/wet around 64, damping
+        # in tenths; the EQ by Table #3 (22: 250 Hz, 46: 4.0 kHz) and v - 64 dB
+        self.assertEqual(self.law(effects.CROSS_DELAY, [3800, 3800, 98, 0, 10, 0, 0, 0, 0, 32, 0, 0, 22, 70, 46, 52]),
+                         "oscairn-effects-1 org.oscairn.effects.delay\n1=2\n512=380.0\n513=380.0\n514=34.0\n515=0.0\n"
+                         "516=1.0\n517=-32.0\n518=250.0\n519=6.0\n520=4000.0\n521=-12.0\n")
+
+    def test_tempo_cross_delay_eq(self):
+        # Jump's Variation: note indices as stored, lag; its EQ (13-16) is now the delay's output EQ
+        self.assertEqual(self.law(effects.TEMPO_CROSS_DELAY, [8, 8, 32, 0, 6, 69, 0, 0, 0, 50, 0, 0, 28, 58, 58, 76]),
+                         "oscairn-effects-1 org.oscairn.effects.delay\n1=1\n256=8.0\n257=8.0\n258=-32.0\n259=0.0\n"
+                         "260=0.6\n261=5.0\n262=-14.0\n263=500.0\n264=-6.0\n265=16000.0\n266=12.0\n")
+
+    def test_tempo_delays(self):
+        # the stereo and mono types share their parameter list: note index, feedback, damping,
+        # L/R diffusion and lag (ms around 64), dry/wet, the EQ
+        raw = [12, 23, 5, 1, 127, 0, 0, 0, 0, 127, 0, 0, 4, 76, 58, 64]
+        body = "=12.0\n{}=-41.0\n{}=0.5\n{}=-63.0\n{}=63.0\n{}=63.0\n{}=32.0\n{}=12.0\n{}=16000.0\n{}=0.0\n"
+        for t, mode in ((effects.TEMPO_DELAY_STEREO, 3), (effects.TEMPO_DELAY_MONO, 6)):
+            ids = [mode << 8 | i for i in range(10)]
+            self.assertEqual(self.law(t, raw), f"oscairn-effects-1 org.oscairn.effects.delay\n1={mode}\n{ids[0]}"
+                             + body.format(*ids[1:]))
+
+    def test_delay_lr(self):
+        # Just Like Heaven's Insertion B
+        self.assertEqual(self.law(effects.DELAY_LR, [2500, 3750, 3752, 3750, 87, 10, 0, 0, 0, 25, 0, 0, 28, 64, 46, 64]),
+                         "oscairn-effects-1 org.oscairn.effects.delay\n1=4\n1024=250.0\n1025=375.0\n1026=375.2\n"
+                         "1027=375.0\n1028=23.0\n1029=1.0\n1030=-39.0\n1031=500.0\n1032=0.0\n1033=4000.0\n1034=0.0\n")
+
+    def test_delay_lcr(self):
+        # level C as stored, the factory EQ 22/64/46/64 flat
+        self.assertEqual(self.law(effects.DELAY_LCR, [2000, 3000, 5600, 1500, 74, 64, 1, 0, 0, 85, 0, 0, 22, 64, 46, 64]),
+                         "oscairn-effects-1 org.oscairn.effects.delay\n1=5\n1280=200.0\n1281=300.0\n1282=560.0\n"
+                         "1283=150.0\n1284=10.0\n1285=64.0\n1286=0.1\n1287=21.0\n1288=250.0\n1289=0.0\n"
+                         "1290=4000.0\n1291=0.0\n")
+
+    def test_speeds(self):
+        # the platform's speed law, against the rates the effects fork measured
+        for i, hz in ((16, 0.67291), (64, 2.6917), (80, 4.3739), (91, 6.7291), (93, 7.4020), (100, 9.7572)):
+            self.assertAlmostEqual(effects.speed_hz(i), hz, places=4)
+        self.assertAlmostEqual(effects.speed_hz(63), 2.65, places=2)
+        self.assertEqual(effects.speed_hz(127), 39.7)  # 39.7018, held to the plugins' range
+
+    def test_rotary(self):
+        # Jacob's most common setting: speeds by the speed law, ramps 0.1 s a step, depths
+        # 100 v / 127 %, balance 100 (v - 64) / 63 %, shelves 200 Hz +9 dB and 4.5 kHz +3 dB, mic 180 deg
+        self.assertEqual(self.law(effects.ROTARY_SPEAKER_1, [16, 21, 93, 96, 36, 23, 38, 39, 65, 0, 20, 73, 47, 67, 60, 0]),
+                         "oscairn-effects-1 org.oscairn.effects.tremolo-rotary\n1=1\n256=0.0\n257=0.67291259765625\n"
+                         "258=0.8831977844238281\n259=7.40203857421875\n260=8.411407470703125\n261=3.6\n262=2.3\n"
+                         "263=29.921259842519685\n264=30.708661417322833\n265=1.5873015873015872\n266=200.0\n"
+                         "267=9.0\n268=4500.0\n269=3.0\n270=180.0\n")
+        self.assertTrue(self.law(effects.ROTARY_SPEAKER_1, [16, 21, 93, 96, 36, 23, 38, 39, 65, 0, 20, 73, 47, 67, 60, 1])
+                        .startswith("oscairn-effects-1 org.oscairn.effects.tremolo-rotary\n1=1\n256=1.0\n"))
+
+    def test_auto_pan(self):
+        # Rd 73 dirty's Insertion B: L/R depth in 1/32768 steps, F/R depth in 31 steps
+        self.assertEqual(effects.am_depth(63), 100 * 16254 / 32768)  # trunc(32768 x 63 / 127)
+        self.assertEqual(effects.stepped_depth(64), 1600 / 31)
+        self.assertEqual(self.law(effects.AUTO_PAN, [31, 63, 64, 5, 20, 22, 64, 48, 64, 0, 38, 64, 7, 0, 1, 0]),
+                         "oscairn-effects-1 org.oscairn.effects.tremolo-rotary\n1=2\n512=1.3037681579589844\n"
+                         "513=49.603271484375\n514=51.61290322580645\n515=5.0\n516=20.0\n517=250.0\n518=0.0\n"
+                         "519=5000.0\n520=0.0\n521=1600.0\n522=0.0\n523=0.7\n524=1.0\n")
+
+    def test_tremolo(self):
+        # the phase difference snapped to the sixteen phases, as the effects fork tabulates them
+        expect = {4: 180, 8: 180, 9: -150, 16: -150, 17: -135, 21: -135, 22: -120, 28: -120, 29: -90, 38: -90,
+                  39: -60, 45: -60, 46: -45, 50: -45, 51: -30, 57: -30, 58: 0, 63: 0, 64: 0, 69: 0, 70: 30, 76: 30,
+                  77: 45, 81: 45, 82: 60, 89: 60, 90: 90, 99: 90, 100: 120, 106: 120, 107: 135, 111: 135, 112: 150,
+                  119: 150, 120: 180, 124: 180}
+        self.assertEqual({v: effects.phase_degrees(v) for v in expect}, expect)
+        self.assertEqual(self.law(effects.TREMOLO, [80, 100, 101, 0, 0, 20, 70, 47, 58, 0, 34, 66, 7, 100, 0, 0]),
+                         "oscairn-effects-1 org.oscairn.effects.tremolo-rotary\n1=3\n768=4.373931884765625\n"
+                         "769=78.7384033203125\n770=80.64516129032258\n771=200.0\n772=6.0\n773=4500.0\n"
+                         "774=-6.0\n775=1000.0\n776=2.0\n777=0.7\n778=120.0\n779=0.0\n")
+
     def test_state(self):
         text = effects.state(effects.EQ, effects.TWO_BAND, [5, 1000.0])
         self.assertEqual(text, "oscairn-effects-1 org.oscairn.effects.eq\n1=2\n512=5.0\n513=1000.0\n")
@@ -125,15 +206,17 @@ class InThePart(unittest.TestCase):
 
     def test_tempo_cross_delay(self):
         # stored values to the delay's displayed ones: times as the note list's index, feedback,
-        # lag and dry/wet centred on 64, damping in tenths; the EQ (13-16) has no parameter
+        # lag and dry/wet centred on 64, damping in tenths; the EQ (13-16) by Table #3 and v - 64 dB
         p = fx.part(2, "Lead")
-        ins(p, 1, effects.TEMPO_CROSS_DELAY, **{"1": 8, "2": 10, "3": 90, "4": 2, "5": 3, "6": 40, "10": 80, "14": 70})
+        ins(p, 1, effects.TEMPO_CROSS_DELAY, **{"1": 8, "2": 10, "3": 90, "4": 2, "5": 3, "6": 40, "10": 80,
+                                                 "13": 22, "14": 70, "15": 46, "16": 52})
         rep, doc, states, _ = self.convert(fx.performance(p))
         key = doc["parts"][0]["chain"][1]
         node = next(n for n in doc["nodes"] if n["key"] == key)
         self.assertEqual((node["plugin"]["id"], node["role"]), (effects.DELAY, "insertion-b"))
         self.assertEqual(states[key].state, "oscairn-effects-1 org.oscairn.effects.delay\n1=1\n256=8.0\n257=10.0\n"
-                                            "258=26.0\n259=2.0\n260=0.3\n261=-24.0\n262=16.0\n")
+                                            "258=26.0\n259=2.0\n260=0.3\n261=-24.0\n262=16.0\n263=250.0\n"
+                                            "264=6.0\n265=4000.0\n266=-12.0\n")
         self.assertFalse([i for i in rep.parts[0]["items"] if i["block"] == "part.ins.1"])
 
     def test_compressor_insertion(self):
