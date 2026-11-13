@@ -129,6 +129,15 @@ class Analog(unittest.TestCase):
             self.assertAlmostEqual(v("a_env1_attack"), want, 5)
             self.assertAlmostEqual(v("a_env2_attack"), want, 5)
 
+    def test_filter_eg_sustain_holds_depth_times_level(self):
+        # The reference sustains at depth x level / 511; the plugin's analog EG settles at sustain squared.
+        p = fx.part(3)
+        for level, held in ((0, 0.0), (41, 41 / 511), (256, 256 / 511), (511, 1.0)):
+            fx.set_values(p, ("anx", "common"), "anx.common", _={"Filter Cutoff EG Sustain Level": level})
+            v, _, sec = convert(p)
+            self.assertAlmostEqual(v("a_env2_sustain") ** 2, held, 6)
+            self.assertFalse(any(i["param"] == "Filter Cutoff EG Sustain Level" for i in sec["items"]))
+
     def test_mono_fingered_portamento(self):
         p = fx.part(3)
         fx.set_values(p, ("p1",), "part.p1", _={"Mono/Poly Mode": 0})

@@ -12,7 +12,8 @@ the filter and amplitude saturators (drive, asymmetry and the level correction a
 Voltage Drift (segment drift pitch, offset and cutoff).
 
 Measured for the converter (not in the plan's tables): the Oscillator Pitch cents law (PITCH_CENTS) and the
-Pitch LFO depth law (PITCH_DEPTH: half the pitch EG depth's cents each way, whatever the wave). The pitch
+Pitch LFO depth law (PITCH_DEPTH: half the pitch EG depth's cents each way, whatever the wave) and the filter
+EG's sustained offset (the depth times the sustain level / 511). The pitch
 LFO is built on voice LFO 1 with its routings to the oscillators' pitch (`lfo` sets any voice LFO from an
 LFO block's raw values: the filter, amplitude, oscillator and modifier LFOs can use it). Controller boxes on
 the filters' cutoff and the pitch LFO's depth are anxcontrols.py's (its docstring has their law).
@@ -422,10 +423,9 @@ def build(a, pb, section, portamento_master, name):
     patch.set("a_env2_attack", attack(c["Filter Cutoff EG Attack Time"], section, "anx.common", "Filter Cutoff EG Attack Time"))
     patch.set("a_env2_decay", table("pitchEgDecay", c["Filter Cutoff EG Decay Time"], section, "anx.common", "Filter Cutoff EG Decay Time"))
     patch.set("a_env2_release", table("pitchEgRelease", c["Filter Cutoff EG Release Time"], section, "anx.common", "Filter Cutoff EG Release Time"))
-    fs = c["Filter Cutoff EG Sustain Level"]
-    patch.set("a_env2_sustain", fs / 511)
-    if 0 < fs < 511:
-        add(section, APPROXIMATED, "anx.common", "Filter Cutoff EG Sustain Level", "linear; the sustain scale is not measured", fs)
+    # The reference holds depth x level / 511 (8 depths at 4 cutoffs, within 1.2 semitones RMS); Surge's
+    # analog-mode EG settles at the square of its sustain parameter, hence the square root.
+    patch.set("a_env2_sustain", math.sqrt(c["Filter Cutoff EG Sustain Level"] / 511))
     c.drop("Filter Cutoff EG Time Velocity Sensitivity", "velocity routings are not converted yet")
     for k in LFO:
         (c.drop if filter_lfo_used else c.skip)("Filter Cutoff LFO " + k)
