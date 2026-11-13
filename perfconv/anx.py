@@ -7,11 +7,19 @@ fitted tables in analog_tables.json. Every converted patch turns on the engine o
 match the reference (plan 10, commit "Take the reference-matching engine options from the
 patch in the plugin").
 
-What is not mapped yet is reported, never guessed: oscillator pitch, pitch EG and pitch LFO
-depths (their cent scales are lookups the plan measured but did not commit), self sync, the
-wave shaper, FM and ring levels, the wave folder, saturators, voltage drift, the
-velocity sensitivities other than the amplitude's, and the oscillator, filter, amplitude and
-modifier EGs and LFOs whose depths are set.
+What is mapped beyond the oscillators, filters and envelopes (plan 10, sixth and tenth sessions):
+the filter and amplitude saturators (drive, asymmetry and the level correction after each) and
+Voltage Drift (segment drift pitch, offset and cutoff).
+
+What is not mapped is reported, never guessed. No law in the plan: oscillator pitch (coarse and
+fine cents scale), the cent scales of the pitch EG and pitch LFO depths (the plan measured them
+but did not commit the lookup), every velocity sensitivity except the amplitude level's
+(filter cutoff, resonance, saturator drive, oscillator out level, pulse width, EG depths and
+times), Key Assign Mode, the wave folder (only three soft amounts fitted), the second FM and ring
+levels. No plugin feature (plan 11): self sync and the wave shaper (entry 6), resonance
+above index 96 (4), the folder above 96 and Hard (5). Not built in the converter although the
+plugin can do it: voice LFO and envelope routings (pitch EG, pitch LFO, oscillator, filter,
+amplitude and modifier EGs and LFOs), which need the cent lookups above for the pitch ones.
 """
 import json
 import math
@@ -46,6 +54,27 @@ FILTERS = {
     7: ("HPF12", 20, 0, 0.0, "cutoffHp12"), 8: ("HPF6", 35, 4, 0.0, "cutoffHp6"),
     9: ("BPF12", 23, 0, 0.0, "cutoffBp12"), 10: ("BPF6", 6, 0, 0.0, "cutoffBp6"),
 }
+# Saturator drive (reference raw 0-80 = 0-60 dB in 0.75 dB steps) -> engine drive = offset + 0.75 dB x raw
+# (plan 10, tenth session; plugin test "saturators against the reference"). Amp: offset -40.4 dB, asymmetry
+# 0.115. Filter: offset by type (the engine filter's pass-band level against the reference's at the probed
+# cutoff: LPF24 -42.1, the other LPFs -43.6, HPFs and BPFs measured at one cutoff each), asymmetry 0.254 after
+# LPF24 and 0.253 after the others.
+AMP_DRIVE = (-40.4, 0.115)
+FILTER_DRIVE = {1: (-42.1, 0.254), 2: (-43.60, 0.253), 3: (-43.60, 0.253), 4: (-43.60, 0.253), 5: (-44.02, 0.253),
+                6: (-38.46, 0.253), 7: (-40.49, 0.253), 8: (-38.96, 0.253), 9: (-41.71, 0.253), 10: (-45.43, 0.253)}
+# Level correction (dB) after each saturator at drive raw 8, 16, 24, 32, 40, 48, 64, 80 (plan 10, tenth session;
+# 0 at raw 0, where the saturator is off); the filter's was measured after LPF24.
+SAT_RAW = [0, 8, 16, 24, 32, 40, 48, 64, 80]
+AMP_SAT_GAIN = [0.0, 0.63, 0.89, 1.80, 1.24, 2.40, 3.25, 1.54, -0.33]
+FILTER_SAT_GAIN = [0.0, 1.19, 1.30, 0.91, 1.54, 2.23, 2.16, -0.56, -2.00]
+# Voltage Drift 0-127 (plan 10, sixth session): the reference's start-of-note pitch deviation and mean
+# (cents) at the probed depths, and the cutoff deviation (semitones) at 64, 96 and 127; 0 at 0 (drift off is
+# exact). The engine's segment drift scales its nodes by 1.22 (the instantaneous deviation is sqrt(2/3) of a
+# node's), its offset is the mean, its time 2^2.508 s = 5.69 s.
+DRIFT_PITCH = {0: (0.0,), 16: (0.9,), 32: (0.9,), 48: (1.8,), 64: (1.8,), 80: (3.6,), 96: (5.2,), 112: (10.5,), 127: (19.9,)}
+DRIFT_MEAN = {0: (0.0,), 16: (0.1,), 32: (0.3,), 48: (1.2,), 64: (2.1,), 80: (3.4,), 96: (3.0,), 112: (4.0,), 127: (11.9,)}
+DRIFT_CUTOFF = {0: (0.0,), 64: (0.30,), 96: (1.12,), 127: (5.5,)}
+DRIFT_TIME = 2.508
 KEY_FOLLOW = [0.0, 1 / 3, 0.5, 2 / 3, 1.0, 2.0]  # Off, 1/3, 1/2, 2/3, 1, 2 octaves per octave
 # Unison spread: the far-side position x for spread 1-15 (plan 10, sixth session).
 SPREAD = [0, 0, 0.132, 0.132, 0.186, 0.261, 0.291, 0.342, 0.385, 0.439, 0.486, 0.527, 0.584, 0.624, 0.675, 0.717]
@@ -85,6 +114,11 @@ def _knots(table_, x):
     lo = max(k for k in keys if k <= x)
     t = 0 if hi == lo else (x - lo) / (hi - lo)
     return tuple(a + (b - a) * t for a, b in zip(table_[lo], table_[hi]))
+
+
+def _gain(gains, raw):
+    """The saturator level correction (dB) at a drive, linear between the measured ones."""
+    return _knots({r: (g,) for r, g in zip(SAT_RAW, gains)}, raw)[0]
 
 
 def _ageing(age, pair):
@@ -154,7 +188,14 @@ def convert(a, pb, section, portamento_master, name):
         patch.set("a_keyon_delay", math.log2(beats * 0.5), deactivated=0, temposync=1)
     elif kod:
         patch.set("a_keyon_delay", table("keyOnDelay", kod, section, "anx.common", "Key On Delay Time Length"), deactivated=0)
-    c.drop("Voltage Drift", "the drift table is not fitted yet (plan 10, sixth session)")
+    drift = c["Voltage Drift"]
+    if drift:
+        patch.set("a_segdrift_pitch", 1.22 * _knots(DRIFT_PITCH, drift)[0] / 100)
+        patch.set("a_segdrift_offset", _knots(DRIFT_MEAN, drift)[0] / 100)
+        patch.set("a_segdrift_cutoff", 1.22 * _knots(DRIFT_CUTOFF, drift)[0])
+        patch.set("a_segdrift_time", DRIFT_TIME)
+        if drift not in DRIFT_PITCH or drift < 64:
+            add(section, APPROXIMATED, "anx.common", "Voltage Drift", "between the probed depths (16 apart; the cutoff only from 64)", drift)
     age = c["Ageing"] - 100
     if age:
         add(section, APPROXIMATED, "anx.common", "Ageing", "folded into cutoff and pulse width: measured at -100 and +100 only", age)
@@ -271,8 +312,14 @@ def convert(a, pb, section, portamento_master, name):
             patch.set("a_f2_cf_is_offset", 0)
         vca_gain_db += (f["Filter Out Level"] - 64) * 0.375  # folded into the VCA (plan 10, fourth session)
         f.drop("Filter Cutoff LFO Depth", "LFO routings are not converted yet")
-        for k in ("Filter Saturator Drive",):
-            f.drop(k, "saturator level corrections are not converted yet")
+        drive = f["Filter Saturator Drive"]
+        if drive and t in FILTER_DRIVE:  # the reference bypasses a saturator whose filter is Thru
+            offset, asym = FILTER_DRIVE[t]
+            patch.set(p + "drive", offset + 0.75 * min(drive, 80), deactivated=0)
+            patch.set(p + "drive_asym", asym)
+            patch.set(p + "output_gain", _gain(FILTER_SAT_GAIN, drive))
+            if t > 4:
+                add(section, APPROXIMATED, f.label, "Filter Saturator Drive", "offset measured at one cutoff for this type; gain after LPF24", drive)
         for k in list(f.values):
             if "Velocity Sensitivity" in k:
                 f.drop(k, "velocity routings are not converted yet")
@@ -314,7 +361,11 @@ def convert(a, pb, section, portamento_master, name):
     if 0 < sus < 511:
         add(section, APPROXIMATED, "anx.common", "Amplitude EG Sustain Level", "on the amp level curve; not measured", sus)
     c.drop("Amplitude EG Time Velocity Sensitivity", "velocity routings are not converted yet")
-    c.drop("Amplitude Saturator Drive", "saturator level corrections are not converted yet")
+    drive = c["Amplitude Saturator Drive"]
+    if drive:
+        patch.set("a_amp_drive", AMP_DRIVE[0] + 0.75 * min(drive, 80), deactivated=0)
+        patch.set("a_amp_drive_asym", AMP_DRIVE[1])
+        patch.set("a_vca_level", patch.get("a_vca_level") + _gain(AMP_SAT_GAIN, drive))
     c.drop("Amplitude Level Key Follow", "keytrack routing is not converted yet")
     amp_lfo_used = c.changed("Amplitude Level LFO Depth")
     c.drop("Amplitude Level LFO Depth", "LFO routings are not converted yet")
@@ -362,7 +413,7 @@ def convert(a, pb, section, portamento_master, name):
     else:
         p3.skip("Portamento Time")
         p3.skip("Portamento Time Mode")
-    p1.drop("Key Assign Mode", "Surge has no single/multi key assign")
+    p1.drop("Key Assign Mode", "no law measured (the plugin has a repeated-key mode; how the reference differs is not probed)")
     up, down = p3["Pitch Bend Range Upper"] - 64, p3["Pitch Bend Range Lower"] - 64
     patch.set("a_pbrange_up", max(0, min(24, up)))
     patch.set("a_pbrange_dn", max(0, min(24, -down)))

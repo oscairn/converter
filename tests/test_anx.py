@@ -212,6 +212,79 @@ class TenthSession(unittest.TestCase):
         self.assertAlmostEqual(w2 - w0, 0.2545 - 0.2538, 6)
 
 
+class Saturators(unittest.TestCase):
+    """Plan 10, sixth and tenth sessions: drive = offset + 0.75 dB x raw, the level correction after it."""
+
+    def filter(self, raw, ftype=1):
+        p = fx.part(3)
+        fx.set_values(p, ("anx", "filt", 0, "filt"), "anx.filt", Filter_Type=ftype, Filter_Cutoff=600, _={"Filter Saturator Drive": raw})
+        v, root, sec = convert(p)
+        return v, root, sec
+
+    def test_filter_saturator_drive_and_gain(self):
+        for raw, gain in ((8, 1.19), (48, 2.16), (80, -2.00), (4, 1.19 / 2)):
+            v, root, _ = self.filter(raw)
+            self.assertAlmostEqual(v("a_filter1_drive"), -42.1 + 0.75 * raw, 6)
+            self.assertAlmostEqual(v("a_filter1_drive_asym"), 0.254, 6)
+            self.assertAlmostEqual(v("a_filter1_output_gain"), gain, 6)
+            self.assertEqual(root.find("parameters/a_filter1_drive").get("deactivated"), "0")
+
+    def test_filter_saturator_off_and_other_types(self):
+        v, root, _ = self.filter(0)
+        self.assertEqual(root.find("parameters/a_filter1_drive").get("deactivated"), "1")
+        v, root, _ = self.filter(48, ftype=3)  # LPF12
+        self.assertAlmostEqual(v("a_filter1_drive"), -43.60 + 0.75 * 48, 6)
+        v, root, sec = self.filter(48, ftype=8)  # HPF6: its offset is from one cutoff
+        self.assertAlmostEqual(v("a_filter1_drive"), -38.96 + 0.75 * 48, 6)
+        self.assertTrue([i for i in sec["items"] if i["param"] == "Filter Saturator Drive" and i["status"] == "approximated"])
+        v, root, sec = self.filter(48, ftype=0)  # Thru: the reference bypasses it
+        self.assertEqual(root.find("parameters/a_filter1_drive").get("deactivated"), "1")
+        self.assertFalse([i for i in sec["items"] if i["param"] == "Filter Saturator Drive"])
+
+    def test_filter_two_has_its_own_saturator(self):
+        p = fx.part(3)
+        fx.set_values(p, ("anx", "filt", 1, "filt"), "anx.filt", Filter_Type=5, Filter_Cutoff=600, _={"Filter Saturator Drive": 80})
+        v, _, _ = convert(p)
+        self.assertAlmostEqual(v("a_filter2_drive"), -44.02 + 60, 6)
+        self.assertAlmostEqual(v("a_filter2_output_gain"), -2.00, 6)
+
+    def test_amp_saturator(self):
+        base, _, _ = convert(fx.part(3))
+        for raw, gain in ((8, 0.63), (64, 1.54), (80, -0.33)):
+            p = fx.part(3)
+            fx.set_values(p, ("anx", "common"), "anx.common", _={"Amplitude Saturator Drive": raw})
+            v, root, sec = convert(p)
+            self.assertAlmostEqual(v("a_amp_drive"), -40.4 + 0.75 * raw, 6)
+            self.assertAlmostEqual(v("a_amp_drive_asym"), 0.115, 6)
+            self.assertAlmostEqual(v("a_vca_level") - base("a_vca_level"), gain, 6)
+            self.assertEqual(root.find("parameters/a_amp_drive").get("deactivated"), "0")
+            self.assertFalse([i for i in sec["items"] if i["param"] == "Amplitude Saturator Drive"])
+
+
+class Drift(unittest.TestCase):
+    def drift(self, raw):
+        p = fx.part(3)
+        fx.set_values(p, ("anx", "common"), "anx.common", _={"Voltage Drift": raw})
+        return convert(p)
+
+    def test_voltage_drift_depths(self):
+        for raw, pitch, mean, cutoff in ((127, 19.9, 11.9, 5.5), (96, 5.2, 3.0, 1.12), (64, 1.8, 2.1, 0.30)):
+            v, _, sec = self.drift(raw)
+            self.assertAlmostEqual(v("a_segdrift_pitch"), 1.22 * pitch / 100, 6)
+            self.assertAlmostEqual(v("a_segdrift_offset"), mean / 100, 6)
+            self.assertAlmostEqual(v("a_segdrift_cutoff"), 1.22 * cutoff, 6)
+            self.assertAlmostEqual(v("a_segdrift_time"), 2.508, 6)
+            self.assertFalse([i for i in sec["items"] if i["param"] == "Voltage Drift"])
+
+    def test_no_drift_and_between_probed_depths(self):
+        v, _, _ = self.drift(0)
+        self.assertEqual((v("a_segdrift_pitch"), v("a_segdrift_offset"), v("a_segdrift_cutoff")), (0, 0, 0))
+        v, _, sec = self.drift(104)  # between 96 and 112
+        self.assertAlmostEqual(v("a_segdrift_pitch"), 1.22 * (5.2 + 10.5) / 2 / 100, 6)
+        self.assertTrue([i for i in sec["items"] if i["param"] == "Voltage Drift" and i["status"] == "approximated"])
+        self.assertEqual(v("a_drift"), 0)  # Surge's own drift stays off
+
+
 class Patch(unittest.TestCase):
     def test_modulation_sources_as_stored(self):
         self.assertEqual(surge.streamed_source(1), 1)
