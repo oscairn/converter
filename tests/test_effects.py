@@ -219,6 +219,43 @@ class InThePart(unittest.TestCase):
                                             "264=6.0\n265=4000.0\n266=-12.0\n")
         self.assertFalse([i for i in rep.parts[0]["items"] if i["block"] == "part.ins.1"])
 
+    def test_rotary_speed_from_the_mod_wheel(self):
+        # Jacob's organs: the mod wheel's box (+60, unipolar) on Insertion A Parameter 16 (Speed
+        # Control) becomes the wheel's target on Rotary A's Speed, slow at rest, fast at the top
+        p = fx.part(2, "Organ")
+        raw = [16, 21, 93, 96, 36, 23, 38, 39, 65, 0, 20, 73, 47, 67, 60, 0]
+        ins(p, 0, effects.ROTARY_SPEAKER_1, **{str(n): v for n, v in enumerate(raw, 1)})
+        fx.set_values(p, ("ctrlbox", 0), "part.ctrlbox", _={
+            "Controller Set Switch": 1, "Controller Set Source": 1, "Controller Set Destination": 16,
+            "Controller Set Polarity": 0, "Controller Set Ratio": 128 + 60})
+        rep, doc, states, sounds = self.convert(fx.performance(p))
+        key = doc["parts"][0]["chain"][1]
+        self.assertTrue(states[key].state.startswith("oscairn-effects-1 org.oscairn.effects.tremolo-rotary\n1=1\n256=0.0\n"))
+        wheel = [c for c in doc["controls"] if c["name"] == "Mod Wheel"]
+        self.assertEqual(len(wheel), 1)
+        self.assertEqual(wheel[0]["value"], 0.0)
+        t = wheel[0]["targets"][0]
+        self.assertEqual((t["kind"], t["node"], t["param"], t["start"], t["end"], t["relative"], t["base"]),
+                         ("parameter", key, 256, 0.0, 1.0, False, 0.0))
+        self.assertIn({"control": "wheel:2", "kind": "control", "id": wheel[0]["id"], "part": 1}, doc["assignments"])
+        sdoc, _ = sounds[0]
+        skey = sdoc["nodes"][1]["key"]
+        self.assertEqual(sdoc["controls"][0]["targets"][0]["node"], skey)
+        items = [(i["status"], i["param"]) for i in rep.parts[0]["items"] if i["block"] == "part.ctrlbox[1]"]
+        self.assertEqual(items, [("approximated", "Controller Set Destination")])
+
+    def test_rotary_speed_box_without_the_rotary(self):
+        # the same box with the insertion off has nothing to drive
+        p = fx.part(2, "Organ")
+        ins(p, 0, effects.ROTARY_SPEAKER_1, on=0, **{"16": 0})
+        fx.set_values(p, ("ctrlbox", 0), "part.ctrlbox", _={
+            "Controller Set Switch": 1, "Controller Set Source": 1, "Controller Set Destination": 16,
+            "Controller Set Ratio": 128 + 60})
+        rep, doc, _, _ = self.convert(fx.performance(p))
+        self.assertFalse([c for c in doc["controls"] if c["name"] == "Mod Wheel"])
+        self.assertIn(("dropped", "part.ctrlbox[1]", "Controller Set Destination"),
+                      [(i["status"], i["block"], i["param"]) for i in rep.parts[0]["items"]])
+
     def test_compressor_insertion(self):
         p = fx.part(2, "Lead")
         ins(p, 0, effects.VCM_COMPRESSOR_376, **{"1": 200, "2": 20, "3": 2, "4": 0, "5": 200, "11": 79})

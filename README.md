@@ -157,7 +157,10 @@ Every box's effect at its source's stored position (knobs) or resting position (
 breath and switches at 0, ribbon centred) is already in the converted state and level, so a Part a knob fades in
 starts where the knob stands. The Performance's Assignable Knobs that drive Part knobs through
 the default box, and the Super Knob with its left and right values, become Performance controls
-driving them. Other destinations, other sources (motion sequences, envelope followers) and other common boxes are reported; boxes with a curve other
+driving them. Boxes on Rotary Speaker 1's Speed Control (Insertion A or B Parameter 16, as Jacob's organs drive
+it from the mod wheel) become targets of their source's control on Rotary A's Speed, from the stored speed to the
+other at the source's far end in the box's direction; the reference's switch point within the travel is not
+measured, so the target turns at half-way (reported). Other destinations, other sources (motion sequences, envelope followers) and other common boxes are reported; boxes with a curve other
 than the linear preset are taken as linear and reported.
 
 ### Fitted tables

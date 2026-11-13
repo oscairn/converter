@@ -78,6 +78,7 @@ TREMOLO = 0x06 * 128 + 0x10
 ROTARY_SPEAKER_1 = 0x06 * 128 + 0x20
 VCM_COMPRESSOR_376 = 0x08 * 128 + 0x00
 REV_X_HALL = 0x01 * 128 + 0x00
+SPEED_CONTROL = 16  # ROTARY SPEAKER 1's Parameter 16, Rotary A's Speed (its parameter 0)
 
 
 # Node roles (RFC 0016) by the names effects get here
@@ -482,6 +483,21 @@ TWO_BAND_KEYS = ("2-band EQ 1 Type", "2-band EQ 2 Type", "2-band EQ 1 Frequency"
 def _clamped(sec, block, out):
     for name, v in out:
         add(sec, APPROXIMATED, block, name, f"{v:.6g} is outside the plugin's range; limited to it")
+
+
+INS_PARAM_FIRST = (1, 25)  # controller box destinations of Insertion A and B Parameter 1
+
+
+def switches(p, p1):
+    """{controller box destination: (effect name, parameter ID, stored value)} for the effect
+    switch parameters boxes can drive: ROTARY SPEAKER 1's Speed Control in an insertion that is on."""
+    out = {}
+    for i, letter in enumerate("AB"):
+        v = pfm.decode(p["ins"][i], f"part.ins.{i}")
+        if v[f"Insertion-{letter} Type"] == ROTARY_SPEAKER_1 and p1.peek(f"Insertion FX {letter} Switch"):
+            out[INS_PARAM_FIRST[i] + SPEED_CONTROL - 1] = (f"Insertion {letter}", ROTARY_A << 8 | 0,
+                                                          min(1, max(0, v[f"Insertion-{letter} Parameter {SPEED_CONTROL}"])))
+    return out
 
 
 def part(sec, p, pb):

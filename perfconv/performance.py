@@ -171,10 +171,11 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
         zones = [z if z is NO_NOTES else {**z, "transpose": z["transpose"] + shift} for z in zones]
         part_id = len(parts) + 1
         chain, origin, node_assets = [], None, []
+        fx_switches = effects.switches(p, p1) if with_effects else {}
         if p["engine"] == 2:
             values = fmx.convert(p["fmx"], pb, sec, portamento_master, offsets, perf_shift)
             boxes = controls.Part(sec, p["ctrlbox"], p2, [pfm.decode(o["sw"], "fmx.opsw") for o in p["fmx"]["op"]],
-                                  values, fmx.value_range, level_of)
+                                  values, fmx.value_range, level_of, switches=fx_switches)
             pooled = plugins.pooled(fmx.PLUGIN_ID)
             # pooled, each instance loads Octet's plain CLAP state (the patch); its contexts form needs draft 5
             state = fmx.patch_text(values, pname) if pooled else fmx.snapshot(values, pname, pname)
@@ -182,7 +183,7 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
             plugin_id = fmx.PLUGIN_ID
             # Octet holds these Part values itself (fmx.PART_P2/P3); the rest is Performance-level.
         elif p["engine"] == 3:
-            boxes = controls.Part(sec, p["ctrlbox"], p2, [], None, None, level_of)
+            boxes = controls.Part(sec, p["ctrlbox"], p2, [], None, None, level_of, switches=fx_switches)
             state = anx.convert(p["anx"], pb, sec, portamento_master, pname)
             pooled = plugins.pooled(anx.PLUGIN_ID)  # else its contexts snapshot (0.2.0 on), one sound
             ns = oscairn.NodeState(anx.PLUGIN_ID, state if pooled else anx.snapshot(state, pname), pool=pooled, name=pname)
@@ -203,7 +204,7 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
             handled = {(awm2.MOD_WHEEL, d) for d in awm2.ELFO_DESTINATIONS} | \
                 {(b[0], awm2.ELEMENT_LEVEL) for b in raw_boxes if b}
             boxes = controls.Part(sec, p["ctrlbox"], p2, [], None, None, level_of,
-                                  handled=handled if p["engine"] == 0 else ())
+                                  handled=handled if p["engine"] == 0 else (), switches=fx_switches)
             groups = awm2.convert_elements(p["elements"], sec, waves, raw_boxes, awm2.part_offsets(p2, offsets, sec),
                                            mono=p1["Mono/Poly Mode"] == 0) \
                 if p["engine"] == 0 else \
@@ -275,6 +276,7 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
             snodes.append(oscairn.node(skey, pname, plugin_id, plugins.version(plugin_id), plugins.hint(plugin_id),
                                        assets=node_assets, outputs=plugins.outputs.get(plugin_id)))
             sstates[skey] = ns
+            fx_nodes = {}
             if with_effects:
                 for label, text in effects.part(sec, p, pb):
                     ekey, eskey = f"node-{len(nodes) + 1}", f"node-{len(snodes) + 1}"
@@ -285,10 +287,11 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
                                                       role=role))
                     states[ekey] = sstates[eskey] = oscairn.NodeState(fid, text)
                     chain.append(ekey)
+                    fx_nodes[label] = (ekey, eskey)
             sid = oscairn.stable_id("sound", source, str(index))
             sinfo = oscairn.info(sid, pname, f"{name}, part {index + 1}", [engine])
             sdoc = oscairn.sound_doc(sinfo, *snodes)
-            pcs, pas, scs, sas, knob_ids[index] = boxes.documents((key, skey), part_id, len(perf_controls) + 1)
+            pcs, pas, scs, sas, knob_ids[index] = boxes.documents((key, skey), part_id, len(perf_controls) + 1, fx_nodes)
             perf_controls += pcs
             perf_assignments += pas
             sdoc["controls"], sdoc["assignments"] = scs, sas

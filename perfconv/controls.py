@@ -115,8 +115,11 @@ class Part:
     """One Part's boxes. `values`/`ranges`: the engine's parameters (Octet's values by ID) or None;
     `level_of(volume)`: the part's level at a Part Volume."""
 
-    def __init__(self, section, boxes, p2, opsw, values, ranges, level_of, handled=()):
+    def __init__(self, section, boxes, p2, opsw, values, ranges, level_of, handled=(), switches=None):
+        """`switches`: {destination: (effect name, parameter ID, stored value)}, effect switch
+        parameters (0 or 1) whose boxes become targets on that effect's node."""
         self.section, self.p2, self.values, self.ranges, self.level_of = section, p2, values, ranges, level_of
+        switches = switches or {}
         self.volume = p2.peek("Volume")
         self.controls = {}  # source -> control
         self.assignments = []  # (physical, source)
@@ -138,6 +141,21 @@ class Part:
                 add(section, CONVERTED, b.label, "box")
                 continue
             params = self._params(dst, k, opsw)
+            if dst in switches:
+                control, x = self._source(src, b)
+                if control is None:
+                    add(section, DROPPED, b.label, "Controller Set Source", "no Oscairn control stands for this source", src)
+                    continue
+                effect, param, stored = switches[dst]
+                # shortcut: this destination's scale is not measured; the switch turns at the source's half-way
+                # point, as at rest and at full travel on the reference, until its law is measured
+                add(section, APPROXIMATED, b.label, "Controller Set Destination", f"{effect} switch: the reference's "
+                    "switch point within the source's travel is not measured; it turns at half-way", dst)
+                if x is not None and x > 0.5 and ratio:
+                    add(section, APPROXIMATED, b.label, "Controller Set Source", "the source rests past half-way: "
+                        "the stored switch position is kept until it moves", round(x, 3))
+                control["targets"].append(("effect", effect, param, stored, ratio, bipolar))
+                continue
             if params is None and dst != PART_VOLUME:
                 add(section, DROPPED, b.label, "Controller Set Destination", "no measured law for this destination yet", dst)
                 continue
@@ -229,9 +247,10 @@ class Part:
                 level += lo + (hi - lo) * shape(curve, x)
         self.level = _clamp01(level)
 
-    def documents(self, node, part_id, first_id):
+    def documents(self, node, part_id, first_id, effects=None):
         """(Performance controls, Performance assignments, Sound controls, Sound assignments,
-        {source: Performance control ID}). `node`: (Performance node key, Sound node key)."""
+        {source: Performance control ID}). `node`: (Performance node key, Sound node key);
+        `effects`: {effect name: (Performance node key, Sound node key)}."""
         pcs, pas, scs, sas, ids = [], [], [], [], {}
         for i, (src, c) in enumerate(self.controls.items()):
             pid, sid = first_id + i, i + 1
@@ -245,6 +264,16 @@ class Part:
                 elif t[0] == "switch":
                     pt.append(target("parameter", 0.0, 1.0, node=node[0], param=t[1]))
                     st.append({**pt[-1], "node": node[1]})
+                elif t[0] == "effect":
+                    _, effect, param, stored, ratio, bipolar = t
+                    if not effects or effect not in effects:
+                        continue  # the effect was left out (off, or not converted)
+                    # the box takes the switch to the far end in its direction from the stored position
+                    lo, hi = (-stored, 1 - stored) if bipolar else (0.0, 1 - stored)
+                    if ratio < 0:
+                        lo, hi = (1 - stored, -stored) if bipolar else (0.0, -stored)
+                    pt.append(summed_target("parameter", stored, lo, hi, node=effects[effect][0], param=param))
+                    st.append({**pt[-1], "node": effects[effect][1]})
                 else:
                     _, base, lo, hi, curve = t
                     pt.append(summed_target("partLevel", base, lo, hi, curve=curve, part=part_id))
