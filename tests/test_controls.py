@@ -79,6 +79,137 @@ class Law(unittest.TestCase):
             self.assertAlmostEqual(20 * math.log10(level / levels.part_level(round(64 + 20 * c), 127, 64)[0]), 0, delta=0.5)
 
 
+def analog_patch(states, key="node-1"):
+    """The patch inside an Oscairn Analog node's state (its plugin's snapshot of one sound, or the patch itself)."""
+    from perfconv import surge
+    data = states[key].state
+    if data.startswith(b"oscairn-analog-sounds"):
+        data = bytes.fromhex(data.decode().split("\n")[1].split(" ")[-1])
+    root = surge.parse_state(data)
+    return lambda n: float(root.find(f"parameters/{n}").get("value")), root
+
+
+def cutoff_param(name):
+    from perfconv.anxcontrols import param_id
+    return param_id(name)
+
+
+class AnalogBoxes(unittest.TestCase):
+    """Boxes on an AN-X Part's Filter1-2 Cutoff (142) and Oscillator1-3 Pitch LFO Depth (124). Law, measured on the
+    reference: the box adds s x ratio x c(x) to the raw value (s 8 on the cutoff, 1.93 on the depth), the sum
+    stopping at the raw range; the plugin parameter is the fitted table's value there."""
+
+    def part(self, cutoff=560, ftype=1):
+        from perfconv import anx
+        p = fx.part(3)
+        fx.set_values(p, ("anx", "filt", 0, "filt"), "anx.filt", Filter_Type=ftype, Filter_Cutoff=cutoff)
+        fx.set_values(p, ("anx", "filt", 1, "filt"), "anx.filt", Filter_Type=0)
+        self.table = anx.TABLES[anx.FILTERS[ftype][4]]["values"]
+        return p
+
+    def at(self, raw):
+        i = min(int(raw), 1022)
+        return self.table[i] + (self.table[i + 1] - self.table[i]) * (raw - i)
+
+    def test_unipolar_cutoff_box_from_the_mod_wheel(self):
+        p = self.part()
+        box(p, 0, 1, 142, 32)
+        rep, doc, states, sounds = convert(fx.performance(p))
+        v, _ = analog_patch(states)
+        self.assertAlmostEqual(v("a_filter1_cutoff"), self.at(560), 5)  # the wheel at 0: nothing added
+        (c,) = doc["controls"]
+        self.assertEqual((c["name"], c["value"]), ("Mod Wheel", 0.0))
+        (t,) = c["targets"]
+        self.assertEqual((t["kind"], t["node"], t["param"]), ("parameter", "node-1", cutoff_param("a_filter1_cutoff")))
+        to_value = lambda f: -60 + 130 * f  # the plugin's range, semitones  # noqa: E731
+        self.assertAlmostEqual(to_value(apply(t, 0.0)), self.at(560), 5)
+        self.assertAlmostEqual(to_value(apply(t, 1.0)), self.at(1023), 5)  # 8 x 32 x 2 = 512 more, stopping at 1023
+        want = self.at(560 + 8 * 32 * 2 * 0.5)  # half way: 8 x 32 x 2 x 0.5 raw steps
+        self.assertAlmostEqual(to_value(apply(t, 0.5)), want, delta=3.0)
+        self.assertEqual(sounds[0][0]["controls"][0]["targets"][0]["node"], "node-1")
+
+    def test_bipolar_cutoff_box_and_a_knob_at_its_stored_position(self):
+        p = self.part(700)
+        box(p, 0, 8, 142, 64, bipolar=True)
+        fx.set_values(p, ("p2",), "part.p2", _={"Assignable Knob 1 Value": 767})
+        _, doc, states, _ = convert(fx.performance(p))
+        x = 767 / 1023
+        v, _ = analog_patch(states)
+        self.assertAlmostEqual(v("a_filter1_cutoff"), self.at(700 + 8 * 64 * (2 * x - 1)), 5)  # in the state, as the reference plays it
+        (t,) = doc["controls"][0]["targets"]
+        to_value = lambda f: -60 + 130 * f  # noqa: E731
+        self.assertAlmostEqual(to_value(apply(t, 0.0)), self.at(700 - 512), 5)
+        self.assertAlmostEqual(to_value(apply(t, 1.0)), self.at(1023), 5)
+        self.assertAlmostEqual(to_value(apply(t, 0.5)), self.at(700), delta=3.0)
+
+    def test_boxes_on_one_cutoff_add_and_a_negative_ratio_closes_it(self):
+        p = self.part(800)
+        box(p, 0, 1, 142, 10)
+        box(p, 1, 2, 142, -20)
+        rep, doc, states, _ = convert(fx.performance(p))
+        wheel, at = doc["controls"]
+        to_value = lambda f: -60 + 130 * f  # noqa: E731
+        self.assertAlmostEqual(to_value(drive((wheel["targets"][0], 1.0), (at["targets"][0], 1.0))),
+                               self.at(800 + 160 - 320), delta=6.0)  # offsets add in the plugin's units
+        self.assertIn(("approximated", "Controller Set Destination"),
+                      {(i["status"], i["param"]) for i in rep.parts[0]["items"]})  # the reference adds raw steps
+
+    def test_the_switch_blocks_say_which_filter_takes_a_box(self):
+        p = self.part()
+        fx.set_values(p, ("anx", "filt", 0, "sw"), "anx.filtsw", _={"Filter Controller Box1 Switch": 0})
+        box(p, 0, 1, 142, 32)
+        rep, doc, _, _ = convert(fx.performance(p))
+        self.assertEqual(doc["controls"], [])
+        self.assertIn("Controller Set Destination", [i["param"] for i in rep.parts[0]["items"] if i["status"] == "dropped"])
+
+    def vibrato(self, base=247, depth_ratio=14, bipolar=False, source=1):
+        p = fx.part(3)
+        fx.set_values(p, ("anx", "common"), "anx.common", _={"Pitch LFO Wave": 3, "Pitch LFO Speed": 176, "Pitch LFO Key On Reset": 1})
+        fx.set_values(p, ("anx", "osc", 0, "osc"), "anx.osc", _={"Oscillator Pitch LFO Depth": base})
+        box(p, 0, source, 124, depth_ratio, bipolar)
+        return convert(fx.performance(p))
+
+    def test_pitch_lfo_depth_box_is_the_amplitude_of_the_oscillators_own_lfo(self):
+        from perfconv import anx
+        rep, doc, states, _ = self.vibrato()
+        v, root = analog_patch(states)
+        full = 247 + 1.93 * 14 * 2
+        cents = anx.pitch_depth(full) / 2
+        route = root.find("parameters/a_osc1_pitch/modrouting")
+        self.assertEqual(route.get("source"), "18")  # voice LFO 2: the oscillator's own
+        self.assertAlmostEqual(float(route.get("depth")) * 100, cents, 4)
+        self.assertEqual((v("a_lfo1_shape"), v("a_lfo1_rate")), (0, anx.TABLES["lfoSpeed"]["values"][176]))
+        self.assertEqual(v("a_lfo1_magnitude"), 0.0)  # the wheel at rest: no vibrato
+        (t,) = doc["controls"][0]["targets"]
+        self.assertEqual(t["param"], cutoff_param("a_lfo1_magnitude"))
+        self.assertAlmostEqual(apply(t, 0.0), 0.0)
+        self.assertAlmostEqual(apply(t, 1.0), 1.0)
+        self.assertAlmostEqual(apply(t, 0.5) * cents, anx.pitch_depth(247 + 1.93 * 14) / 2, delta=0.1 * cents)  # half travel: the law's depth
+
+    def test_pitch_lfo_depth_added_to_a_stored_depth(self):
+        from perfconv import anx
+        _, doc, states, _ = self.vibrato(base=309, depth_ratio=14)
+        v, root = analog_patch(states)
+        cents = anx.pitch_depth(309 + 1.93 * 28) / 2
+        self.assertAlmostEqual(float(root.find("parameters/a_osc1_pitch/modrouting").get("depth")) * 100, cents, 4)
+        self.assertAlmostEqual(v("a_lfo1_magnitude"), anx.pitch_depth(309) / 2 / cents, 5)  # at rest: the stored depth
+        (t,) = doc["controls"][0]["targets"]
+        self.assertAlmostEqual(apply(t, 1.0), 1.0)
+
+    def test_a_depth_box_through_zero_holds_the_inverted_side_at_none_and_says_so(self):
+        # +-77 raw steps (bipolar 40) around no depth: the LFO's amplitude cannot invert the vibrato
+        rep, doc, states, _ = self.vibrato(depth_ratio=40, bipolar=True)
+        (t,) = doc["controls"][0]["targets"]
+        self.assertEqual(sorted((round(apply(t, 0.0), 6), round(apply(t, 1.0), 6))), [0.0, 1.0])
+        self.assertIn(("approximated", "Controller Set Destination"), {(i["status"], i["param"]) for i in rep.parts[0]["items"]})
+
+    def test_aftertouch_rests_at_zero_and_the_lfo_is_not_shared(self):
+        _, doc, states, _ = self.vibrato(source=2)
+        v, root = analog_patch(states)
+        self.assertEqual(v("a_lfo1_magnitude"), 0.0)
+        self.assertEqual(doc["assignments"][0]["control"], "aftertouch:1")
+
+
 class OperatorLevel(unittest.TestCase):
     def setUp(self):
         self.part = fx.part(2)

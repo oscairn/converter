@@ -183,8 +183,9 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
             plugin_id = fmx.PLUGIN_ID
             # Octet holds these Part values itself (fmx.PART_P2/P3); the rest is Performance-level.
         elif p["engine"] == 3:
-            boxes = controls.Part(sec, p["ctrlbox"], p2, [], None, None, level_of, switches=fx_switches)
-            state = anx.convert(p["anx"], pb, sec, portamento_master, pname)
+            patch, analog = anx.build(p["anx"], pb, sec, portamento_master, pname)
+            boxes = controls.Part(sec, p["ctrlbox"], p2, [], None, None, level_of, switches=fx_switches, analog=analog)
+            state = patch.state()  # after the boxes: the sources' resting positions are in it
             pooled = plugins.pooled(anx.PLUGIN_ID)  # else its contexts snapshot (0.2.0 on), one sound
             ns = oscairn.NodeState(anx.PLUGIN_ID, state if pooled else anx.snapshot(state, pname), pool=pooled, name=pname)
             plugin_id = anx.PLUGIN_ID

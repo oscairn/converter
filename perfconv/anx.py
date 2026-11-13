@@ -14,9 +14,11 @@ Voltage Drift (segment drift pitch, offset and cutoff).
 Measured for the converter (not in the plan's tables): the Oscillator Pitch cents law (PITCH_CENTS) and the
 Pitch LFO depth law (PITCH_DEPTH: half the pitch EG depth's cents each way, whatever the wave). The pitch
 LFO is built on voice LFO 1 with its routings to the oscillators' pitch (`lfo` sets any voice LFO from an
-LFO block's raw values: the filter, amplitude, oscillator and modifier LFOs can use it).
+LFO block's raw values: the filter, amplitude, oscillator and modifier LFOs can use it). Controller boxes on
+the filters' cutoff and the pitch LFO's depth are anxcontrols.py's (its docstring has their law).
 
-What is not mapped is reported, never guessed. No law in the plan: every velocity sensitivity except the amplitude level's
+What is not mapped is reported, never guessed. No law in the plan: every other controller box destination (the
+filter EG's depth, attack and decay, resonance, oscillator level, wave, frequency and the rest), every velocity sensitivity except the amplitude level's
 (filter cutoff, resonance, saturator drive, oscillator out level, pulse width, EG depths and
 times), Key Assign Mode, the wave folder (only three soft amounts fitted), the second FM and ring
 levels. No plugin feature (plan 11): self sync and the wave shaper (entry 6), resonance
@@ -217,8 +219,15 @@ def snapshot(state, name):
 
 
 def convert(a, pb, section, portamento_master, name):
+    """The patch state bytes of build() (the controller boxes not applied)."""
+    return build(a, pb, section, portamento_master, name)[0].state()
+
+
+def build(a, pb, section, portamento_master, name):
     """a: the part's AN-X engine data (raw blocks); pb: its part blocks (report.Block by name).
-    Returns the patch state bytes."""
+    Returns the Patch and the anxcontrols.Boxes that take the part's controller boxes (their finish() writes
+    the sources' resting positions into the patch)."""
+    from .anxcontrols import Boxes
     patch = Patch(name)
     for o in OPTIONS:
         patch.option(o)
@@ -501,4 +510,9 @@ def convert(a, pb, section, portamento_master, name):
         add(section, APPROXIMATED, "part.p3", "Pitch Bend Range", "Surge bends up and down only, at most 24", f"{up}/{down}")
     for b in (c, fold, *osc, *flt):
         b.finish()
-    return patch.state()
+    filters = [(n, FILTERS[f.peek("Filter Type")][4], f.peek("Filter Cutoff"), _ageing(age, AGEING_CUTOFF), fsw[n - 1].values)
+               for n, f in enumerate(flt, 1) if f.peek("Filter Type") in FILTERS]
+    oscillators = [(n, o.peek("Oscillator Pitch LFO Depth"), o.peek("Oscillator Out Level") > 0, osw[n - 1].values)
+                   for n, o in enumerate(osc, 1)]
+    lfo_raw = tuple(c.peek(f"Pitch LFO {k}") for k in ("Wave", "Speed", "Key On Reset", "Phase", "Delay Time", "Fade In Time"))
+    return patch, Boxes(patch, section, filters, oscillators, lfo_raw)

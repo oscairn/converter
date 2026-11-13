@@ -28,7 +28,10 @@ target on it adds an offset, and the sum is clamped. What a converted Performanc
   foot switch and Assign Switches 1 and 2 as part controls at rest (switches off) with their
   physical assignments;
 - the Performance's Assignable Knobs and the Super Knob as Performance controls driving the
-  Parts' knobs (`common`).
+  Parts' knobs (`common`);
+- an AN-X Part's boxes on Filter1-2 Cutoff and Oscillator1-3 Pitch LFO Depth (anxcontrols.py: the same law with
+  its own s and its own curves; the plugin's parameter, the filter's fitted table and the cents law make the
+  target's curve a fitted one).
 """
 import math
 
@@ -115,9 +118,10 @@ class Part:
     """One Part's boxes. `values`/`ranges`: the engine's parameters (Octet's values by ID) or None;
     `level_of(volume)`: the part's level at a Part Volume."""
 
-    def __init__(self, section, boxes, p2, opsw, values, ranges, level_of, handled=(), switches=None):
+    def __init__(self, section, boxes, p2, opsw, values, ranges, level_of, handled=(), switches=None, analog=None):
         """`switches`: {destination: (effect name, parameter ID, stored value)}, effect switch
-        parameters (0 or 1) whose boxes become targets on that effect's node."""
+        parameters (0 or 1) whose boxes become targets on that effect's node. `analog`: an
+        anxcontrols.Boxes, which takes the boxes on its destinations (a filter's cutoff and the vibrato's depth)."""
         self.section, self.p2, self.values, self.ranges, self.level_of = section, p2, values, ranges, level_of
         switches = switches or {}
         self.volume = p2.peek("Volume")
@@ -138,6 +142,19 @@ class Part:
             b.skip("Controller Set Curve Parameter 1")
             b.skip("Controller Set Curve Parameter 2")
             if (src, dst) in handled:  # the engine takes this box itself
+                add(section, CONVERTED, b.label, "box")
+                continue
+            if analog is not None and dst in analog.destinations:
+                if not analog.reaches(k, dst):
+                    add(section, DROPPED, b.label, "Controller Set Destination", "no sounding filter or oscillator takes this box", dst)
+                    continue
+                control, x = self._source(src, b)
+                if control is None:
+                    add(section, DROPPED, b.label, "Controller Set Source", "no Oscairn control stands for this source", src)
+                    continue
+                if curve != (0, 0):
+                    add(section, APPROXIMATED, b.label, "Controller Set Curve Type", "only the linear preset curve is measured: taken as linear", f"{curve[0]}:{curve[1]}")
+                analog.add(k, dst, control, x, ratio, bipolar, b.label)
                 add(section, CONVERTED, b.label, "box")
                 continue
             params = self._params(dst, k, opsw)
@@ -176,6 +193,8 @@ class Part:
                 if x is not None:
                     rest[node_param] = rest.get(node_param, 0) + offset(SCALE[dst], ratio, x, bipolar)
                 control["targets"].append(("param", node_param, lo, hi, p0, k_units, bipolar, b.label))
+        if analog is not None:
+            analog.finish()
         for param, d in rest.items():
             lo, hi = self.ranges(param)
             v = values[param] + d
@@ -261,6 +280,10 @@ class Part:
                 if t[0] == "param":
                     _, param, lo, hi, p0, k_units, bipolar, label = t
                     pt.append(parameter_target(node[0], param, lo, hi, p0, k_units, bipolar, self.section, label))
+                    st.append({**pt[-1], "node": node[1]})
+                elif t[0] == "fit":  # a box already worked out against the engine's own curve (anxcontrols)
+                    _, param, base, lo, hi, curve, _ = t
+                    pt.append(summed_target("parameter", base, lo, hi, curve=curve, node=node[0], param=param))
                     st.append({**pt[-1], "node": node[1]})
                 elif t[0] == "switch":
                     pt.append(target("parameter", 0.0, 1.0, node=node[0], param=t[1]))
