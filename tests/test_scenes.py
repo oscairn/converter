@@ -77,6 +77,29 @@ class Scenes(unittest.TestCase):
         self.assertEqual(vals(0), {(node, arp.PARAMS["Slot"]): 2, (node, arp.PARAMS["Switch"]): 1})
         self.assertEqual(vals(4)[(node, arp.PARAMS["Switch"])], 0)
 
+    def arp_chain(self, switch, master, scene_on=False, option=True, engine=2):
+        p = fx.part(engine, "Lead")
+        fx.set_values(p, ("arp",), "part.arp", _={"Arp 1 Number": 7})
+        fx.set_values(p, ("p1",), "part.p1", _={"Part Arp Switch": switch})
+        perf = fx.performance(p)
+        fx.set_values(perf["common"], ("c1",), "common.c1", _={"Arpeggio Master Switch": master})
+        if scene_on:
+            scene(perf, 2, s1={"Scene Arpeggio Memorize Switch": 1, "Scene Arpeggio Master Switch": 1})
+        rep, (doc, _), _, _ = performance.convert(pfm.write(perf), "x.pfm", Waves(None, None, []), performance.Plugins(), None,
+                                                  arp.Library(self.fac, self.usr), arp_only_when_on=option)
+        return rep, [n["plugin"]["id"] for n in doc["nodes"]]
+
+    def test_arp_only_when_on(self):
+        for switch, master, scene_on, node in ((0, 1, False, False), (1, 0, False, False), (1, 1, False, True),
+                                               (0, 1, True, False), (1, 0, True, True)):
+            for engine in (2, 3):
+                rep, plugins = self.arp_chain(switch, master, scene_on, engine=engine)
+                self.assertEqual(arp.PLUGIN_ID in plugins, node, (switch, master, scene_on, engine))
+                self.assertEqual(bool(rep.parts[0]["items"] and [i for i in rep.parts[0]["items"] if i["block"] == "part.arp" and "arp_only_when_on" in i.get("note", "")]), not node)
+                self.assertEqual(rep.parts[0]["target"].endswith("with the arpeggiator"), node)
+                # without the option nothing changes: the node is there whatever the switches
+                self.assertIn(arp.PLUGIN_ID, self.arp_chain(switch, master, scene_on, option=False, engine=engine)[1])
+
     def test_super_knob_and_unconverted_kinds(self):
         q = fx.part(2)
         box(q, 0, 8, 106, 10)

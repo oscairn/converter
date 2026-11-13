@@ -57,7 +57,7 @@ Events are MIDI-like: a variable-length delta, a status byte (running status app
 import os
 import struct
 
-from . import oscairn
+from . import oscairn, pfm
 
 PLUGIN_ID = "org.oscairn.arpeggiator"
 PLUGIN_FILE = "oscairn-arpeggiator.clap"
@@ -400,6 +400,21 @@ def phrase_asset(slot, name, text):
 
 def has_arpeggio(arp_block):
     return any(arp_block.peek(f"Arp {n} Number") for n in range(1, 9))
+
+
+def can_sound(part_switch, master, scenes):
+    """Whether a part's arpeggio can sound as stored: its Part Arp Switch and the Common master switch are on, or a
+    Scene that memorizes the arpeggio switches it on (scenes.py sets the part's switch to its own and the scene's
+    master switch). `scenes`: the performance's raw scene blocks (common.c["scenes"])."""
+    if not part_switch:
+        return False
+    if master:
+        return True
+    for s in scenes:
+        b = pfm.decode(s["s1"], "common.scene1")
+        if b["Scene Arpeggio Memorize Switch"] and b["Scene Arpeggio Master Switch"]:
+            return True
+    return False
 
 
 def common_settings(c1, c2, carp):

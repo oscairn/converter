@@ -125,6 +125,9 @@ def _main(argv=None):
     c.add_argument("--user-arps", default=arp.USER, metavar="DIR",
                    help="its user and library arpeggio folder (default: where it keeps them)")
     c.add_argument("--no-arps", action="store_true", help="leave arpeggios out (reported)")
+    c.add_argument("--arp-only-when-on", action="store_true",
+                   help="leave the arpeggiator out of a part whose arpeggio cannot sound as stored (its Part Arp Switch or the "
+                        "Common master switch off in the performance and in every scene); reported per part")
     c.add_argument("--no-effects", action="store_true", help="leave effects out (reported), as for comparisons")
     c.add_argument("--pack-plugins", action="store_true",
                    help="testing only: carry local builds (from --plugin-dir or the standard CLAP folders) in the archive")
@@ -201,7 +204,7 @@ def _main(argv=None):
             with open(f, "rb") as fh:
                 data = fh.read()
             rep, (doc, states), sounds, assets = performance.convert(data, f, waves, plugins, os.path.join(out, "sfz"), arps,
-                                                                     with_effects=not args.no_effects,
+                                                                     with_effects=not args.no_effects, arp_only_when_on=args.arp_only_when_on,
                                                                      pack_samples=args.sample_library or args.pack_samples)
             for path, blob in assets.items():
                 sample = isinstance(blob, str)

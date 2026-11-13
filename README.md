@@ -33,6 +33,12 @@ python3 -m perfconv convert factory user --out ~/converted/all
 python3 -m perfconv convert path/to/400001-Performance.pfm path/to/folder --out ~/converted/some
 ```
 
+For archive builds of personal patches add `--arp-only-when-on`:
+
+```
+python3 -m perfconv convert user --out ~/converted/mine --arp-only-when-on
+```
+
 `python3 -m perfconv liveset path/to/010000-LiveSet.lst` prints a Live Set (pages, slots, the performance
 each slot points at) as JSON; see `perfconv/liveset.py` for the file layout.
 
@@ -56,6 +62,7 @@ user performances; any `.pfm` files or folders of them work too. Options:
 | `--plugin-dir DIR` | **Testing only.** Local builds of the engines (`oscairn-fm.clap` ...), for the path hints; the standard CLAP folders are searched too. Each node carries the version its build declares, read by loading the build in a child process (`perfconv/clapinfo.py`), or 0.1.0. The run warns that the library is for testing |
 | `--factory-arps DIR`, `--user-arps DIR` | The instrument plugin's factory and user/library arpeggio folders (default: where it installs them) |
 | `--no-arps` | Leave arpeggios out (reported) |
+| `--arp-only-when-on` | Leave the Oscairn Arpeggiator out of a Part whose stored arpeggio cannot sound: its Part Arp Switch is off, or the Performance's Arpeggio Master Switch is off and no Scene that memorizes the arpeggio switches it on. The Part converts to the plain instrument, its notes passing straight through, and the summary counts it as without the arpeggiator; the report says once per Part that the stored (inactive) arpeggio settings were left out because of the option. Off by default; meant for personal patches. Turning an arpeggio on later on the device then means adding the arpeggiator there |
 | `--no-effects` | Leave effects out (reported), as for comparisons with effects off |
 | `--pack-plugins` | **Testing only** (warns, as `--plugin-dir`). Carry the engines' local builds the Performances use (from `--plugin-dir`, else the standard CLAP folders) in the archive, as this machine's platform; installing puts them into Oscairn's plugin store, unsigned, so Oscairn asks to install anyway. The nodes' path hints then name only the bundle (`oscairn-fm.clap`), no folder of this machine, so Oscairn finds each build in its store by ID and version; with `--pack-samples` too, the archive holds no local path at all |
 | `--pack-samples` | Carry the sample Parts' samples in the archive as assets (`Assets/<hash>/<file>`, RFC 0009), so the library plays on a device without the wave provider; installing puts them into Oscairn's user library. Plays from Oscairn 399d04d on, which gives pooled instances the asset store (checked with all 84 of a user library loading and sounding, with the local sample folders unreadable) |

@@ -67,9 +67,10 @@ PLUGIN_FILES = {fmx.PLUGIN_ID: "oscairn-fm.clap", anx.PLUGIN_ID: "oscairn-analog
 ENGINE_NAMES = {fmx.PLUGIN_ID: "Octet", anx.PLUGIN_ID: "Oscairn Analog", awm2.PLUGIN_ID: "Oscairn Sampler"}
 
 
-def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True, pack_samples=False):
+def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True, pack_samples=False, arp_only_when_on=False):
     """Returns (report, performance (doc, node states) or None, [sound (doc, node states)],
-    {archive path: bytes, or the file to copy} of the assets its nodes use). `arps`: an
+    {archive path: bytes, or the file to copy} of the assets its nodes use). `arp_only_when_on`: a part whose
+    arpeggio cannot sound as stored (arp.can_sound) gets no arpeggiator node. `arps`: an
     arp.Library, or None to leave arpeggios out (reported). `with_effects` False leaves effects
     out (reported), for comparisons. `pack_samples`: sample Parts' samples become assets (of the
     asset library it names, when a string)."""
@@ -238,6 +239,18 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
             return n
         snodes, sstates = [], {}
         arp_part = arps is not None and arp.has_arpeggio(pb["arp"])
+        if arp_part and arp_only_when_on and not arp.can_sound(pb["p1"].peek("Part Arp Switch"), perf_arp["master"], c["scenes"]):
+            arp_part = False
+            add(sec, DROPPED, "part.arp", "(block)", "the stored arpeggio is inactive (its switches are off in every scene): left out because "
+                "arp_only_when_on (--arp-only-when-on) was given", 1)
+            for k in pb["arp"].values:
+                pb["arp"].skip(k)
+            for k in pb["p1"].values:
+                if k.startswith(("Arp ", "Part Arp Switch")):
+                    pb["p1"].skip(k)
+            arps_left_out = True
+        else:
+            arps_left_out = False
         if arp_part:
             # First in the chain; a sample part's placeholder keeps it, with nothing after it yet.
             astate, phrases = arp.convert(pb, perf_arp, sec, arps, add, APPROXIMATED, DROPPED, drum=p["engine"] == 1)
@@ -312,7 +325,7 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
         scene_parts.append({"id": part_id, "sec": sec, "scenes": p["scenes"], "offset": boxes.volume - p2.peek("Volume"),
                             "arp": chain[0] if arp_part else None, "arp_switch": p1.peek("Part Arp Switch"),
                             "keyboard": keyboard})
-        if arps is not None and not arp_part:
+        if arps is not None and not arp_part and not arps_left_out:
             pb["arp"].finish("no arpeggio is selected in the part", whole=True)
         _finish_part(sec, p, pb, effects_read=bool(plugin_id) and with_effects)
 
