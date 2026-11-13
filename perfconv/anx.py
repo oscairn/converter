@@ -75,6 +75,9 @@ DRIFT_PITCH = {0: (0.0,), 16: (0.9,), 32: (0.9,), 48: (1.8,), 64: (1.8,), 80: (3
 DRIFT_MEAN = {0: (0.0,), 16: (0.1,), 32: (0.3,), 48: (1.2,), 64: (2.1,), 80: (3.4,), 96: (3.0,), 112: (4.0,), 127: (11.9,)}
 DRIFT_CUTOFF = {0: (0.0,), 64: (0.30,), 96: (1.12,), 127: (5.5,)}
 DRIFT_TIME = 2.508
+# Oscillator Pitch: cents away from the centre (raw 504) against the raw distance d, linear between the
+# knots and symmetric (measured on the reference, 80 values 1-504 from the centre, fit within 0.04 cents).
+PITCH_CENTS = {0: (0.0,), 80: (8.0,), 124: (30.0,), 294: (200.0,), 394: (400.0,), 454: (700.0,), 504: (1200.0,)}
 KEY_FOLLOW = [0.0, 1 / 3, 0.5, 2 / 3, 1.0, 2.0]  # Off, 1/3, 1/2, 2/3, 1, 2 octaves per octave
 # Unison spread: the far-side position x for spread 1-15 (plan 10, sixth session).
 SPREAD = [0, 0, 0.132, 0.132, 0.186, 0.261, 0.291, 0.342, 0.385, 0.439, 0.486, 0.527, 0.584, 0.624, 0.675, 0.717]
@@ -218,9 +221,12 @@ def convert(a, pb, section, portamento_master, name):
         patch.set(p + "param5", 0.2)
         patch.set_type(p + "param6", 0, 1)
         patch.set(p + "octave", o["Oscillator Octave"] - 3)
-        if not _centred(o, "Oscillator Pitch", 504):
-            add(section, TODO, o.label, "Oscillator Pitch", "the cent scale is not measured yet", o.peek("Oscillator Pitch"))
-        o.skip("Oscillator Pitch")
+        d = o["Oscillator Pitch"] - 504
+        cents = math.copysign(_knots(PITCH_CENTS, abs(d))[0], d)
+        if abs(cents) > 700:  # Surge's pitch holds +-7 semitones; extended it holds 12 times the stored value
+            patch.set(p + "pitch", cents / 1200, extend_range=1)
+        else:
+            patch.set(p + "pitch", cents / 100)
         level = o["Oscillator Out Level"]
         amp = table("osc1Level", level, section, o.label, "Oscillator Out Level") if level >= 80 else \
             TABLES["osc1Level"]["values"][80] * level / 80

@@ -141,11 +141,10 @@ class Analog(unittest.TestCase):
 
     def test_unmeasured_values_are_reported_not_guessed(self):
         p = fx.part(3)
-        fx.set_values(p, ("anx", "osc", 0, "osc"), "anx.osc", Oscillator_Pitch=600, _={"Oscillator Pitch EG Depth": 300})
+        fx.set_values(p, ("anx", "osc", 0, "osc"), "anx.osc", _={"Oscillator Pitch EG Depth": 300})
         fx.set_values(p, ("anx", "fold",), "anx.fold", Modifier_Wave_Folder=100)
         _, _, sec = convert(p)
         params = {(i["status"], i["param"]) for i in sec["items"]}
-        self.assertIn(("todo", "Oscillator Pitch"), params)
         self.assertIn(("todo", "Oscillator Pitch EG Depth"), params)
         self.assertIn(("dropped", "Modifier Wave Folder"), params)
 
@@ -154,6 +153,41 @@ class Analog(unittest.TestCase):
         fx.set_values(p, ("anx", "common"), "anx.common", Pitch_EG_Decay_Time=10)  # no oscillator uses the pitch EG
         _, _, sec = convert(p)
         self.assertFalse(any(i["param"] == "Pitch EG Decay Time" for i in sec["items"]))
+
+
+class OscillatorPitch(unittest.TestCase):
+    """The fine pitch: cents against the raw value, measured on the reference (sine, note 60, 80 raw values
+    from 504 to 1008, fit within 0.04 cents): 0.1 cents a step to 80 away from 504, then 0.5, 1, 2, 5 and
+    10, at 124, 294, 394 and 454; symmetric below 504."""
+
+    def pitch(self, raw, octave=3):
+        p = fx.part(3)
+        fx.set_values(p, ("anx", "osc", 0, "osc"), "anx.osc", Oscillator_Pitch=raw, Oscillator_Octave=octave)
+        v, root, sec = convert(p)
+        return v("a_osc1_pitch"), root.find("parameters/a_osc1_pitch").get("extend_range"), sec
+
+    def test_cents_against_raw(self):
+        for raw, cents in ((504, 0), (505, 0.1), (560, 5.6), (600, 16), (700, 102), (800, 204),
+                           (500, -0.4), (448, -5.6), (408, -16), (208, -204)):
+            v, ext, _ = self.pitch(raw)
+            self.assertAlmostEqual(v * 100, cents, 6, raw)
+            self.assertEqual(ext, "0")
+
+    def test_values_the_surge_range_cannot_hold_use_the_extended_range(self):
+        for raw, cents in ((1008, 1200), (0, -1200), (964, 760), (1, -1190)):
+            v, ext, _ = self.pitch(raw)
+            self.assertEqual(ext, "1")
+            self.assertAlmostEqual(v * 1200, cents, 6, raw)  # extended: the stored value times 12 semitones
+
+    def test_measured_knots(self):
+        for raw, cents in ((584, 8), (628, 30), (798, 200), (898, 400), (958, 700), (1008, 1200)):
+            v, ext, _ = self.pitch(raw)
+            self.assertAlmostEqual(v * (1200 if ext == "1" else 100), cents, 3, raw)
+
+    def test_octave_and_pitch_are_separate_parameters_and_nothing_is_reported(self):
+        v, _, sec = self.pitch(600, octave=5)  # 16 cents, two octaves up
+        self.assertAlmostEqual(v * 100, 16.0, 6)
+        self.assertFalse([i for i in sec["items"] if i["param"] == "Oscillator Pitch"])
 
 
 class TenthSession(unittest.TestCase):
