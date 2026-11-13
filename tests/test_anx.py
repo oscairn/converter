@@ -138,6 +138,15 @@ class Analog(unittest.TestCase):
             self.assertAlmostEqual(v("a_env2_sustain") ** 2, held, 6)
             self.assertFalse(any(i["param"] == "Filter Cutoff EG Sustain Level" for i in sec["items"]))
 
+    def test_amp_eg_sustain_holds_level_over_511_in_amplitude(self):
+        # The reference sustains at level / 511 in amplitude (measured 0 to -54 dB); the analog EG settles at sustain squared.
+        p = fx.part(3)
+        for level, held in ((0, 0.0), (32, 32 / 511), (256, 256 / 511), (511, 1.0)):
+            fx.set_values(p, ("anx", "common"), "anx.common", _={"Amplitude EG Sustain Level": level})
+            v, _, sec = convert(p)
+            self.assertAlmostEqual(v("a_env1_sustain") ** 2, held, 6)
+            self.assertFalse(any(i["param"] == "Amplitude EG Sustain Level" for i in sec["items"]))
+
     def test_mono_fingered_portamento(self):
         p = fx.part(3)
         fx.set_values(p, ("p1",), "part.p1", _={"Mono/Poly Mode": 0})

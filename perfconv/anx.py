@@ -444,11 +444,9 @@ def build(a, pb, section, portamento_master, name):
     patch.set("a_env1_attack", attack(c["Amplitude EG Attack Time"], section, "anx.common", "Amplitude EG Attack Time"))
     patch.set("a_env1_decay", table("ampDecay", c["Amplitude EG Decay Time"], section, "anx.common", "Amplitude EG Decay Time"))
     patch.set("a_env1_release", table("ampRelease", c["Amplitude EG Release Time"], section, "anx.common", "Amplitude EG Release Time"))
-    sus = c["Amplitude EG Sustain Level"]
-    lv = TABLES["ampLevel"]["values"]
-    patch.set("a_env1_sustain", 0.0 if sus == 0 else 10 ** ((lv[sus] - lv[511]) / 20))
-    if 0 < sus < 511:
-        add(section, APPROXIMATED, "anx.common", "Amplitude EG Sustain Level", "on the amp level curve; not measured", sus)
+    # The reference holds level / 511 in amplitude (12 levels, within 0.05 dB); Surge's analog-mode EG
+    # settles at the square of its sustain parameter, hence the square root.
+    patch.set("a_env1_sustain", math.sqrt(c["Amplitude EG Sustain Level"] / 511))
     c.drop("Amplitude EG Time Velocity Sensitivity", "velocity routings are not converted yet")
     drive = c["Amplitude Saturator Drive"]
     if drive:
