@@ -50,7 +50,8 @@ def parse(data):
 
 
 def locate(slot):
-    """(bank, index): MSB 65 is the preset bank, 66 the user bank; the file index is LSB*128+number."""
+    """(bank, index): MSB 65 is the preset bank, 66 the user bank; index is LSB*128+number (the file
+    name holds LSB and number as two bytes, see `resolve`)."""
     bank = {65: "preset", 66: "user"}.get(slot["bankMsb"])
     return bank, slot["bankLsb"] * 128 + slot["number"]
 
@@ -66,7 +67,8 @@ def resolve(ls, user_dir, factory_dir=None):
             bank, idx = locate(s)
             ref = {"bank": bank or f"msb{s['bankMsb']}", "index": idx, "file": None, "name": None}
             if bank and dirs[bank][1]:
-                path = os.path.join(dirs[bank][1], f"{dirs[bank][0]:02X}{idx:04X}-Performance.pfm")
+                # the file name is the bank byte, then LSB and number as bytes of their own (7-bit, not LSB*128+number)
+                path = os.path.join(dirs[bank][1], f"{dirs[bank][0]:02X}{s['bankLsb']:02X}{s['number']:02X}-Performance.pfm")
                 if os.path.isfile(path):
                     with open(path, "rb") as f:
                         ref["name"] = pfm.decode(pfm.read(f.read())["common"]["name"], "common.name")

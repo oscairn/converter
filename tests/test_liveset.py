@@ -54,12 +54,12 @@ class LiveSet(unittest.TestCase):
             liveset.parse(self.data[:-1])
 
     def test_resolve(self):
-        with open(os.path.join(self.user, "400082-Performance.pfm"), "wb") as f:  # user slot 130
+        with open(os.path.join(self.user, "400102-Performance.pfm"), "wb") as f:  # user LSB 1, number 2: index 130
             f.write(pfm.write(fx.performance(fx.part(0), name="Opener Perf")))
         ls = liveset.resolve(liveset.parse(self.data), self.user)
         refs = [s["performance"] for p in ls["pages"] for s in p["slots"] if "performance" in s]
         self.assertEqual([(r["bank"], r["index"], os.path.basename(r["file"] or ""), r["name"]) for r in refs],
-                         [("user", 130, "400082-Performance.pfm", "Opener Perf"), ("user", 9, "", None),
+                         [("user", 130, "400102-Performance.pfm", "Opener Perf"), ("user", 9, "", None),
                           ("preset", 5, "", None)])
 
     def test_cli(self):
