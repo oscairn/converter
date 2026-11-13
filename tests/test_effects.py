@@ -221,7 +221,8 @@ class InThePart(unittest.TestCase):
 
     def test_rotary_speed_from_the_mod_wheel(self):
         # Jacob's organs: the mod wheel's box (+60, unipolar) on Insertion A Parameter 16 (Speed
-        # Control) becomes the wheel's target on Rotary A's Speed, slow at rest, fast at the top
+        # Control) becomes the wheel's target on Rotary A's Speed, slow at rest; measured on the reference: the
+        # box adds 2 x 60 / 127 of the switch at the top and the speed turns at 0.5, wheel value 68-69
         p = fx.part(2, "Organ")
         raw = [16, 21, 93, 96, 36, 23, 38, 39, 65, 0, 20, 73, 47, 67, 60, 0]
         ins(p, 0, effects.ROTARY_SPEAKER_1, **{str(n): v for n, v in enumerate(raw, 1)})
@@ -236,13 +237,31 @@ class InThePart(unittest.TestCase):
         self.assertEqual(wheel[0]["value"], 0.0)
         t = wheel[0]["targets"][0]
         self.assertEqual((t["kind"], t["node"], t["param"], t["start"], t["end"], t["relative"], t["base"]),
-                         ("parameter", key, 256, 0.0, 1.0, False, 0.0))
+                         ("parameter", key, 256, 0.0, 120 / 127, False, 0.0))
         self.assertIn({"control": "wheel:2", "kind": "control", "id": wheel[0]["id"], "part": 1}, doc["assignments"])
         sdoc, _ = sounds[0]
         skey = sdoc["nodes"][1]["key"]
         self.assertEqual(sdoc["controls"][0]["targets"][0]["node"], skey)
         items = [(i["status"], i["param"]) for i in rep.parts[0]["items"] if i["block"] == "part.ctrlbox[1]"]
-        self.assertEqual(items, [("approximated", "Controller Set Destination")])
+        self.assertEqual(items, [])
+
+    def test_rotary_speed_other_ratios_and_stored_speeds(self):
+        # measured: +127 from slow turns at wheel 32 (past the range's end by half-way: reported), -60 from fast
+        # runs down from the stored 1, +60 from fast and -60 from slow stay where they are (a relative target of 0)
+        raw = [16, 21, 93, 96, 36, 23, 38, 39, 65, 0, 20, 73, 47, 67, 60, 0]
+        for stored, ratio, start, end, items in ((0, 127, 0.0, 1.0, [("approximated", "Controller Set Ratio")]),
+                                                 (1, -60, 1.0, 1 - 120 / 127, []), (1, 60, 0.5, 0.5, []),
+                                                 (0, -60, 0.5, 0.5, [])):  # no reach: a relative zero
+            p = fx.part(2, "Organ")
+            ins(p, 0, effects.ROTARY_SPEAKER_1, **{str(n): v for n, v in enumerate(raw[:15] + [stored], 1)})
+            fx.set_values(p, ("ctrlbox", 0), "part.ctrlbox", _={
+                "Controller Set Switch": 1, "Controller Set Source": 1, "Controller Set Destination": 16,
+                "Controller Set Polarity": 0, "Controller Set Ratio": 128 + ratio})
+            rep, doc, _, _ = self.convert(fx.performance(p))
+            t = [c for c in doc["controls"] if c["name"] == "Mod Wheel"][0]["targets"][0]
+            self.assertEqual((t["start"], t["end"]), (start, end), (stored, ratio))
+            self.assertEqual([(i["status"], i["param"]) for i in rep.parts[0]["items"] if i["block"] == "part.ctrlbox[1]"],
+                             items, (stored, ratio))
 
     def test_rotary_speed_box_without_the_rotary(self):
         # the same box with the insertion off has nothing to drive

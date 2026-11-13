@@ -147,14 +147,15 @@ class Part:
                     add(section, DROPPED, b.label, "Controller Set Source", "no Oscairn control stands for this source", src)
                     continue
                 effect, param, stored = switches[dst]
-                # shortcut: this destination's scale is not measured; the switch turns at the source's half-way
-                # point, as at rest and at full travel on the reference, until its law is measured
-                add(section, APPROXIMATED, b.label, "Controller Set Destination", f"{effect} switch: the reference's "
-                    "switch point within the source's travel is not measured; it turns at half-way", dst)
-                if x is not None and x > 0.5 and ratio:
-                    add(section, APPROXIMATED, b.label, "Controller Set Source", "the source rests past half-way: "
+                # measured: the unipolar box adds 2 ratio x / 127 to the switch (the generic box law) and the
+                # switch turns at 0.5, wherever it started, in both directions; bipolar boxes are not measured
+                if bipolar:
+                    add(section, APPROXIMATED, b.label, "Controller Set Destination", f"{effect} switch: the reference's "
+                        "switch point of a bipolar box is not measured; it turns at half-way", dst)
+                if x is not None and x > 0.5 and ratio and (bipolar or 2 * abs(ratio) / 127 * x >= 0.5):
+                    add(section, APPROXIMATED, b.label, "Controller Set Source", "the source rests past the switch point: "
                         "the stored switch position is kept until it moves", round(x, 3))
-                control["targets"].append(("effect", effect, param, stored, ratio, bipolar))
+                control["targets"].append(("effect", effect, param, stored, ratio, bipolar, b.label))
                 continue
             if params is None and dst != PART_VOLUME:
                 add(section, DROPPED, b.label, "Controller Set Destination", "no measured law for this destination yet", dst)
@@ -265,13 +266,17 @@ class Part:
                     pt.append(target("parameter", 0.0, 1.0, node=node[0], param=t[1]))
                     st.append({**pt[-1], "node": node[1]})
                 elif t[0] == "effect":
-                    _, effect, param, stored, ratio, bipolar = t
+                    _, effect, param, stored, ratio, bipolar, label = t
                     if not effects or effect not in effects:
                         continue  # the effect was left out (off, or not converted)
-                    # the box takes the switch to the far end in its direction from the stored position
-                    lo, hi = (-stored, 1 - stored) if bipolar else (0.0, 1 - stored)
-                    if ratio < 0:
-                        lo, hi = (1 - stored, -stored) if bipolar else (0.0, -stored)
+                    if bipolar:  # half-way: from the stored position to the far end in the box's direction
+                        lo, hi = (-stored, 1 - stored) if ratio >= 0 else (1 - stored, -stored)
+                    else:  # the box adds 2 ratio / 127 at full travel, to the end of the range at most
+                        reach = 2 * ratio / 127
+                        lo, hi = 0.0, max(-stored, min(1 - stored, reach))
+                        if abs(reach) > abs(hi) > 0:
+                            add(self.section, APPROXIMATED, label, "Controller Set Ratio", "the box passes the switch's "
+                                "range before full travel: it turns at half-way instead of earlier", ratio)
                     pt.append(summed_target("parameter", stored, lo, hi, node=effects[effect][0], param=param))
                     st.append({**pt[-1], "node": effects[effect][1]})
                 else:
