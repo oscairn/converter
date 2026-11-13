@@ -407,7 +407,7 @@ class Common(unittest.TestCase):
             "Super Knob Value": 700, "Assignable Knob 1 Destination Left Value": 100,
             "Assignable Knob 1 Destination Right Value": 900})
         rep, doc, _, _ = convert(perf)
-        part_knob, common_knob, sk = doc["controls"]
+        part_knob, sk, common_knob = doc["controls"]  # the Super Knob first of the Performance's own controls
         self.assertEqual((common_knob["name"], common_knob["part"]), ("Assign 1", 0))
         self.assertAlmostEqual(common_knob["value"], 300 / 1023)
         self.assertEqual(common_knob["targets"][0]["kind"], "control")
@@ -472,3 +472,48 @@ class FilterEgDepth(unittest.TestCase):
         t, _ = self.target(127, False)  # 1.5 x 127 x 2 = 381 more: past envmod's 96 semitones
         self.assertAlmostEqual(self.semis(apply(t, 1.0)), 96.0, 3)
 
+
+class Chain(unittest.TestCase):
+    """A Super Knob -> common knob -> Part knob -> an AN-X filter's EG depth chain, as a user performance builds it
+    (measured: the Super Knob on CC95 sets the common knob to its position between the Left and Right values; the common
+    box (+64 unipolar) sets the Part knob to that position, replacing its stored one)."""
+
+    def perf(self, part_box=True, knob_dst=226):
+        p = fx.part(3)
+        fx.set_values(p, ("anx", "filt", 0, "filt"), "anx.filt", Filter_Type=1, Filter_Cutoff=560, Filter_Cutoff_EG_Depth=257)
+        fx.set_values(p, ("anx", "filt", 1, "filt"), "anx.filt", Filter_Type=0)
+        if part_box:
+            box(p, 0, 8, 143, 64, bipolar=True)
+        perf = fx.performance(p)
+        fx.set_values(perf, ("common", "ctrlbox", 0), "common.ctrlbox", _={
+            "Controller Set Switch": 1, "Controller Set Source": 8, "Controller Set Destination": knob_dst, "Controller Set Ratio": 128 + 64})
+        fx.set_values(perf, ("common", "superknob"), "common.superknob", _={"Super Knob Value": 512})
+        return perf
+
+    def test_the_chain_reaches_the_filter_depth(self):
+        rep, doc, _, _ = convert(self.perf())
+        by = {c["name"]: c for c in doc["controls"]}
+        self.assertEqual(doc["controls"][1]["name"], "Super Knob")  # the first of the Performance's own controls
+        sk, common_knob, part_knob = by["Super Knob"], by["Assign 1"], by["Assign 1"]
+        part_knob = next(c for c in doc["controls"] if c["part"] != 0)
+        self.assertEqual(sk["targets"][0]["control"], common_knob["id"])
+        self.assertEqual(common_knob["targets"][0]["control"], part_knob["id"])
+        (t,) = part_knob["targets"]
+        self.assertEqual(t["param"], cutoff_param("a_filter1_envmod"))
+        self.assertEqual([i for i in rep.items if i["status"] == "dropped" and "ctrlbox" in i["block"]], [])
+
+    def test_an_inert_link_is_reported_by_name(self):
+        rep, doc, _, _ = convert(self.perf(part_box=False))
+        self.assertEqual([c["name"] for c in doc["controls"]], [])
+        drops = [i for i in rep.items if i["status"] == "dropped" and i["block"] == "common.ctrlbox[1]"]
+        self.assertEqual(len(drops), 1)
+        self.assertIn("Part 1 Assignable Knob 1", drops[0]["note"])
+
+    def test_mid_position_is_reported_only_when_it_bends_the_range(self):
+        for mid, bent in ((512, False), (700, True)):
+            perf = self.perf()
+            fx.set_values(perf, ("common", "superknob"), "common.superknob", _={
+                "Super Knob Mid Position": 512, "Assignable Knob 1 Destination Left Value": 0,
+                "Assignable Knob 1 Destination Mid Value": mid, "Assignable Knob 1 Destination Right Value": 1023})
+            rep, _, _, _ = convert(perf)
+            self.assertEqual(bent, any(i["block"] == "common.superknob" and i["param"] == "Super Knob Mid Position" for i in rep.items))

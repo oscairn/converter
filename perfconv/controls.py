@@ -28,8 +28,13 @@ target on it adds an offset, and the sum is clamped. What a converted Performanc
   foot switch and Assign Switches 1 and 2 as part controls at rest (switches off) with their
   physical assignments;
 - the Performance's Assignable Knobs and the Super Knob as Performance controls driving the
-  Parts' knobs (`common`);
-- an AN-X Part's boxes on Filter1-2 Cutoff and Oscillator1-3 Pitch LFO Depth (anxcontrols.py: the same law with
+  Parts' knobs (`common`). Measured on the reference: the Super Knob (CC 95) sets a linked common knob to
+  Left + (Right - Left) x position, or through the Mid value (two lines, joined at the Mid Position when it is
+  not Off); a common knob's +64 unipolar box sets the Part knob to the common knob's position, replacing its
+  stored one (it does not add), and nothing moves at load: the stored Super Knob, common knob and Part knob
+  values all stay as stored. The Super Knob is the Performance's first control (devices lay those out in order);
+  a common box into a Part knob that moves nothing converted is reported;
+- an AN-X Part's boxes on Filter1-2 Cutoff, Cutoff EG Depth and Oscillator1-3 Pitch LFO Depth (anxcontrols.py: the same law with
   its own s and its own curves; the plugin's parameter, the filter's fitted table and the cents law make the
   target's curve a fitted one).
 """
@@ -338,30 +343,41 @@ def common(section, c, c1, parts, first_id):
             continue
         part, knob = divmod(dst - PART_KNOB_FIRST, 8)
         if part not in parts or f"knob:{knob + 1}" not in parts[part][1]:
-            continue  # that Part knob moves nothing converted
+            add(section, DROPPED, b.label, "Controller Set Destination",
+                f"Part {part + 1} Assignable Knob {knob + 1} moves nothing converted (its boxes are off, unmapped or the Part is not converted): "
+                "the link does nothing", dst)
+            continue
         if shape != (64, 0, 0, 0):
             # stored Part knob values equal the common knob's whatever the box, so its law is unknown
             add(section, DROPPED, b.label, "Controller Set Ratio", "only the default +64 unipolar linear box is converted (as the knob itself)", shape[0])
             continue
         add(section, CONVERTED, b.label, "box")
         knobs.setdefault(src - KNOB_FIRST + 1, []).append(target("control", 0.0, 1.0, control=parts[part][1][f"knob:{knob + 1}"]))
+    linked = [n for n in range(1, 9) if c1[f"Assignable Knob{n} Link Switch"] and n in knobs]
+    ends = {n: (sk[f"Assignable Knob {n} Destination Left Value"] / 1023, sk[f"Assignable Knob {n} Destination Right Value"] / 1023)
+            for n in range(1, 9)}
+    mid_pos = sk.peek("Super Knob Mid Position")
+    sk.skip("Super Knob Mid Position")
+    # measured: with a Mid Position the knob runs left -> mid value over 0..Mid Position, then mid -> right (two lines)
+    bent = [n for n in linked if mid_pos and abs(sk.peek(f"Assignable Knob {n} Destination Mid Value") -
+                                                 (ends[n][0] + (ends[n][1] - ends[n][0]) * mid_pos / 1023) * 1023) > 4]
+    for n in range(1, 9):
+        sk.skip(f"Assignable Knob {n} Destination Mid Value")
+    # The Super Knob is the first of the Performance's own controls: a device lays those on its free knobs in order
+    # (no role or order field exists in the format), so a device with one free knob gets the Super Knob.
+    sk_id = first_id if linked else None
     out, assignments, ids = [], [], {}
     for n in sorted(knobs):
-        ids[n] = first_id + len(out)
+        ids[n] = first_id + len(out) + (1 if linked else 0)
         out.append({"id": ids[n], "part": 0, "name": f"Assign {n}", "value": ctrl[f"Assignable Knob {n} Value"] / 1023,
                     "targets": knobs[n]})
         assignments.append({"control": f"knob:{n}", "kind": "control", "id": ids[n], "part": 0})
-    links = []
-    for n in range(1, 9):
-        linked = c1[f"Assignable Knob{n} Link Switch"]
-        left, right = sk[f"Assignable Knob {n} Destination Left Value"], sk[f"Assignable Knob {n} Destination Right Value"]
-        sk.skip(f"Assignable Knob {n} Destination Mid Value")
-        if linked and n in ids:
-            links.append(target("control", left / 1023, right / 1023, control=ids[n]))
-    if links:
-        if sk["Super Knob Mid Position"]:
-            add(section, APPROXIMATED, "common.superknob", "Super Knob Mid Position", "a target has one range: the mid values are left out", sk.peek("Super Knob Mid Position"))
-        out.append({"id": first_id + len(out), "part": 0, "name": "Super Knob", "value": sk["Super Knob Value"] / 1023, "targets": links})
+    if linked:
+        links = [target("control", *ends[n], control=ids[n]) for n in linked]
+        if bent:
+            add(section, APPROXIMATED, "common.superknob", "Super Knob Mid Position",
+                f"a target has one straight range: the mid value of knob(s) {', '.join(map(str, bent))} is left out", mid_pos)
+        out.insert(0, {"id": sk_id, "part": 0, "name": "Super Knob", "value": sk["Super Knob Value"] / 1023, "targets": links})
     for n in range(1, 9):
         ctrl.skip(f"Assignable Knob {n} Value")
     return out, assignments, ctrl, sk
