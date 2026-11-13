@@ -12,7 +12,7 @@ import sys
 import traceback
 
 from . import anx, arp, clapinfo, fmx, oscairn, performance, published, report
-from . import userwaves
+from . import liveset, userwaves
 from .waves import Waves
 
 # Where the instrument's plugin keeps performances (macOS).
@@ -134,7 +134,17 @@ def _main(argv=None):
                         "DIR/sample-library/ for packing as an asset package; the archive does not carry them")
     c.add_argument("--no-archive", action="store_true", help="write the library folder only")
     c.add_argument("--limit", type=int, help="convert at most this many performances")
+    ls = sub.add_parser("liveset", help="print a Live Set file as JSON")
+    ls.add_argument("file", help="a liveset/BBPPPP-LiveSet.lst file")
+    ls.add_argument("--performances", default=USER, help="user performance folder (default: the plugin's)")
+    ls.add_argument("--factory", default=FACTORY, help="preset performance folder (default: the plugin's)")
     args = ap.parse_args(argv)
+
+    if args.cmd == "liveset":
+        with open(args.file, "rb") as f:
+            print(json.dumps(liveset.resolve(liveset.parse(f.read()), args.performances, args.factory),
+                             indent=1, ensure_ascii=False))
+        return 0
 
     files = inputs(args.inputs)[:args.limit]
     out = os.path.abspath(args.out)

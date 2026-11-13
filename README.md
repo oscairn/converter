@@ -33,6 +33,9 @@ python3 -m perfconv convert factory user --out ~/converted/all
 python3 -m perfconv convert path/to/400001-Performance.pfm path/to/folder --out ~/converted/some
 ```
 
+`python3 -m perfconv liveset path/to/010000-LiveSet.lst` prints a Live Set (pages, slots, the performance
+each slot points at) as JSON; see `perfconv/liveset.py` for the file layout.
+
 `factory` and `user` are the folders where the instrument's macOS plugin keeps its factory and
 user performances; any `.pfm` files or folders of them work too. Options:
 
