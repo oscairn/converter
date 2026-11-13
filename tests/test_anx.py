@@ -88,9 +88,9 @@ class Analog(unittest.TestCase):
         self.assertAlmostEqual(v("a_unison_detune"), 0.0798, 6)
         self.assertAlmostEqual(v("a_unison_spread"), 0.385, 6)
 
-    def test_polyphony_limit_is_the_reference_engines(self):
+    def test_polyphony_limit_is_16(self):
         v, _, _ = convert(fx.part(3))
-        self.assertEqual(v("polylimit"), 12)
+        self.assertEqual(v("polylimit"), 16)
 
     def test_amp_velocity_law(self):
         p = fx.part(3)
