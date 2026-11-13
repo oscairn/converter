@@ -88,6 +88,10 @@ class Analog(unittest.TestCase):
         self.assertAlmostEqual(v("a_unison_detune"), 0.0798, 6)
         self.assertAlmostEqual(v("a_unison_spread"), 0.385, 6)
 
+    def test_polyphony_limit_is_the_reference_engines(self):
+        v, _, _ = convert(fx.part(3))
+        self.assertEqual(v("polylimit"), 12)
+
     def test_amp_velocity_law(self):
         p = fx.part(3)
         fx.set_values(p, ("anx", "common"), "anx.common", _={"Amplitude Level Velocity Sensitivity": 256 + 128})

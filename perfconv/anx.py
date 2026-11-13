@@ -347,6 +347,10 @@ def convert(a, pb, section, portamento_master, name):
     # Mono plays legato: a key down while another is held glides without restarting the envelopes
     # (measured: no dip or re-brightening at the second note), so Surge's single-trigger modes.
     patch.set("a_polymode", (4 if fingered and porta else 2) if mono else 0)
+    # The reference's analog engine plays 12 voices; Surge's limit counts notes, each with its
+    # unison inside (whether the reference counts unison voices against its 12 is not measured).
+    # Mono plays one note whatever the limit.
+    patch.set("polylimit", 12)
     if porta:
         # Rate 1, Time 1, Rate 2, Time 2: constant rate or time, the "2" modes with the octave limit (plan 10, tenth session)
         mode = p3["Portamento Time Mode"]
