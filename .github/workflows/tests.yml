@@ -10,7 +10,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        # macos-latest is paused to save Actions minutes (macOS jobs are billed at ten times
+        # Linux ones in a private repository); restore it here when that no longer matters.
+        os: [ubuntu-latest]
         python: ["3.10", "3.13"]
     runs-on: ${{ matrix.os }}
     steps:
