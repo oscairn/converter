@@ -2,6 +2,8 @@
 Oscairn's oscairn-sign. Its builds are text files ("<IDs> <version> <platform>"), so reading
 what a build declares is stood in for."""
 import contextlib
+import gzip
+import hashlib
 import io
 import json
 import os
@@ -28,6 +30,78 @@ def declared(build, timeout=20):
         pid, _, own = i.partition("@")
         out[pid] = {"version": own or version, "contexts": True, "outputs": None}
     return out
+
+
+def _keys(seed):
+    h = hashlib.sha512(seed).digest()
+    a = int.from_bytes(h[:32], "little") & ((1 << 254) - 8) | (1 << 254)
+    return seed, h, a, ed25519._encode(ed25519._mul(a, ed25519._B)).hex()
+
+
+def _sign(keys, message):
+    _, h, a, public = keys
+    r = int.from_bytes(hashlib.sha512(h[32:] + message).digest(), "little") % ed25519._L
+    big_r = ed25519._encode(ed25519._mul(r, ed25519._B))
+    k = int.from_bytes(hashlib.sha512(big_r + bytes.fromhex(public) + message).digest(), "little") % ed25519._L
+    return (big_r + ((r + k * a) % ed25519._L).to_bytes(32, "little")).hex()
+
+
+ROOT, INDEX = _keys(b"r" * 32), _keys(b"i" * 32)
+
+
+def remake(dest, edit=None, revocations=None):
+    """tests/repository copied to `dest`, its index changed by edit(index, put, blobs) (put(data) stores
+    a blob and gives {sha256, size}), its revocation list replaced, and the chain signed again with keys
+    of this module (ROOT[3] is the root key): every hash consistent, so only what `edit` did is wrong."""
+    shutil.copytree(REPOSITORY, dest)
+    blobs = os.path.join(dest, "blobs")
+
+    def put(data):
+        sha = hashlib.sha256(data).hexdigest()
+        os.makedirs(os.path.join(blobs, sha[:2]), exist_ok=True)
+        with open(os.path.join(blobs, sha[:2], sha), "wb") as f:
+            f.write(data)
+        return {"sha256": sha, "size": len(data)}
+
+    with open(os.path.join(dest, "repository.json")) as f:
+        root = json.load(f)
+    with open(os.path.join(dest, root["index"]["path"]), "rb") as f:
+        index = json.loads(gzip.decompress(f.read()))
+    if edit:
+        edit(index, put, blobs)
+    gz = gzip.compress(json.dumps(index).encode(), mtime=0)
+    named = {"sha256": hashlib.sha256(gz).hexdigest(), "size": len(gz)}
+    named["path"] = f"index/{named['sha256']}.json.gz"
+    with open(os.path.join(dest, named["path"]), "wb") as f:
+        f.write(gz)
+    if revocations is not None:
+        data = json.dumps(revocations).encode()
+        sha = hashlib.sha256(data).hexdigest()
+        with open(os.path.join(dest, "revocations", sha + ".json"), "wb") as f:
+            f.write(data)
+        root["revocations"] = {"path": f"revocations/{sha}.json", "sha256": sha, "size": len(data)}
+    root.update(rootKey=ROOT[3], index=named, indexKey={"key": INDEX[3], "signature": _sign(ROOT, b"oscairn-index-1\0" + (INDEX[3] + "\n").encode())})
+    data = json.dumps(root).encode()
+    with open(os.path.join(dest, "repository.json"), "wb") as f:
+        f.write(data)
+    with open(os.path.join(dest, "repository.sig"), "w") as f:
+        json.dump([{"key": INDEX[3], "signature": _sign(INDEX, b"oscairn-index-1\0" + data)}], f)
+    return dest
+
+
+def pieces(index, put, blobs, package, version, change):
+    """Edits a version's pieces list: change(list of pieces); the list stored again, the index naming it."""
+    v = next(v for p in index["packages"] if p["id"] == package for v in p["versions"] if v["version"] == version)
+    sha = v["pieces"]["sha256"]
+    with open(os.path.join(blobs, sha[:2], sha)) as f:
+        doc = json.load(f)
+    change(doc["pieces"])
+    v["pieces"] = put(json.dumps(doc).encode())
+    return v, doc["pieces"]
+
+
+def revoke(**lists):
+    return {"format": "oscairn.repository-revocations", "version": 1, "keys": [], "builds": [], "versions": [], **lists}
 
 
 class Published(unittest.TestCase):
@@ -65,9 +139,9 @@ class Published(unittest.TestCase):
 
     def test_the_newest_stable_supported_version_is_taken(self):
         # 0.5.3 is yanked, 0.5.4 beta and 0.6.0 past the series the converter writes
-        _, version, _, _, entry = self.repository().find("org.oscairn.fm")
+        _, version, _, entry = self.repository().find("org.oscairn.fm")
         self.assertEqual((version["version"], entry["version"]), ("0.5.2", "0.5.2"))
-        _, version, _, _, entry = self.repository().find("org.oscairn.effects.eq")  # under its package's ID
+        _, version, _, entry = self.repository().find("org.oscairn.effects.eq")  # under its package's ID
         self.assertEqual((version["version"], entry["version"]), ("0.1.0", "0.1.1"))
 
     def test_a_pinned_version_is_taken(self):
@@ -105,7 +179,7 @@ class Published(unittest.TestCase):
         locked = {(e["id"], e["platform"]) for e in doc["lock"]["plugins"]}
         self.assertIn(("org.oscairn.fm", "macos-arm64"), locked)
         self.assertIn(("org.oscairn.fm", "linux-arm64"), locked)
-        _, _, archive, release, _ = self.repository().find("org.oscairn.fm")
+        release = self.repository().find("org.oscairn.fm")[2].manifest
         digests = {b["platform"]: b["sha256"] for b in release["plugins"][0]["builds"]}
         self.assertEqual({e["platform"]: e["sha256"] for e in doc["lock"]["plugins"] if e["id"] == "org.oscairn.fm"}, digests)
         with open(os.path.join(out, "report.json")) as f:
@@ -126,10 +200,148 @@ class Published(unittest.TestCase):
             message = b"oscairn-build-1\0" + b"".join(x.encode() + b"\0" for x in ("clap", "org.oscairn.fm", "0.5.2", b["platform"], b["sha256"]))
             key = b["signatures"][0]["key"]
             self.assertTrue(ed25519.verify(bytes.fromhex(key), message, bytes.fromhex(b["signatures"][0]["signature"])))
-        self.assertEqual(published.key_id(key), self.repository().index["packages"][1]["publisher"]["key"])
+        self.assertEqual(published.key_id(key), next(p for p in self.repository().index["packages"] if p["id"] == "org.oscairn.fm")["publisher"]["key"])
         self.assertEqual(z.read("Licenses/org.oscairn.fm/LICENSE"), b"test licence\n")
         self.assertEqual(z.read("Licenses/org.oscairn.fm/SOURCE"), b"https://example.invalid/src v0.5.2\n")
         self.assertTrue(all(n["plugin"]["pathHint"] == n["plugin"]["pathHint"].rsplit("/", 1)[-1] for n in doc["nodes"]))
+
+    def remade(self, edit=None, revocations=None):
+        dest = os.path.join(self.tmp.name, f"remade{len(os.listdir(self.tmp.name))}")
+        return self.repository(root_key=ROOT[3], address=remake(dest, edit, revocations))
+
+    def piece(self, package, version, path):
+        v = next(v for p in self.repository().index["packages"] if p["id"] == package for v in p["versions"] if v["version"] == version)
+        with open(os.path.join(REPOSITORY, "blobs", v["pieces"]["sha256"][:2], v["pieces"]["sha256"])) as f:
+            return next(p for p in json.load(f)["pieces"] if p["path"] == path)
+
+    def publisher_key(self):
+        _, _, release, _ = self.repository().find("org.oscairn.fm")
+        with open(self.repository().blob(release.pieces["library.sig"]["sha256"], release.pieces["library.sig"]["size"])) as f:
+            return json.load(f)["key"]
+
+    def test_the_chain_remade_with_other_keys_reads_the_same(self):
+        self.assertEqual(self.remade().find("org.oscairn.fm")[3]["version"], "0.5.2")
+
+    def test_a_bad_signature_at_each_level_is_refused(self):
+        def tamper(path, change):
+            bad = os.path.join(self.tmp.name, "bad" + path.replace("/", ""))
+            shutil.copytree(REPOSITORY, bad)
+            with open(os.path.join(bad, path)) as f:
+                doc = json.load(f)
+            change(doc)
+            with open(os.path.join(bad, path), "w") as f:
+                json.dump(doc, f)
+            return bad
+        flip = lambda s: ("0" if s[0] != "0" else "1") + s[1:]
+        # the root key's signature over the index key
+        bad = tamper("repository.json", lambda d: d["indexKey"].update(signature=flip(d["indexKey"]["signature"])))
+        with self.assertRaisesRegex(published.Unavailable, "index key is not signed by its root key"):
+            self.repository(address=bad)
+
+        # the package's own signature, library.sig, with every hash in the chain consistent
+        def edit(index, put, blobs):
+            def change(ps):
+                old = next(p for p in ps if p["path"] == "library.sig")
+                with open(os.path.join(blobs, old["sha256"][:2], old["sha256"])) as f:
+                    sig = json.load(f)
+                sig["signature"] = flip(sig["signature"])
+                old.update(put(json.dumps(sig).encode()), installed=old["installed"])
+            pieces(index, put, blobs, "org.oscairn.fm", "0.5.2", change)
+        repository = self.remade(edit)
+        with self.assertRaisesRegex(published.Unavailable, r"org.oscairn.fm 0.5.2 is not signed by its publisher's key"):
+            repository.find("org.oscairn.fm")
+
+    def test_a_piece_that_is_not_the_one_the_index_names_is_refused(self):
+        build = self.piece("org.oscairn.fm", "0.5.2", "Plugins/clap/org.oscairn.fm@0.5.2/macos-arm64/oscairn-fm.clap")
+        bad = os.path.join(self.tmp.name, "bad")
+        shutil.copytree(REPOSITORY, bad)
+        path = os.path.join(bad, "blobs", build["sha256"][:2], build["sha256"])
+        with open(path, "rb") as f:
+            data = bytearray(f.read())
+        data[-1] ^= 1  # one bit, the size the same
+        with open(path, "wb") as f:
+            f.write(data)
+        with self.assertRaisesRegex(published.Unavailable, "not the file the index names"):
+            published.Plugins(self.repository(address=bad)).version("org.oscairn.fm")
+        with self.assertRaisesRegex(published.Unavailable, "not the file the index names"):  # a pieces list too
+            v = next(v for p in self.repository().index["packages"] if p["id"] == "org.oscairn.fm" for v in p["versions"] if v["version"] == "0.5.2")
+            with open(os.path.join(bad, "blobs", v["pieces"]["sha256"][:2], v["pieces"]["sha256"]), "a") as f:
+                f.write(" ")
+            published.Repository(bad, ROOT_KEY, os.path.join(self.tmp.name, "fresh")).find("org.oscairn.fm")
+
+    def test_an_entry_the_manifest_does_not_list_or_a_changed_build_is_refused(self):
+        def edit(index, put, blobs):
+            def change(ps):
+                p = next(p for p in ps if p["path"].endswith("macos-arm64/oscairn-fm.clap"))
+                with zipfile.ZipFile(os.path.join(blobs, p["sha256"][:2], p["sha256"])) as z:
+                    name = z.namelist()[0]
+                    data = z.read(name)
+                out = io.BytesIO()
+                with zipfile.ZipFile(out, "w") as z:
+                    z.writestr(name, data[:-2] + b"X\n")
+                p.update(put(out.getvalue()))
+            pieces(index, put, blobs, "org.oscairn.fm", "0.5.2", change)
+        with self.assertRaisesRegex(published.Unavailable, "is not the file its signed manifest lists"):
+            published.Plugins(self.remade(edit)).version("org.oscairn.fm")
+
+    def test_a_revoked_key_a_withdrawn_version_and_a_revoked_build_are_refused(self):
+        key = self.publisher_key()
+        with self.assertRaisesRegex(published.Unavailable, "publisher's key was revoked: stolen"):
+            self.remade(revocations=revoke(keys=[{"key": key, "reason": "stolen", "date": "2026-11-13"}])).find("org.oscairn.fm")
+        # a withdrawn version is not chosen, nor taken when named
+        repository = self.remade(revocations=revoke(versions=[{"id": "org.oscairn.fm", "version": "0.5.2", "reason": "bad", "date": "2026-11-13"}]))
+        self.assertEqual(repository.find("org.oscairn.fm")[3]["version"], "0.5.1")
+        with self.assertRaisesRegex(published.Unavailable, r"no version 0\.5\.2 \(published: 0\.6\.0, 0\.5\.4, 0\.5\.1\)"):
+            repository.find("org.oscairn.fm", "0.5.2")
+        # a revoked build: only its release's use on that platform's plugin is refused
+        digest = next(b["sha256"] for b in self.repository().find("org.oscairn.fm")[2].manifest["plugins"][0]["builds"] if b["platform"] == "macos-arm64")
+        repository = self.remade(revocations=revoke(builds=[{"sha256": digest, "reason": "malware", "date": "2026-11-13"}]))
+        with self.assertRaisesRegex(published.Unavailable, "build was revoked: malware"):
+            published.Plugins(repository).version("org.oscairn.fm")
+        # the repository's own root or index key cannot be revoked in its own list
+        with self.assertRaisesRegex(published.Unavailable, "revokes its own root or index key"):
+            self.remade(revocations=revoke(keys=[{"key": INDEX[3], "reason": "x", "date": "2026-11-13"}]))
+
+    def test_a_revocation_list_that_is_malformed_or_missing_is_refused(self):
+        bad = revoke()
+        del bad["builds"]
+        with self.assertRaisesRegex(published.Unavailable, "no `builds` list"):
+            self.remade(revocations=bad)
+        with self.assertRaisesRegex(published.Unavailable, "malformed"):
+            self.remade(revocations=revoke(keys=[{"key": "ab" * 32, "reason": "", "date": "2026-11-13"}]))
+        dest = os.path.join(self.tmp.name, "norev")
+        remake(dest)
+        with open(os.path.join(dest, "repository.json")) as f:
+            root = json.load(f)
+        del root["revocations"]
+        data = json.dumps(root).encode()
+        with open(os.path.join(dest, "repository.json"), "wb") as f:
+            f.write(data)
+        with open(os.path.join(dest, "repository.sig"), "w") as f:
+            json.dump([{"key": INDEX[3], "signature": _sign(INDEX, b"oscairn-index-1\0" + data)}], f)
+        with self.assertRaisesRegex(published.Unavailable, "names no revocation list"):
+            self.repository(root_key=ROOT[3], address=dest)
+
+    def test_a_repository_in_the_form_naming_whole_archives_is_refused(self):
+        def edit(index, put, blobs):
+            index["packages"][0]["versions"][0]["archive"] = {"sha256": "0" * 64, "size": 1}
+        with self.assertRaisesRegex(published.Unavailable, "name a whole archive each"):
+            self.remade(edit)
+
+    def test_a_platform_missing_from_a_package_is_refused(self):
+        # the Sampler is published for macos-arm64 only
+        with mock.patch("perfconv.oscairn._platform", lambda: "linux-arm64"):
+            with self.assertRaisesRegex(published.Unavailable, r"org\.oscairn\.sampler 0\.8\.1 .* has no linux-arm64 build .*published: macos-arm64"):
+                published.Plugins(self.repository()).version("org.oscairn.sampler")
+        # a build the manifest lists but the pieces do not hold
+        def edit(index, put, blobs):
+            pieces(index, put, blobs, "org.oscairn.fm", "0.5.2", lambda ps: ps.remove(next(p for p in ps if p.get("platform") == "linux-arm64")))
+        with self.assertRaisesRegex(published.Unavailable, "its linux-arm64 build is not among its pieces"):
+            published.Plugins(self.remade(edit)).version("org.oscairn.fm")
+        # packing carries the builds there are
+        z, manifest, _ = self.archive(self.convert(fx.part(0), args=("--pack-published",)))
+        sampler = next(p for p in manifest["plugins"] if p["id"] == "org.oscairn.sampler")
+        self.assertEqual([b["platform"] for b in sampler["builds"]], ["macos-arm64"])
 
     def test_the_library_names_the_repository_of_each_plugin_on_the_web(self):
         web = "https://packages.example.org/test"

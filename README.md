@@ -50,7 +50,7 @@ user performances; any `.pfm` files or folders of them work too. Options:
 | `--published` | The default: each plugin is the published, signed release from the package repository, named by plugin ID and version ([Plugins](#plugins)) |
 | `--pack-published` | As `--published`, and the archive carries every platform's published build of each plugin used, with its publisher's signatures, for offline installs |
 | `--plugin-version ID=VERSION` | Pin a plugin's published version (repeatable; the plugin's own version, such as `org.oscairn.effects.reverb=0.5.2`). With local builds: the version of one not found or not loadable here |
-| `--repository ADDRESS` | The package repository: an `https://` address or a folder in the same layout (default `https://packages.oscairn.org`) |
+| `--repository ADDRESS` | The package repository, releases in pieces (RFC 0031): an `https://` address or a folder in the same layout (default `https://packages.oscairn.org`) |
 | `--repository-key HEX` | The repository's root key, trusted (default: the official repository's, `6a7eceba...0841`) |
 | `--package-cache DIR` | Where package files are kept by their SHA-256 (default `~/.cache/performance-converter`) |
 | `--plugin-dir DIR` | **Testing only.** Local builds of the engines (`oscairn-fm.clap` ...), for the path hints; the standard CLAP folders are searched too. Each node carries the version its build declares, read by loading the build in a child process (`perfconv/clapinfo.py`), or 0.1.0. The run warns that the library is for testing |
@@ -88,9 +88,19 @@ self-signed builds (`--plugin-dir`, `--pack-plugins`) are only for active testin
 With `--published` (the default) the converter reads the repository's signed root and index as
 Oscairn does ([RFC 0031](https://github.com/oscairn/oscairn/blob/main/docs/rfcs/0031-package-repository-and-distribution.md),
 `perfconv/published.py`): the index key signed by the trusted root key, the root signed by the
-index key, the index and each package file by the SHA-256 they are named by, each package's
-manifest by its publisher's key and each build by its digest and its publisher's build
-signature (Ed25519, `perfconv/ed25519.py`). For each plugin a converted item needs it takes the
+index key, the index and the revocation list by the SHA-256 the root names them by, each release's
+pieces list by the one the index names, every piece by the one the pieces list names (a release is
+stored in pieces: its manifest and signature, each build as a zip, shared files; only the
+manifest, the signature, the builds the converter needs and `Licenses` are fetched), each
+package's manifest by its publisher's key and each build by its digest and its publisher's build
+signature (Ed25519, `perfconv/ed25519.py`). The revocation list is applied to the repository's own
+packages: a revoked root or index key refuses the repository, a revoked publisher key or a
+withdrawn version refuses (or skips, when choosing) a release, and a revoked build refuses its
+plugin. The official repository's `keys` and `builds` apply to other repositories too (RFC 0031):
+that is not applied here, since a run reads one repository. A repository in the form before
+2026-11-12, whose versions name one whole archive each, is not read (the RFC says the same); the
+pieces are fetched rather than the ready-made per-platform archives under `exports/` because the
+signed hashes reach each piece and nothing signed names an export. For each plugin a converted item needs it takes the
 newest stable release, not yanked, whose plugin version is in the series the converter writes
 (`performance.SUPPORTED`: FM 0.5, Analog 0.4, Sampler 0.8, Arpeggiator 0.1, FX EQ 0.1, Delay 0.2,
 Dynamics 0.2, Reverb 0.5, Tremolo & Rotary 0.2), or the version `--plugin-version` pins. A plugin is found in the
@@ -193,9 +203,10 @@ preset waveforms and some libraries use, need a decoder the converter does not h
 python3 -m unittest discover -s tests -t .
 ```
 
-`tests/repository` is a small signed package repository whose builds are text files, made with
-Oscairn's `oscairn-sign` and the official repository's index builder by
-`tests/make_repository.sh`; the tests need no network.
+`tests/repository` is a small signed package repository (releases in pieces) whose builds are text
+files, made with Oscairn's `oscairn-sign` and the official repository's index builder by
+`tests/make_repository.sh`; the tests need no network. Tests of a bad signature, a revoked key and
+the like make a changed copy of it and sign the chain again with their own keys.
 
 Set `OSCAIRN_PERFORMANCE_SCHEMA` to Oscairn's `docs/performance.schema.json` (and install
 `jsonschema`) to check written Performances against the schema too.

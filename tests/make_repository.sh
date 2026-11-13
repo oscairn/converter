@@ -3,6 +3,7 @@
 # throwaway keys, for tests/test_published.py. Its "builds" are text files, never loaded: the
 # tests stand in for perfconv/clapinfo.py.
 #   tests/make_repository.sh OSCAIRN-SIGN BUILD-INDEX.PY tests/repository
+# BUILD-INDEX.PY of 2026-11-13 or later: it writes each release in pieces (RFC 0031).
 # OSCAIRN-SIGN is Oscairn's oscairn-sign; BUILD-INDEX.PY is scripts/build-index.py of
 # github.com/oscairn/packages. The keys are made in a temporary folder and thrown away.
 set -eu
@@ -28,13 +29,13 @@ cat > "$repo/publishers/org.oscairn.json" <<EOF
 EOF
 echo "test licence" > "$work/LICENSE"
 
-# release ID VERSION YANKED CHANNEL [ASSET-DEPENDENCY] -- PLUGIN-ARGS...: a plugin package, both platforms
+# release ID VERSION YANKED CHANNEL [ASSET-DEPENDENCY] -- PLUGIN-ARGS...: a plugin package, both platforms (PLATFORMS=... for others)
 release() {
     id=$1 version=$2 yanked=$3 channel=$4 dep=$5; shift 5
     file=$1 ids=$2 name=$3; shift 3
     mkdir -p "$repo/packages/$id"
     builds=""
-    for platform in macos-arm64 linux-arm64; do
+    for platform in ${PLATFORMS:-macos-arm64 linux-arm64}; do
         mkdir -p "$work/b/$id-$version/$platform"
         echo "$ids $version $platform" > "$work/b/$id-$version/$platform/$file"
         "$sign" build "$work/publisher.key" clap "$ids" "$version" "$platform" "$work/b/$id-$version/$platform/$file" > /dev/null
@@ -46,7 +47,7 @@ release() {
     "$sign" plugin-package --key "$work/publisher.key" --license MIT --license-file "$work/LICENSE" \
         --source https://example.invalid/src "v$version" $deparg "$@" \
         "$repo/packages/$id/$version.olib" clap "$id" "$version" "$name" $builds > /dev/null
-    write_record "$id" "$version" "$yanked" "$channel" "$depjson" '["linux-arm64", "macos-arm64"]'
+    write_record "$id" "$version" "$yanked" "$channel" "$depjson" "[$(echo ${PLATFORMS:-macos-arm64 linux-arm64} | sed 's/[a-z0-9_-]*/"&"/g; s/" "/", "/g')]"
 }
 write_record() {
     sha=$(shasum -a 256 "$repo/packages/$1/$2.olib" | awk '{print $1}')
@@ -84,6 +85,9 @@ release org.oscairn.effects 0.1.0 null stable "" oscairn-effects.clap \
     "Oscairn Effects" \
     --plugin org.oscairn.effects.reverb@0.5.1 Reverb --plugin org.oscairn.effects.eq@0.1.1 EQ \
     --plugin org.oscairn.effects.delay@0.1.1 Delay --plugin org.oscairn.effects.dynamics@0.2.1 Dynamics
+
+# A plugin with a build for macos-arm64 only.
+PLATFORMS=macos-arm64 release org.oscairn.sampler 0.8.1 null stable "" oscairn-sampler.clap org.oscairn.sampler "Oscairn Sampler"
 
 python3 "$build_index" --repo "$repo" --oscairn-sign "$sign" --cache "$work/cache" --out "$work/site" --serial 1
 "$sign" file "$work/index.key" "$work/site/repository.json" "$work/site/repository.sig"

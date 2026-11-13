@@ -110,7 +110,8 @@ def _main(argv=None):
     c.add_argument("--pack-published", action="store_true",
                    help="as --published, and carry every platform's published, signed build in the archive")
     c.add_argument("--repository", default=published.OFFICIAL, metavar="ADDRESS",
-                   help="the package repository: an https:// address or a folder (default: Oscairn's official one)")
+                   help="the package repository, in RFC 0031's form with releases in pieces: an https:// address or a "
+                        "folder of the same layout (default: Oscairn's official one)")
     c.add_argument("--repository-key", default=published.OFFICIAL_ROOT_KEY, metavar="HEX",
                    help="the repository's root key, trusted (default: the official repository's)")
     c.add_argument("--package-cache", default="~/.cache/performance-converter", metavar="DIR",
