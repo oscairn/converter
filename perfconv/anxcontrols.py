@@ -7,12 +7,17 @@ value, c = 2x unipolar and 2x - 1 bipolar (controls.offset), the sum stopping at
       560, 684, 818, 944 for the law's 560, 689, 818, 947; bipolar 64 and negative ratios likewise);
   124 Oscillator1-3 Pitch LFO Depth: s = 1.93 raw steps of 0-494 (the depth law of anx.PITCH_DEPTH; 28 at
       wheel 127 -> +108.0, 14 at 64 -> +27.0, base 309 plus 14 at 127 -> +53.9, bipolar 40 -> +-77).
+  143 Filter1-2 Cutoff EG Depth: s = 1.5 raw steps of 0-511 (centred on 256; measured as equal static depths, +-1 step:
+      unipolar 32 at knob or wheel 0, 256, 512, 768, 1023 -> +0, +24.3, +48.4, +71.7, +95.6; 16 -> +48.4 at the top;
+      127 at 256 -> +95.6; 64 at 768 -> +144.6; bipolar 64 at 0, 256 -> -95.6, -48.4; negative 32 likewise down;
+      the mod wheel and a knob agree). Past about +-180 steps the plugin's envmod (+-96 semitones) stops while the
+      reference's spectrum could not tell it from its own end (the filter is fully open or closed there).
 Which filters and oscillators a box reaches is held by their switch blocks. A raw value is not the plugin's:
 the cutoff goes through the filter's fitted table and the vibrato depth through the cents law, both curves, so a
 box's target runs from its value at x = 0 to its value at x = 1 along the nearest power curve (reported when
 the curve is more than 2 semitones, or 0.05 of full amplitude, from the law at worst).
 
-Plugin side: the cutoff is `a_filter{n}_cutoff` (semitones, -60..70). The plugin has no parameter for a
+Plugin side: the EG depth is `a_filter{n}_envmod` (semitones, -96..96, the static law of anx.build); the cutoff is `a_filter{n}_cutoff` (semitones, -60..70). The plugin has no parameter for a
 modulation routing's depth, so the vibrato depth is the Amplitude of a voice LFO of the oscillator's own
 (`a_lfo{n}_magnitude`, 0..1) routed to its pitch at the largest depth the boxes can reach; a depth the boxes take
 through zero (the vibrato inverted) is held at none on the inverted side, reported (no box of the library does it).
@@ -24,10 +29,11 @@ from .controls import fit_curve, offset, summed_target
 from .report import APPROXIMATED, add
 from .surge import MS
 
-FILTER_CUTOFF, PITCH_LFO_DEPTH = 142, 124
-SCALE = {FILTER_CUTOFF: 8.0, PITCH_LFO_DEPTH: 1.93}
-RAW_MAX = {FILTER_CUTOFF: 1023, PITCH_LFO_DEPTH: 494}
+FILTER_CUTOFF, PITCH_LFO_DEPTH, FILTER_EG_DEPTH = 142, 124, 143
+SCALE = {FILTER_CUTOFF: 8.0, PITCH_LFO_DEPTH: 1.93, FILTER_EG_DEPTH: 1.5}  # EG depth: measured, see the module docstring
+RAW_MAX = {FILTER_CUTOFF: 1023, PITCH_LFO_DEPTH: 494, FILTER_EG_DEPTH: 511}
 CUTOFF = (-60.0, 70.0)
+ENVMOD = (-96.0, 96.0)  # a_filter{n}_envmod, semitones
 MAGNITUDE = (0.0, 1.0)
 
 
@@ -59,7 +65,7 @@ class Boxes:
     block)] for the filters that sound; `oscillators`: [(n, depth raw, audible, switch block)]; `pitch_lfo`: the pitch
     LFO's raw (wave, speed, key on reset, phase, delay, fade in) or None; `patch`, `section`: as in anx.build."""
 
-    destinations = (FILTER_CUTOFF, PITCH_LFO_DEPTH)
+    destinations = (FILTER_CUTOFF, PITCH_LFO_DEPTH, FILTER_EG_DEPTH)
 
     def __init__(self, patch, section, filters, oscillators, pitch_lfo):
         self.patch, self.section, self.filters, self.oscillators, self.pitch_lfo = patch, section, filters, oscillators, pitch_lfo
@@ -67,20 +73,25 @@ class Boxes:
 
     def reaches(self, k, dst):
         """Whether a sounding filter (or audible oscillator) takes controller set k on this destination."""
-        if dst == FILTER_CUTOFF:
+        if dst in (FILTER_CUTOFF, FILTER_EG_DEPTH):
             return any(_sw(sw, k) for *_, sw in self.filters)
         return any(audible and _sw(sw, k) for _, _, audible, sw in self.oscillators)
 
     def add(self, k, dst, control, x, ratio, bipolar, label):
         """Records one box; False when no sounding filter or oscillator takes it."""
         found = False
-        if dst == FILTER_CUTOFF:
-            for n, table, raw, shift, sw in self.filters:
+        if dst in (FILTER_CUTOFF, FILTER_EG_DEPTH):
+            for n, table, raw, shift, depth, sw in self.filters:
                 if _sw(sw, k):
                     found = True
-                    name = f"a_filter{n}_cutoff"
-                    m = self.maps.setdefault(name, {"dst": dst, "raw0": raw, "range": CUTOFF, "boxes": [],
-                                                     "f": lambda r, t=table, s=shift: _interp(TABLES[t]["values"], r) + s})
+                    if dst == FILTER_CUTOFF:
+                        name = f"a_filter{n}_cutoff"
+                        m = self.maps.setdefault(name, {"dst": dst, "raw0": raw, "range": CUTOFF, "boxes": [],
+                                                         "f": lambda r, t=table, s=shift: _interp(TABLES[t]["values"], r) + s})
+                    else:  # anx.build's static law: +4800 cents of depth moved the reference by 51.2 semitones
+                        name = f"a_filter{n}_envmod"
+                        m = self.maps.setdefault(name, {"dst": dst, "raw0": depth, "range": ENVMOD, "boxes": [],
+                                                         "f": lambda r: max(-96.0, min(96.0, (r - 256) * 0.5 * 51.2 / 48))})
                     m["boxes"].append((control, x, ratio, bipolar, label))
         else:
             for n, raw, audible, sw in self.oscillators:
@@ -117,7 +128,7 @@ class Boxes:
                     if curve == {"kind": "power", "exponent": 1.0}:
                         curve = "linear"
                     err = worst * abs(stop - start)  # in the parameter's units: semitones, or a fraction of full amplitude
-                    if err > (2.0 if m["dst"] == FILTER_CUTOFF else 0.05):
+                    if err > (0.05 if m["dst"] == PITCH_LFO_DEPTH else 2.0):
                         add(self.section, APPROXIMATED, label, "Controller Set Destination",
                             f"the raw value goes through a curve (a table; a clamp at its end) that no target curve follows: "
                             f"the nearest is {err:.2f} {'semitones' if m['dst'] == FILTER_CUTOFF else 'of full amplitude'} away at worst", m["dst"])

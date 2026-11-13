@@ -510,7 +510,8 @@ def build(a, pb, section, portamento_master, name):
         add(section, APPROXIMATED, "part.p3", "Pitch Bend Range", "Surge bends up and down only, at most 24", f"{up}/{down}")
     for b in (c, fold, *osc, *flt):
         b.finish()
-    filters = [(n, FILTERS[f.peek("Filter Type")][4], f.peek("Filter Cutoff"), _ageing(age, AGEING_CUTOFF), fsw[n - 1].values)
+    filters = [(n, FILTERS[f.peek("Filter Type")][4], f.peek("Filter Cutoff"), _ageing(age, AGEING_CUTOFF),
+                f.peek("Filter Cutoff EG Depth"), fsw[n - 1].values)
                for n, f in enumerate(flt, 1) if f.peek("Filter Type") in FILTERS]
     oscillators = [(n, o.peek("Oscillator Pitch LFO Depth"), o.peek("Oscillator Out Level") > 0, osw[n - 1].values)
                    for n, o in enumerate(osc, 1)]

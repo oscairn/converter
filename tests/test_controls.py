@@ -418,3 +418,57 @@ class Common(unittest.TestCase):
         self.assertEqual((t["control"], round(t["start"] * 1023), round(t["end"] * 1023)), (common_knob["id"], 100, 900))
         self.assertIn({"control": "knob:1", "kind": "control", "id": common_knob["id"], "part": 0}, doc["assignments"])
         self.assertIn(("dropped", "common.ctrlbox[2]"), [(i["status"], i["block"]) for i in rep.items])
+
+
+class FilterEgDepth(unittest.TestCase):
+    """Boxes on an AN-X Part's Filter1-2 Cutoff EG Depth (143). Law, measured on the reference: the box adds
+    1.5 x ratio x c(x) raw steps (0-511, centred on 256) to the depth; the plugin's `envmod` is the static law
+    (raw - 256) x 0.5 x 51.2 / 48 semitones, -96..96."""
+
+    def part(self, depth=256, ftype=1):
+        p = fx.part(3)
+        fx.set_values(p, ("anx", "filt", 0, "filt"), "anx.filt", Filter_Type=ftype, Filter_Cutoff=560, Filter_Cutoff_EG_Depth=depth)
+        fx.set_values(p, ("anx", "filt", 1, "filt"), "anx.filt", Filter_Type=0)
+        return p
+
+    @staticmethod
+    def env(raw):
+        return max(-96.0, min(96.0, (raw - 256) * 0.5 * 51.2 / 48))
+
+    @staticmethod
+    def semis(f):
+        return -96 + 192 * f
+
+    def target(self, ratio, bipolar, depth=256, knob=None):
+        p = self.part(depth)
+        box(p, 0, 8 if knob is not None else 1, 143, ratio, bipolar=bipolar)
+        if knob is not None:
+            fx.set_values(p, ("p2",), "part.p2", _={"Assignable Knob 1 Value": knob})
+        _, doc, states, _ = convert(fx.performance(p))
+        v, _ = analog_patch(states)
+        (t,) = doc["controls"][0]["targets"]
+        self.assertEqual(t["param"], cutoff_param("a_filter1_envmod"))
+        return t, v("a_filter1_envmod")
+
+    def test_unipolar_ratios(self):
+        for ratio in (16, 32, 64):
+            t, rest = self.target(ratio, False)
+            self.assertAlmostEqual(rest, 0.0, 5)
+            for x in (0.0, 0.25, 0.5, 1.0):
+                self.assertAlmostEqual(self.semis(apply(t, x)), self.env(256 + 1.5 * ratio * 2 * x), delta=2.0)
+
+    def test_bipolar_and_negative_ratios(self):
+        t, _ = self.target(64, True)
+        for x in (0.0, 0.25, 0.5, 0.75, 1.0):
+            self.assertAlmostEqual(self.semis(apply(t, x)), self.env(256 + 1.5 * 64 * (2 * x - 1)), delta=0.6)
+        t, _ = self.target(-32, False)
+        self.assertAlmostEqual(self.semis(apply(t, 1.0)), self.env(256 - 96), delta=0.6)
+
+    def test_stored_depth_and_knob_position_are_in_the_state(self):
+        _, rest = self.target(64, True, depth=300, knob=767)
+        self.assertAlmostEqual(rest, self.env(300 + 1.5 * 64 * (2 * 767 / 1023 - 1)), 3)
+
+    def test_the_depth_stops_at_the_plugin_range(self):
+        t, _ = self.target(127, False)  # 1.5 x 127 x 2 = 381 more: past envmod's 96 semitones
+        self.assertAlmostEqual(self.semis(apply(t, 1.0)), 96.0, 3)
+
