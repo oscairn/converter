@@ -340,7 +340,8 @@ def write_archive(path, library_id, name, root, items, plugins=None, packer=None
     files.update({r: _sha256_file(f) for r, f in builds.items()})
     manifest = {"format": "oscairn.library", "version": LIBRARY_VERSION, "id": library_id, "name": name,
                 "kind": "library",
-                "items": [{"kind": k, "id": i, "name": n, "path": p} for k, i, n, p in items],
+                "items": [{"kind": k, "id": i, "name": n, "path": p, **({"signatures": []} if k == "setlist" else {})}
+                          for k, i, n, p in items],
                 "plugins": packed, "files": files}
     hints = repositories(used) if repositories else []
     if hints:

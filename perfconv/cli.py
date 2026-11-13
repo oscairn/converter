@@ -12,7 +12,7 @@ import sys
 import traceback
 
 from . import anx, arp, clapinfo, fmx, oscairn, performance, published, report
-from . import liveset, userwaves
+from . import liveset, setlist, userwaves
 from .waves import Waves
 
 # Where the instrument's plugin keeps performances (macOS).
@@ -134,6 +134,15 @@ def _main(argv=None):
                         "DIR/sample-library/ for packing as an asset package; the archive does not carry them")
     c.add_argument("--no-archive", action="store_true", help="write the library folder only")
     c.add_argument("--limit", type=int, help="convert at most this many performances")
+    c.add_argument("--liveset", action="append", default=[], metavar="FILE",
+                   help="also write this Live Set (a liveset/BBPPPP-LiveSet.lst file) as a setlist; every Performance "
+                        "its slots point at is converted and included, as a dependency if it is not among the inputs "
+                        "(a slot that cannot be found becomes a placeholder). Repeatable")
+    c.add_argument("--liveset-performances", default=USER, metavar="DIR", help="user performance folder for --liveset")
+    c.add_argument("--liveset-factory", default=FACTORY, metavar="DIR", help="preset performance folder for --liveset")
+    c.add_argument("--liveset-include-presets", action="store_true",
+                   help="also convert and include the factory presets a Live Set uses (default: those slots become "
+                        "placeholders). Factory content: an archive made with this must never be shared")
     ls = sub.add_parser("liveset", help="print a Live Set file as JSON")
     ls.add_argument("file", help="a liveset/BBPPPP-LiveSet.lst file")
     ls.add_argument("--performances", default=USER, help="user performance folder (default: the plugin's)")
@@ -147,6 +156,21 @@ def _main(argv=None):
         return 0
 
     files = inputs(args.inputs)[:args.limit]
+    lives = []  # (resolved Live Set, source file)
+    for path in args.liveset:
+        with open(path, "rb") as f:
+            lives.append((liveset.resolve(liveset.parse(f.read()), args.liveset_performances, args.liveset_factory),
+                          os.path.basename(path)))
+    have = {os.path.abspath(f) for f in files}  # the inputs; the rest of `known` are dependencies
+    known = set(have)
+    for ls, _ in lives:  # a setlist's references are dependencies: converted even when not among the inputs
+        for page in ls["pages"]:
+            for s in page["slots"]:
+                ref = s.get("performance")
+                if ref and ref["file"] and (ref["bank"] == "user" or args.liveset_include_presets) \
+                        and os.path.abspath(ref["file"]) not in known:
+                    known.add(os.path.abspath(ref["file"]))
+                    files.append(ref["file"])
     out = os.path.abspath(args.out)
     os.makedirs(out, exist_ok=True)
     staging = os.path.join(out, "library")
@@ -170,7 +194,7 @@ def _main(argv=None):
         plugins = published.Plugins(published.Repository(args.repository, args.repository_key, args.package_cache),
                                     pins(args.plugin_version))
     arps = None if args.no_arps else arp.Library(args.factory_arps, args.user_arps)
-    reports, items = [], []
+    reports, items, made = [], [], {}
     for n, f in enumerate(files, 1):
         try:
             with open(f, "rb") as fh:
@@ -205,6 +229,7 @@ def _main(argv=None):
             oscairn.write_item(os.path.join(staging, "Performances", folder), doc, states, "performance.json")
             group.append(("performance", doc["info"]["id"], doc["info"]["name"], "Performances/" + folder))
             items.append(group)
+            made[os.path.abspath(f)] = doc["info"]["id"]
         except published.Unavailable:
             raise  # the run stops: a library without its plugins' releases is not made
         except Exception as e:  # one bad file must not stop the run; it is reported
@@ -216,14 +241,24 @@ def _main(argv=None):
         if n % 250 == 0:
             print(f"{n}/{len(files)}", file=sys.stderr)
 
+    slot_reports = []
+    for ls, source in lives:
+        doc, rep = setlist.build(ls, made, have, args.liveset_include_presets, source)
+        items.append(setlist.write(staging, doc))
+        slot_reports.append({"setlist": doc["info"]["name"], "slots": rep})
     if not args.no_archive:
         lib_id = oscairn.stable_id("library", args.name)
         base = os.path.join(out, oscairn._UNSAFE.sub("_", args.name))
-        for path in oscairn.write_archives(base, lib_id, args.name, staging, items,
-                                           plugins=plugins.paths if args.pack_plugins else None,
-                                           packer=plugins.packer if args.pack_published else None,
-                                           repositories=plugins.repositories):
+        paths = oscairn.write_archives(base, lib_id, args.name, staging, items,
+                                       plugins=plugins.paths if args.pack_plugins else None,
+                                       packer=plugins.packer if args.pack_published else None,
+                                       repositories=plugins.repositories)
+        for path in paths:
             print(f"archive: {path}")
+        if lives and len(paths) > 1:  # the reader refuses a slot whose Performance is not in the same archive
+            print("error: the library was split into several archives; a setlist's Performances must all be in its own",
+                  file=sys.stderr)
+            return 1
     for p in plugins.packages():
         print(f"package: {p['id']} {p['version']} from {p['repository']} ("
               + ", ".join(f"{x['id']} {x['version']}" for x in p["plugins"]) + ")"
@@ -233,9 +268,17 @@ def _main(argv=None):
               file=sys.stderr)
     s = report.summary(reports)
     with open(os.path.join(out, "report.json"), "w") as f:
-        json.dump({"summary": s, "packages": plugins.packages(), "performances": [r.to_json() for r in reports]}, f,
+        json.dump({"summary": s, "packages": plugins.packages(), "setlists": slot_reports, "performances": [r.to_json() for r in reports]}, f,
                   indent=1, ensure_ascii=False)
     text = report.summary_text(s)
+    for sl in slot_reports:
+        by = {}
+        for r in sl["slots"]:
+            by.setdefault(r["status"], []).append(r)
+        text += f"\nSetlist {sl['setlist']!r}: " + ", ".join(f"{len(v)} {k}" for k, v in sorted(by.items()))
+        for k in ("dependency", "placeholder"):
+            for r in by.get(k, []):
+                text += f"\n  {k}: page {r['page']} slot {r['slot']} {r['name']!r}" + (f" ({r['note']})" if k == "placeholder" else "")
     with open(os.path.join(out, "summary.txt"), "w") as f:
         f.write(text + "\n")
     print(text)
