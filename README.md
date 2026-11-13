@@ -92,7 +92,7 @@ index key, the index and each package file by the SHA-256 they are named by, eac
 manifest by its publisher's key and each build by its digest and its publisher's build
 signature (Ed25519, `perfconv/ed25519.py`). For each plugin a converted item needs it takes the
 newest stable release, not yanked, whose plugin version is in the series the converter writes
-(`performance.SUPPORTED`: FM 0.4, Analog 0.4, Sampler 0.6, Arpeggiator 0.1, FX EQ 0.1, Delay 0.2,
+(`performance.SUPPORTED`: FM 0.5, Analog 0.4, Sampler 0.8, Arpeggiator 0.1, FX EQ 0.1, Delay 0.2,
 Dynamics 0.2, Reverb 0.5, Tremolo & Rotary 0.2), or the version `--plugin-version` pins. A plugin is found in the
 package of its own ID or one it is under (`org.oscairn.effects` holds `org.oscairn.effects.eq`).
 Its capabilities (sound contexts draft 5, audio outputs) are read from the published build for
