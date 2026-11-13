@@ -190,6 +190,78 @@ class OscillatorPitch(unittest.TestCase):
         self.assertFalse([i for i in sec["items"] if i["param"] == "Oscillator Pitch"])
 
 
+class PitchLfo(unittest.TestCase):
+    """The pitch LFO on voice LFO 1 and the oscillators' pitch: its swing is half the pitch EG depth's cents at
+    every wave (measured on the reference at 40 raw depths; rate and depth against the plugin's render within
+    0.05 % and 0.5 %, see the commit message)."""
+
+    def part(self, depth=(309, 247, 247), wave=3, speed=176, **common):
+        p = fx.part(3)
+        values = {"Pitch LFO Wave": wave, "Pitch LFO Speed": speed, "Pitch LFO Key On Reset": 1}
+        values.update({k.replace("_", " "): v for k, v in common.items()})
+        fx.set_values(p, ("anx", "common"), "anx.common", _=values)
+        for n, d in enumerate(depth):
+            fx.set_values(p, ("anx", "osc", n, "osc"), "anx.osc", _={"Oscillator Pitch LFO Depth": d})
+        return p
+
+    def routing(self, root, n=1):
+        r = root.find(f"parameters/a_osc{n}_pitch/modrouting")
+        return None if r is None else (r.get("source"), float(r.get("depth")))
+
+    def test_depth_in_cents(self):
+        for raw, cents in ((309, 92.43), (372, 350.0), (72, -600.0), (160, -160.0), (494, 2400.0), (232, -7.6)):
+            _, root, sec = convert(self.part((raw, 247, 247)))
+            src, depth = self.routing(root)
+            self.assertEqual(src, "17")  # voice LFO 1
+            self.assertAlmostEqual(depth * 100, cents, delta=0.5, msg=raw)  # a pitch routing's depth is in semitones
+            self.assertFalse([i for i in sec["items"] if "Pitch LFO" in i["param"]])
+        self.assertIsNone(self.routing(convert(self.part((309, 247, 247)))[1], 2))
+
+    def test_each_oscillator_has_its_own_depth(self):
+        _, root, _ = convert(self.part((309, 372, 72)))
+        self.assertAlmostEqual(self.routing(root, 1)[1] * 100, 92.43, delta=0.5)
+        self.assertAlmostEqual(self.routing(root, 2)[1] * 100, 350, delta=0.5)
+        self.assertAlmostEqual(self.routing(root, 3)[1] * 100, -600, delta=0.5)
+
+    def test_waves_speed_and_phase(self):
+        for wave, shape, phase, sign in ((0, 3, 0.5, -1), (1, 2, 0.0, 1), (2, 1, 0.0, 1), (3, 0, 0.0, 1), (4, 5, 0.0, 1)):
+            v, root, _ = convert(self.part(wave=wave, speed=176))
+            self.assertEqual(v("a_lfo0_shape"), shape)
+            self.assertAlmostEqual(v("a_lfo0_phase"), phase, 6)
+            self.assertAlmostEqual(v("a_lfo0_rate"), anx.TABLES["lfoSpeed"]["values"][176], 6)
+            self.assertEqual(v("a_lfo0_trigmode"), 1)
+            self.assertEqual(self.routing(root)[1] < 0, sign < 0)
+        v, _, _ = convert(self.part(wave=3, Pitch_LFO_Phase=4))  # 90 degrees
+        self.assertAlmostEqual(v("a_lfo0_phase"), 0.25, 6)
+        v, _, _ = convert(self.part(wave=0, Pitch_LFO_Phase=8))  # a saw at 180 degrees: half a period, plus the ramp's half
+        self.assertAlmostEqual(v("a_lfo0_phase"), 0.0, 6)
+
+    def test_delay_and_fade_in(self):
+        v, _, sec = convert(self.part(Pitch_LFO_Delay_Time=24, Pitch_LFO_Fade_In_Time=176))
+        self.assertAlmostEqual(v("a_lfo0_delay"), math.log2(0.6656), 6)
+        self.assertEqual(v("a_lfo0_envmode"), 1)
+        self.assertAlmostEqual(v("a_lfo0_attack"), math.log2(0.957 * 1.981) + 2, 6)
+        v, _, _ = convert(self.part())
+        self.assertEqual(v("a_lfo0_envmode"), 0)
+
+    def test_free_running_is_reported(self):
+        _, _, sec = convert(self.part(Pitch_LFO_Key_On_Reset=0))
+        self.assertIn(("approximated", "Pitch LFO Key On Reset"), {(i["status"], i["param"]) for i in sec["items"]})
+
+    def test_a_pitch_lfo_without_depth_changes_nothing(self):
+        v, root, sec = convert(self.part((247, 247, 247), wave=1, speed=100))
+        self.assertEqual(v("a_lfo0_shape"), 0)
+        self.assertIsNone(self.routing(root))
+        self.assertFalse([i for i in sec["items"] if "Pitch LFO" in i["param"]])
+
+    def test_extended_pitch_takes_the_depth_in_twelfths(self):
+        p = self.part((309, 247, 247))
+        fx.set_values(p, ("anx", "osc", 0, "osc"), "anx.osc", Oscillator_Pitch=0)
+        _, root, _ = convert(p)
+        self.assertEqual(root.find("parameters/a_osc1_pitch").get("extend_range"), "1")
+        self.assertAlmostEqual(self.routing(root)[1] * 1200, 92.43, delta=0.5)
+
+
 class TenthSession(unittest.TestCase):
     def test_five_reference_options(self):
         self.assertEqual(set(anx.OPTIONS), {"analogEnvelopeAttackClamp", "vcaVelocityAmplitudeLaw", "saturatorAlgebraicCurve",

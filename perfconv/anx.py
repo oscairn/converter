@@ -11,15 +11,18 @@ What is mapped beyond the oscillators, filters and envelopes (plan 10, sixth and
 the filter and amplitude saturators (drive, asymmetry and the level correction after each) and
 Voltage Drift (segment drift pitch, offset and cutoff).
 
-What is not mapped is reported, never guessed. No law in the plan: oscillator pitch (coarse and
-fine cents scale), the cent scales of the pitch EG and pitch LFO depths (the plan measured them
-but did not commit the lookup), every velocity sensitivity except the amplitude level's
+Measured for the converter (not in the plan's tables): the Oscillator Pitch cents law (PITCH_CENTS) and the
+Pitch LFO depth law (PITCH_DEPTH: half the pitch EG depth's cents each way, whatever the wave). The pitch
+LFO is built on voice LFO 1 with its routings to the oscillators' pitch (`lfo` sets any voice LFO from an
+LFO block's raw values: the filter, amplitude, oscillator and modifier LFOs can use it).
+
+What is not mapped is reported, never guessed. No law in the plan: every velocity sensitivity except the amplitude level's
 (filter cutoff, resonance, saturator drive, oscillator out level, pulse width, EG depths and
 times), Key Assign Mode, the wave folder (only three soft amounts fitted), the second FM and ring
 levels. No plugin feature (plan 11): self sync and the wave shaper (entry 6), resonance
 above index 96 (4), the folder above 96 and Hard (5). Not built in the converter although the
-plugin can do it: voice LFO and envelope routings (pitch EG, pitch LFO, oscillator, filter,
-amplitude and modifier EGs and LFOs), which need the cent lookups above for the pitch ones.
+plugin can do it: voice LFO and envelope routings other than the pitch LFO's (pitch EG, oscillator, filter,
+amplitude and modifier EGs and LFOs).
 """
 import json
 import math
@@ -78,6 +81,35 @@ DRIFT_TIME = 2.508
 # Oscillator Pitch: cents away from the centre (raw 504) against the raw distance d, linear between the
 # knots and symmetric (measured on the reference, 80 values 1-504 from the centre, fit within 0.04 cents).
 PITCH_CENTS = {0: (0.0,), 80: (8.0,), 124: (30.0,), 294: (200.0,), 394: (400.0,), 454: (700.0,), 504: (1200.0,)}
+# Oscillator Pitch LFO Depth (and Pitch EG Depth): the swing in cents against the raw distance k from the
+# centre (raw 247), symmetric, linear between the knots. The pitch EG moves the pitch by this much; the pitch
+# LFO swings half of it each way, at every wave (measured on the reference: 24 raw values every 3 steps from
+# 210 to 295 and every 8 from 0 to 494, LFO and EG alike; every sample within 0.4 cents of the knots). Below
+# 247 the LFO is inverted.
+PITCH_DEPTH = {k: (v,) for k, v in {
+    0: 0.0, 1: 1.17, 3: 2.34, 4: 3.52, 6: 5.86, 7: 7.03,
+    9: 8.5, 10: 9.38, 12: 11.72, 13: 12.89, 15: 15.23, 16: 15.24,
+    17: 16.7, 18: 17.58, 19: 18.75, 21: 22.27, 22: 23.44, 23: 25.78,
+    24: 28.13, 25: 29.59, 27: 33.98, 28: 35.16, 30: 39.84, 31: 42.19,
+    33: 46.0, 34: 48.05, 36: 55.08, 37: 59.77, 39: 69.43, 41: 80.27,
+    42: 84.38, 45: 99.61, 47: 110.16, 48: 114.85, 49: 120.12, 55: 150.0,
+    57: 159.96, 63: 189.84, 65: 199.8, 71: 230.27, 73: 240.23, 79: 270.12,
+    81: 280.08, 85: 300.0, 87: 319.93, 89: 339.84, 93: 379.7, 95: 400.2,
+    97: 420.12, 103: 479.88, 105: 499.8, 111: 560.16, 113: 580.08, 119: 639.85,
+    121: 659.77, 125: 699.63, 127: 720.12, 129: 740.04, 135: 799.8, 137: 819.73,
+    143: 880.08, 145: 900.0, 151: 959.77, 153: 980.27, 159: 1040.04, 161: 1059.96,
+    167: 1119.73, 169: 1140.23, 173: 1180.11, 175: 1200.07, 177: 1300.2, 183: 1600.2,
+    185: 1699.8, 191: 1999.8, 193: 2100.0, 199: 2400.0, 201: 2500.2, 207: 2800.2,
+    209: 2899.8, 215: 3199.81, 217: 3300.0, 223: 3599.99, 225: 3700.2, 231: 4000.19,
+    233: 4099.8, 239: 4399.84, 241: 4500.0, 247: 4800.0}.items()}
+# LFO waves (Saw, Square, Triangle, Sine, Random) -> Surge's voice LFO: shape (ramp, square, triangle,
+# sine, sample and hold), the phase added to the LFO's own, and the sign of its depth. The saw rises from 0
+# where Surge's ramp falls from its top, so it is the ramp, inverted, half a period on (plan 10, eighth session).
+LFO_WAVES = {0: (3, 0.5, -1), 1: (2, 0.0, 1), 2: (1, 0.0, 1), 3: (0, 0.0, 1), 4: (5, 0.0, 1)}
+LFO_PHASE = [0, 30, 45, 60, 90, 120, 135, 150, 180, 210, 225, 240, 270, 300, 315, 330]  # degrees
+# Fade-in time constant (s) at its measured raw values, linear between; under 144 it halves every 16 steps
+# (128 measured as about 0.25 s; the others are too fast to measure).
+FADE_TAU = {144: 0.494, 160: 0.991, 176: 1.981, 192: 3.961, 200: 5.940, 208: 7.919, 214: 10.505}
 KEY_FOLLOW = [0.0, 1 / 3, 0.5, 2 / 3, 1.0, 2.0]  # Off, 1/3, 1/2, 2/3, 1, 2 octaves per octave
 # Unison spread: the far-side position x for spread 1-15 (plan 10, sixth session).
 SPREAD = [0, 0, 0.132, 0.132, 0.186, 0.261, 0.291, 0.342, 0.385, 0.439, 0.486, 0.527, 0.584, 0.624, 0.675, 0.717]
@@ -122,6 +154,37 @@ def _knots(table_, x):
 def _gain(gains, raw):
     """The saturator level correction (dB) at a drive, linear between the measured ones."""
     return _knots({r: (g,) for r, g in zip(SAT_RAW, gains)}, raw)[0]
+
+
+def pitch_depth(raw):
+    """Oscillator Pitch EG or LFO Depth in cents (the EG's whole move; the LFO swings half of it): signed."""
+    return math.copysign(_knots(PITCH_DEPTH, abs(raw - 247))[0], raw - 247)
+
+
+def lfo(patch, n, section, label, name, wave, speed, reset, phase, delay, fade):
+    """Surge's voice LFO n (0-5, `a_lfo{n}_*`, source `lfo{n + 1}`) set from an LFO block's raw values
+    (name: the block's label in the report). Returns the sign its depth must have."""
+    shape, offset, sign = LFO_WAVES[wave]
+    p = f"a_lfo{n}_"
+    patch.set(p + "shape", shape)
+    patch.set(p + "rate", table("lfoSpeed", speed, section, label, name + " Speed"))
+    patch.set(p + "trigmode", 1 if reset else 0)
+    if not reset:
+        add(section, APPROXIMATED, label, name + " Key On Reset", "free-running: the reference's phase at a note's start is not measured", 0)
+    patch.set(p + "phase", (LFO_PHASE[phase] / 360 + offset) % 1)
+    if delay:  # switch-on time 0.6656 (raw / 24)^1.5 s, measured at 4-80 (plan 10, eighth session)
+        patch.set(p + "delay", math.log2(0.6656 * (delay / 24) ** 1.5), deactivated=0)
+        if not 4 <= delay <= 80:
+            add(section, APPROXIMATED, label, name + " Delay Time", "outside the measured 4-80", delay)
+    if fade:  # an analog-mode envelope's attack: tau = 2^(a - 2) s, 0.957 tau fits the 1.543 target (plan 10, seventh session)
+        tau = (0.494 * 2 ** ((fade - 144) / 16) if fade < 144 else _knots({k: (v,) for k, v in FADE_TAU.items()}, fade)[0])
+        patch.set(p + "envmode", 1)
+        patch.set(p + "attack", math.log2(0.957 * tau) + 2)
+        if fade < 144:
+            add(section, APPROXIMATED, label, name + " Fade In Time", "under the measured 144: halving every 16 steps", fade)
+        if delay:
+            add(section, APPROXIMATED, label, name + " Fade In Time", "with a delay: whether the fade starts after it is not measured", fade)
+    return sign
 
 
 def _ageing(age, pair):
@@ -257,14 +320,25 @@ def convert(a, pb, section, portamento_master, name):
     pitch_eg_used = not all(_centred(o, "Oscillator Pitch EG Depth", 247) for o in osc)
     pitch_lfo_used = not all(_centred(o, "Oscillator Pitch LFO Depth", 247) for o in osc)
     for o in osc:
-        for k in ("Oscillator Pitch EG Depth", "Oscillator Pitch LFO Depth"):
-            if o.changed(k):
-                add(section, TODO, o.label, k, "the depth lookup is measured but not committed (plan 10, fourth and sixth sessions)", o.peek(k))
-            o.skip(k)
+        if o.changed("Oscillator Pitch EG Depth"):
+            add(section, TODO, o.label, "Oscillator Pitch EG Depth", "the pitch EG is not built here yet (its depth law is in PITCH_DEPTH)", o.peek("Oscillator Pitch EG Depth"))
+        o.skip("Oscillator Pitch EG Depth")
     for k in EG + ["Time Velocity Sensitivity"]:
         (c.drop if pitch_eg_used else c.skip)("Pitch EG " + k)
-    for k in LFO:
-        (c.drop if pitch_lfo_used else c.skip)("Pitch LFO " + k)
+    if pitch_lfo_used:  # voice LFO 1 -> each oscillator's pitch, at half the depth law's cents each way
+        sign = lfo(patch, 0, section, "anx.common", "Pitch LFO", c["Pitch LFO Wave"], c["Pitch LFO Speed"], c["Pitch LFO Key On Reset"],
+                   c["Pitch LFO Phase"], c["Pitch LFO Delay Time"], c["Pitch LFO Fade In Time"])
+        for n, o in enumerate(osc, 1):
+            raw = o["Oscillator Pitch LFO Depth"]
+            if raw != 247:
+                extended = patch.root.find(f"parameters/a_osc{n}_pitch").get("extend_range") == "1"
+                # Surge stores a pitch routing's depth in the parameter's units: semitones, or twelfths of them when extended
+                patch.modulate(MS["lfo1"], f"a_osc{n}_pitch", sign * pitch_depth(raw) / 2 / (1200 if extended else 100))
+    else:
+        for o in osc:
+            o.skip("Oscillator Pitch LFO Depth")
+        for k in LFO:
+            c.skip("Pitch LFO " + k)
 
     # Noise: the oscillator level curve plus 0.45 dB (plan 10, fourth session, approximate).
     nl = c["Noise Generator Out Level"]
