@@ -353,13 +353,18 @@ BUILT = {VCM_EQ_501: (EQ, FIVE_BAND, range(1, 15), lambda p: five_band(p[:14])),
          VCM_COMPRESSOR_376: (DYNAMICS, CIRCUIT_COMPRESSOR, (1, 2, 3, 4, 5, 11), compressor),
          REV_X_HALL: (REVERB, HALL_A, range(1, 10), rev_x_hall)}
 
+DELAYS = (CROSS_DELAY, TEMPO_CROSS_DELAY, TEMPO_DELAY_STEREO, TEMPO_DELAY_MONO, DELAY_LR, DELAY_LCR)
+
 
 def build(sec, b, prefix, t):
     """A built type's state from its block's parameters (the block is finished here)."""
     plugin, mode, read, fn = BUILT[t]
     for n in read:
         b[f"{prefix} Parameter {n}"]
-    values, out = fn([b.peek(f"{prefix} Parameter {n}") for n in range(1, 17)])
+    raw = [b.peek(f"{prefix} Parameter {n}") for n in range(1, 17)]
+    if prefix == "Variation" and t in DELAYS and raw[9] == 0:
+        raw[9] = 127  # measured: a stored Dry/Wet of 0 plays as wet only, like 127 (the printed range starts at 1)
+    values, out = fn(raw)
     _clamped(sec, b.label, out)
     b.finish("unused by this type")
     return state(plugin, mode, values)

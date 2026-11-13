@@ -409,6 +409,20 @@ class InThePerformance(unittest.TestCase):
         self.assertTrue(states[var["chain"][0]].state.startswith("oscairn-effects-1 org.oscairn.effects.delay\n1=1\n"))
         self.assertEqual(doc["parts"][0]["sends"][0]["bus"], var["id"])
 
+    def test_variation_dry_wet_stored_as_zero_is_wet_only(self):
+        # measured on the reference: a Variation delay's Dry/Wet stored as 0 (below the printed range
+        # of 1-127) plays as wet only, like 127; it is not reported as limited
+        p = fx.part(2, "Lead")
+        fx.set_values(p, ("p2",), "part.p2", _={"Variation Send": 100})
+        perf = fx.performance(p)
+        fx.set_values(perf["common"], ("variation",), "common.variation", _={
+            "Variation Type": effects.CROSS_DELAY, "Variation Parameter 1": 3800, "Variation Parameter 2": 3800,
+            "Variation Parameter 3": 64, "Variation Parameter 10": 0})
+        rep, doc, states, _ = self.convert(perf)
+        state = states[self.buses(doc)["Variation"]["chain"][0]].state
+        self.assertIn("\n517=63.0\n", state)
+        self.assertFalse([i for i in rep.items if i["block"] == "common.variation" and i["param"] == "Mix"])
+
     def test_variation_eq_bus_with_sends(self):
         p = fx.part(2, "Lead")
         fx.set_values(p, ("p2",), "part.p2", _={"Variation Send": 127, "Dry Level": 64, "Pan": 64})
