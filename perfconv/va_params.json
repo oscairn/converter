@@ -1,4 +1,4 @@
-{"source": "oscairn/va core/params.inc (MIT)", "commit": "2549b96", "plugin": "0.2.0", "params_sha256": "7db6707788072b6ffc86461c50bb9c2f4030de3ec3adabf8b3a9f8aa50eb54fd", "params": [
+{"source": "oscairn/va core/params.inc (MIT)", "commit": "b10966c", "plugin": "0.3.0", "params_sha256": "7db6707788072b6ffc86461c50bb9c2f4030de3ec3adabf8b3a9f8aa50eb54fd", "params": [
 ["RandomPanDepth", "Random Pan Depth", 0, 127, 0],
 ["AlternatePanDepth", "Alternate Pan Depth", 0, 127, 64],
 ["ScalingPanDepth", "Scaling Pan Depth", 0, 127, 64],
