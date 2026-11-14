@@ -79,9 +79,9 @@ class Table(unittest.TestCase):
 class Forms(unittest.TestCase):
     def test_the_states_are_the_shells_own_text(self):
         # as the shell saves them (src/plugin.cpp saveState; the SDK's saveSnapshot): shell values, then the patch text quoted
-        self.assertEqual(va.state("vcore-patch/1 Ageing=90"), b'oscairn-va-state 2\n 1 0 16 "vcore-patch/1 Ageing=90"\n')
+        self.assertEqual(va.state("vcore-patch/1 Ageing=90"), b'oscairn-va-state 3\n 1 0 16 ' + b"0.500488758 " * 8 + b'"vcore-patch/1 Ageing=90"\n')
         self.assertEqual(va.snapshot("vcore-patch/1", 'He said "hi"'),
-                         b'oscairn-va-contexts/2\n1 "He said \\"hi\\"" 1 0 16 "vcore-patch/1"\n' + b"0\n" * 7 + b"0 " * 16 + b"\n")
+                         b'oscairn-va-contexts/3\n1 "He said \\"hi\\"" 1 0 16 ' + b"0.5004887580871582 " * 8 + b'"vcore-patch/1"\n' + b"0\n" * 7 + b"0 " * 16 + b"\n")
 
 
 class Choice(unittest.TestCase):
@@ -95,7 +95,7 @@ class Choice(unittest.TestCase):
         self.assertEqual(ns.plugin_id, va.PLUGIN_ID)
         self.assertTrue(ns.pool)  # the build says it does not host its own contexts
         state = ns.state.decode() if isinstance(ns.state, bytes) else ns.state
-        self.assertTrue(state.startswith('oscairn-va-state 2\n 1 0 16 "vcore-patch/1 '))
+        self.assertTrue(state.startswith('oscairn-va-state 3\n 1 0 16 0.500488758 '))
         self.assertTrue(state.endswith('"\n'))
         v = patch_of(ns.state)
         self.assertEqual((v["AmplitudeLevel"], v["VoltageDrift"]), ("300", "0"))
@@ -108,11 +108,11 @@ class Choice(unittest.TestCase):
         _, ns, _ = convert(analog(Voltage_Drift=0), contexts=True)
         self.assertFalse(ns.pool)
         lines = ns.state.decode().split("\n")
-        self.assertEqual(lines[0], "oscairn-va-contexts/2")
-        self.assertTrue(lines[1].startswith('1 "Lead" 1 0 16 "vcore-patch/1 '))
+        self.assertEqual(lines[0], "oscairn-va-contexts/3")
+        self.assertTrue(lines[1].startswith('1 "Lead" 1 0 16 0.5004887580871582 '))
         self.assertEqual(lines[2:], ["0"] * 7 + ["0 " * 16, ""])  # eight sounds
         _, plain, _ = convert(analog(Voltage_Drift=0))
-        self.assertEqual(lines[1].split(" ", 5)[5], plain.state.decode().split("\n")[1].split(" ", 4)[4])  # the same patch text
+        self.assertEqual(lines[1].split(" ", 13)[13], plain.state.decode().split("\n")[1].split(" ", 12)[12])  # the same patch text
 
     def test_an_uncovered_part_falls_back_and_the_report_says_what_blocked_it(self):
         rep, ns, _ = convert(analog(), coverage=blocks("cutoff: law measured 400-636"))
@@ -151,15 +151,51 @@ class Choice(unittest.TestCase):
 
 
 class Controls(unittest.TestCase):
-    def test_a_box_on_the_filter_envelope_keeps_the_part_on_analog_until_the_shell_exposes_the_knobs(self):
-        p = analog({1: {"Controller_Set_Source": 8, "Controller_Set_Destination": 143, "Controller_Set_Ratio": 128 + 64}}, Voltage_Drift=0)
-        rep, ns, doc = convert(p)  # the engine's report says it covers it (COVERED): the shell is what lacks the knobs
+    BOX = {"Controller_Set_Source": 8, "Controller_Set_Destination": 143, "Controller_Set_Ratio": 128 + 64}
+
+    def test_a_knob_box_targets_the_plugins_knob_parameter(self):
+        p = analog({1: self.BOX, 2: {**self.BOX, "Controller_Set_Source": 10, "Controller_Set_Destination": 140}},
+                   Voltage_Drift=0)
+        fx.set_values(p, ("p2",), "part.p2", Assignable_Knob_1_Value=1023, Assignable_Knob_3_Value=200)
+        rep, ns, doc = convert(p)
         sec = rep.parts[0]
-        self.assertEqual(sec["target"], "Oscairn Analog")
-        self.assertEqual([b["param"] for b in sec["va_blocked"]], ["controller box to destination 143"])
-        self.assertIn("exposes no parameter", sec["va_blocked"][0]["why"])
-        self.assertTrue(all(t["param"] != 0 and t["kind"] == "parameter" for c in doc["controls"] for t in c["targets"]))  # the Analog's own targets
-        self.assertEqual(ns.plugin_id, "org.oscairn.analog")
+        self.assertEqual(sec["target"], "Oscairn VA")
+        node = next(n["key"] for n in doc["nodes"] if n["plugin"]["id"] == va.PLUGIN_ID)
+        by_name = {c["name"]: c for c in doc["controls"]}
+        self.assertEqual(sorted(by_name), ["Assign 1", "Assign 3"])
+        for name, param in (("Assign 1", 3), ("Assign 3", 5)):  # ids 3-10 are knobs 1-8 (the engine's docs/parameters.md)
+            t = by_name[name]["targets"]
+            self.assertEqual([(x["kind"], x["node"], x["param"], x["start"], x["end"]) for x in t], [("parameter", node, param, 0.0, 1.0)])
+        self.assertEqual(by_name["Assign 3"]["value"], 200 / 1023)
+        self.assertEqual({a["control"] for a in doc["assignments"]}, {"knob:1", "knob:3"})
+        v = patch_of(ns.state)
+        self.assertEqual((v["PartAssignableKnob1Value"], v["PartAssignableKnob3Value"], v["Box1ControllerSetSwitch"]), ("1023", "200", "1"))
+        state = ns.state.decode().split("\n")[1].split()
+        self.assertEqual((state[3], state[5]), ("1", "0.195503429"))  # the knob parameters start at the patch's own values
+        warned = [i for i in sec["items"] if i["block"].startswith("part.ctrlbox[")]
+        self.assertEqual([i["value"] for i in warned], [143, 140])  # judged at the stored values: a warning, not a block
+        self.assertEqual([i["status"] for i in warned], ["approximated"] * 2)
+
+    def test_the_super_knob_chain_ends_on_the_knob_parameter(self):
+        p = analog({1: self.BOX}, Voltage_Drift=0)
+        perf = fx.performance(p)
+        fx.set_values(perf["common"], ("ctrlbox", 0), "common.ctrlbox", Controller_Set_Switch=1, Controller_Set_Source=8,
+                      Controller_Set_Destination=226, Controller_Set_Ratio=128 + 64, Controller_Set_Polarity=0)
+        fx.set_values(perf["common"], ("c1",), "common.c1", Assignable_Knob1_Link_Switch=1)
+        rep, (doc, states), _, _ = performance.convert(pfm.write(perf), "t.pfm", Waves(None, None, []),
+                                                       performance.Plugins(contexts={va.PLUGIN_ID: False}), None, None,
+                                                       analog_engine="auto", va_coverage=COVERED)
+        by_id = {c["id"]: c for c in doc["controls"]}
+        sk = next(c for c in doc["controls"] if c["name"] == "Super Knob")
+        common = by_id[sk["targets"][0]["control"]]
+        part_knob = by_id[common["targets"][0]["control"]]
+        self.assertEqual((part_knob["name"], part_knob["targets"][0]["param"], part_knob["targets"][0]["node"]), ("Assign 1", 3, "node-1"))
+
+    def test_a_box_from_another_source_is_the_engines_to_refuse(self):
+        p = analog({1: {**self.BOX, "Controller_Set_Source": 1}}, Voltage_Drift=0)  # the mod wheel
+        rep, _, _ = convert(p, coverage=blocks("controller box source: only the assignable knobs (static) are built", "Box1ControllerSetSource", 1))
+        self.assertEqual(rep.parts[0]["target"], "Oscairn Analog")
+        self.assertEqual(va.engine_boxes(p), [])
 
     def test_a_box_on_the_part_volume_is_the_parts_level_and_does_not_block(self):
         p = analog({1: {"Controller_Set_Source": 8, "Controller_Set_Destination": 55, "Controller_Set_Ratio": 128 + 20}}, Voltage_Drift=0)
@@ -226,13 +262,34 @@ class TheEngine(unittest.TestCase):
         cov = va.Coverage(os.environ["VCBENCH"])
         rep, _, _ = convert(self.covered(), coverage=cov)
         self.assertEqual(rep.parts[0]["target"], "Oscairn VA", rep.parts[0].get("va_blocked"))
-        rep, _, _ = convert(self.covered(drift=64), coverage=cov)  # the model's default drift (64) is not covered
+        rep, _, _ = convert(self.covered(drift=100), coverage=cov)  # drift past 64 is not covered
         self.assertEqual(rep.parts[0]["target"], "Oscairn Analog")
         self.assertEqual([b["param"] for b in rep.parts[0]["va_blocked"]], ["VoltageDrift"])
-        self.assertEqual(rep.parts[0]["va_blocked"][0]["value"], 64)
+        self.assertEqual(rep.parts[0]["va_blocked"][0]["value"], 100)
 
-    def test_a_knob_box_on_the_filter_envelope_is_covered_by_the_engine_but_blocked_by_the_shell(self):
+    def test_a_knob_box_on_the_filter_envelope_is_covered_by_the_engine(self):
         p = self.covered({1: {"Controller_Set_Source": 8, "Controller_Set_Destination": 143, "Controller_Set_Ratio": 128 + 64}})
         vals = va.values(p["anx"], p, 0)
         self.assertEqual(va.Coverage(os.environ["VCBENCH"])(va.patch_text(vals)[0]), [])
-        self.assertEqual(len(va.box_blockers(p)), 1)
+        self.assertEqual(va.engine_boxes(p), [(1, 1, 143)])
+
+    def test_moving_the_knob_parameter_through_the_abi_changes_the_sound(self):
+        src, plugin = os.environ.get("VA_SOURCE"), os.environ.get("VA_PLUGIN")
+        if not (src and plugin):
+            self.skipTest("VA_SOURCE and VA_PLUGIN (the built plugin) are not set")
+        p = self.covered({1: {"Controller_Set_Source": 8, "Controller_Set_Destination": 143, "Controller_Set_Ratio": 128 + 10}})
+        fx.set_values(p, ("anx", "common"), "anx.common", Filter_Cutoff_EG_Sustain_Level=511)
+        fx.set_values(p, ("anx", "filt", 0, "filt"), "anx.filt", Filter_Cutoff=400)
+        fx.set_values(p, ("p2",), "part.p2", Assignable_Knob_1_Value=0)
+        _, ns, doc = convert(p, coverage=va.Coverage(os.environ["VCBENCH"]))
+        self.assertEqual(ns.plugin_id, va.PLUGIN_ID)
+        with tempfile.TemporaryDirectory() as tmp:
+            exe, state = os.path.join(tmp, "check"), os.path.join(tmp, "state")
+            open(state, "wb").write(ns.state)
+            here = os.path.dirname(os.path.abspath(__file__))
+            subprocess.run(["c++", "-std=c++17", "-O1", "-I", os.path.join(src, "tests"), "-I", os.path.join(src, "third_party/clap/include"),
+                            "-I", os.path.join(src, "third_party/oscairn-clap/include"), os.path.join(here, "va_knob_check.cpp"), "-o", exe],
+                           check=True)
+            param = next(t["param"] for c in doc["controls"] for t in c["targets"])
+            r = subprocess.run([exe, plugin, state, str(param)], capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
