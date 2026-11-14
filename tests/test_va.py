@@ -102,7 +102,7 @@ class Choice(unittest.TestCase):
         for held in ("PartVolume", "PartPan", "PartNoteLimitLow"):  # the Part's level, pan and limits are Oscairn's, not the engine's
             self.assertNotIn(held, v)
         self.assertEqual(doc["parts"][0]["level"], performance.levels.part_level(90, pfm.defaults("part.p2")["Dry Level"], 20)[0])
-        self.assertEqual(doc["nodes"][0]["plugin"]["version"], "0.3.1")
+        self.assertEqual(doc["nodes"][0]["plugin"]["version"], "0.4.0")
 
     def test_a_build_with_its_own_contexts_gets_the_contexts_snapshot(self):
         _, ns, _ = convert(analog(Voltage_Drift=0), contexts=True)
@@ -208,12 +208,12 @@ class Controls(unittest.TestCase):
 
 class Switch(unittest.TestCase):
     def test_the_version_is_pinned_to_the_one_tested(self):
-        self.assertEqual(performance.SUPPORTED[va.PLUGIN_ID], "0.3.1")
-        self.assertTrue(published.supported(va.PLUGIN_ID, "0.3.1"))
+        self.assertEqual(performance.SUPPORTED[va.PLUGIN_ID], "0.4.0")
+        self.assertTrue(published.supported(va.PLUGIN_ID, "0.4.0"))
         self.assertFalse(published.supported(va.PLUGIN_ID, "0.2.1"))
-        self.assertFalse(published.supported(va.PLUGIN_ID, "0.4.0"))
-        self.assertEqual(cli.pins(["org.oscairn.va=0.3.1"]), {va.PLUGIN_ID: "0.3.1"})
-        self.assertEqual(va.TABLE["plugin"], "0.3.1")
+        self.assertFalse(published.supported(va.PLUGIN_ID, "0.5.0"))
+        self.assertEqual(cli.pins(["org.oscairn.va=0.4.0"]), {va.PLUGIN_ID: "0.4.0"})
+        self.assertEqual(va.TABLE["plugin"], "0.4.0")
 
     def test_auto_and_va_need_the_engines_coverage_tool(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -256,8 +256,8 @@ class TheEngine(unittest.TestCase):
     def covered(boxes=(), drift=0):
         p = analog(boxes, Voltage_Drift=drift)  # a filter cutoff of 500 is inside what the engine measured
         fx.set_values(p, ("anx", "filt", 0, "filt"), "anx.filt", Filter_Cutoff=500)
+        fx.set_values(p, ("anx", "filt", 1, "filt"), "anx.filt", Filter_Type=0)  # the engine does not build a controller box that moves an active filter 2
         return p
-
     def test_its_verdict_decides(self):
         cov = va.Coverage(os.environ["VCBENCH"])
         rep, _, _ = convert(self.covered(), coverage=cov)
