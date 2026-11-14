@@ -47,6 +47,11 @@ plan measured (section 15), written again for this converter:
   Pan's; phase difference 3 (v - 64) degrees from 64 up, 180 (v - 62.5) / 58.5 below, snapped to
   the nearest of 90 q + 0, 30, 45 or 60 degrees (-180..180, a tie to the one nearer 0, -180 as 180).
 
+* The chorus family (plan section 15): speed s(v) as the tremolo's but not held to 39.7 Hz; depths as stored; feedback
+  v - 64; delay offsets in ms by Table #2 (0.1 ms steps to 10 ms, then 1.1 to 1.6 ms steps to 50 ms); the EQ as the
+  tremolo's; Mix clamp(v - 64, -63, 63), always +63 on the Variation bus (the reference plays the family wet only
+  there); Ensemble Detune: detune v - 64 cents, the shelves Table #3 at v with gains v - 64 dB.
+
 State is the plugins' text state: `oscairn-effects-1 <plugin id>`, then `id=value` lines, the Mode
 parameter (ID 1) first and each mode's parameter i as ID mode << 8 | i.
 """
@@ -61,11 +66,17 @@ DELAY = "org.oscairn.effects.delay"
 DYNAMICS = "org.oscairn.effects.dynamics"
 REVERB = "org.oscairn.effects.reverb"
 TREMOLO_ROTARY = "org.oscairn.effects.tremolo-rotary"
+CHORUS = "org.oscairn.effects.chorus"
+# The chorus plugin's own version series the converter writes (its descriptor says 0.2.0, in bundle package 0.3.1).
+# On the next bundle: if the plugin's own version moves out of this series, change this constant (performance.SUPPORTED
+# and the test repository's packages in tests/make_repository.sh follow it by hand); nothing else names it.
+CHORUS_SERIES = "0.2"
 FIVE_BAND, TWO_BAND, THREE_BAND, MASTER_EQ = 1, 2, 3, 4  # the EQ plugin's modes
 TEMPO_CROSS, CROSS, TEMPO_STEREO, LR, LCR, TEMPO_MONO = 1, 2, 3, 4, 5, 6  # the delay plugin's modes
 CIRCUIT_COMPRESSOR = 1  # the dynamics plugin's mode
 HALL_A = 3  # the reverb plugin's mode
 ROTARY_A, AUTO_PAN_MODE, TREMOLO_MODE = 1, 2, 3  # the tremolo & rotary plugin's modes
+CHORUS_A_MODE, CHORUS_B_MODE, DUAL_MODULATOR_MODE, CHORUS_C_MODE, ENSEMBLE_DETUNE_MODE = 1, 2, 3, 4, 5  # the chorus plugin's
 VCM_EQ_501 = 0x0D * 128 + 0x00  # effect type numbers are MSB x 128 + LSB
 CROSS_DELAY = 0x02 * 128 + 0x00
 TEMPO_CROSS_DELAY = 0x02 * 128 + 0x10
@@ -76,6 +87,12 @@ DELAY_LCR = 0x02 * 128 + 0x50
 AUTO_PAN = 0x06 * 128 + 0x00
 TREMOLO = 0x06 * 128 + 0x10
 ROTARY_SPEAKER_1 = 0x06 * 128 + 0x20
+CHORUS_A = 0x03 * 128 + 0x00  # G CHORUS
+DUAL_MODULATOR = 0x03 * 128 + 0x10  # 2 MODULATOR
+CHORUS_B = 0x03 * 128 + 0x20  # SPX CHORUS
+CHORUS_C = 0x03 * 128 + 0x30  # SYMPHONIC
+ENSEMBLE_DETUNE = 0x03 * 128 + 0x40
+CHORUS_FAMILY = (CHORUS_A, DUAL_MODULATOR, CHORUS_B, CHORUS_C, ENSEMBLE_DETUNE)
 VCM_COMPRESSOR_376 = 0x08 * 128 + 0x00
 REV_X_HALL = 0x01 * 128 + 0x00
 SPEED_CONTROL = 16  # ROTARY SPEAKER 1's Parameter 16, Rotary A's Speed (its parameter 0)
@@ -232,6 +249,68 @@ def insert_eq(c, low_f, low_g, high_f, high_g, mid_f, mid_g, width):
             c("Mid Width", width / 10, 0.1, 12)]
 
 
+def chorus_hz(i):
+    """The chorus family's speed: the step law in Hz up to its own 39.7018 (the plugin's range ends at 39.71)."""
+    return speed_step(i) * 44100 / 2 ** 24
+
+
+TABLE2_MS = (  # the Data List's Table #2, modulation delay offset, indices 0-127
+    0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9, 2.0, 2.1, 2.2, 2.3,
+    2.4, 2.5, 2.6, 2.7, 2.8, 2.9, 3.0, 3.1, 3.2, 3.3, 3.4, 3.5, 3.6, 3.7, 3.8, 3.9, 4.0, 4.1, 4.2, 4.3, 4.4, 4.5, 4.6, 4.7,
+    4.8, 4.9, 5.0, 5.1, 5.2, 5.3, 5.4, 5.5, 5.6, 5.7, 5.8, 5.9, 6.0, 6.1, 6.2, 6.3, 6.4, 6.5, 6.6, 6.7, 6.8, 6.9, 7.0, 7.1,
+    7.2, 7.3, 7.4, 7.5, 7.6, 7.7, 7.8, 7.9, 8.0, 8.1, 8.2, 8.3, 8.4, 8.5, 8.6, 8.7, 8.8, 8.9, 9.0, 9.1, 9.2, 9.3, 9.4, 9.5,
+    9.6, 9.7, 9.8, 9.9, 10.0, 11.1, 12.2, 13.3, 14.4, 15.5, 17.1, 18.6, 20.2, 21.8, 23.3, 24.9, 26.5, 28.0, 29.6, 31.2, 32.8,
+    34.3, 35.9, 37.5, 39.0, 40.6, 42.2, 43.7, 45.3, 46.9, 48.4, 50.0)
+
+
+def _offset_ms(v):
+    return TABLE2_MS[min(127, max(0, v))]
+
+
+def _mix(v):
+    """Dry/wet 0-127 as the family's Mix, -63..63 (a stored 0 plays as -63)."""
+    return min(63, max(-63, v - 64))
+
+
+def _chorus(speed, depths, feedback, offset, mix, c, p, input_mode=True):
+    """The shared order: speed, depths, feedback, offset, the EQ (p6-9, p11-13), Mix, Input Mode."""
+    return [chorus_hz(speed), *depths, *([feedback - 64] if feedback is not None else []), _offset_ms(offset),
+            *insert_eq(c, p[5], p[6], p[7], p[8], p[10], p[11], p[12]), _mix(mix), *([min(1, max(0, p[14]))] if input_mode else [])]
+
+
+def chorus_a(params):
+    """03 00: speed p1, PM depth p3, feedback p4, offset p5."""
+    c, p = Clamp(), params
+    return _chorus(p[0], [min(127, max(0, p[2]))], p[3], p[4], p[9], c, p), c.out
+
+
+def chorus_b(params):
+    """03 20: speed p1, LFO depth p2, feedback p3, offset p4."""
+    c, p = Clamp(), params
+    return _chorus(p[0], [min(127, max(0, p[1]))], p[2], p[3], p[9], c, p), c.out
+
+
+def dual_modulator(params):
+    """03 10: speed p1, AM depth p2, PM depth p3, feedback p4, offset p5."""
+    c, p = Clamp(), params
+    return _chorus(p[0], [min(127, max(0, p[1])), min(127, max(0, p[2]))], p[3], p[4], p[9], c, p), c.out
+
+
+def chorus_c(params):
+    """03 30: speed p1, LFO depth p2, offset p3, no feedback, no input mode."""
+    c, p = Clamp(), params
+    return _chorus(p[0], [min(127, max(0, p[1]))], None, p[2], p[9], c, p, False), c.out
+
+
+def ensemble_detune(params):
+    """03 40: detune p1 - 64 cents, the two initial delays p2, p3, spread p4, Mix p10, the shelves p11-p14."""
+    c, p = Clamp(), params
+    return [c("Detune", p[0] - 64, -50, 50), _offset_ms(p[1]), _offset_ms(p[2]), c("Spread", p[3], 0, 63),
+            c("Low Shelf Frequency", master_hz(p[10]), 32, 2000), c("Low Shelf Gain", p[11] - 64, -12, 12),
+            c("High Shelf Frequency", master_hz(p[12]), 500, 16000), c("High Shelf Gain", p[13] - 64, -12, 12),
+            _mix(p[9])], c.out
+
+
 def am_depth(v):
     """L/R or AM depth 0-127 in %, in the platform's 1/32768 steps."""
     return 100 * math.trunc(32768 * min(127, max(0, v)) / 127) / 32768
@@ -350,6 +429,11 @@ BUILT = {VCM_EQ_501: (EQ, FIVE_BAND, range(1, 15), lambda p: five_band(p[:14])),
          ROTARY_SPEAKER_1: (TREMOLO_ROTARY, ROTARY_A, (*range(1, 10), *range(11, 17)), rotary),
          AUTO_PAN: (TREMOLO_ROTARY, AUTO_PAN_MODE, (1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 15), auto_pan),
          TREMOLO: (TREMOLO_ROTARY, TREMOLO_MODE, (1, 2, 3, 6, 7, 8, 9, 11, 12, 13, 14, 15), tremolo),
+         CHORUS_A: (CHORUS, CHORUS_A_MODE, (1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15), chorus_a),
+         CHORUS_B: (CHORUS, CHORUS_B_MODE, (1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 15), chorus_b),
+         DUAL_MODULATOR: (CHORUS, DUAL_MODULATOR_MODE, (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15), dual_modulator),
+         CHORUS_C: (CHORUS, CHORUS_C_MODE, (1, 2, 3, 6, 7, 8, 9, 10, 11, 12, 13), chorus_c),
+         ENSEMBLE_DETUNE: (CHORUS, ENSEMBLE_DETUNE_MODE, (1, 2, 3, 4, 10, 11, 12, 13, 14), ensemble_detune),
          VCM_COMPRESSOR_376: (DYNAMICS, CIRCUIT_COMPRESSOR, (1, 2, 3, 4, 5, 11), compressor),
          REV_X_HALL: (REVERB, HALL_A, range(1, 10), rev_x_hall)}
 
@@ -364,8 +448,13 @@ def build(sec, b, prefix, t):
     raw = [b.peek(f"{prefix} Parameter {n}") for n in range(1, 17)]
     if prefix == "Variation" and t in DELAYS and raw[9] == 0:
         raw[9] = 127  # measured: a stored Dry/Wet of 0 plays as wet only, like 127 (the printed range starts at 1)
+    if prefix == "Variation" and t in CHORUS_FAMILY:
+        raw[9] = 127  # measured: the family plays wet only on the Variation bus, whatever is stored
     values, out = fn(raw)
     _clamped(sec, b.label, out)
+    if t == CHORUS_A and raw[2]:
+        add(sec, APPROXIMATED, b.label, f"{prefix} Parameter 3", "the PM depth law is a fit within one sample of the "
+            "reference's swing (the effects fork's known difference 56)", raw[2])
     b.finish("unused by this type")
     return state(plugin, mode, values)
 

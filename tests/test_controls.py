@@ -530,6 +530,7 @@ class SendBoxes(unittest.TestCase):
                 box(p, k, b[0], dst, b[1], b[2])
         perf = fx.performance(p)
         fx.set_values(perf["common"], ("reverb",), "common.reverb", _={"Reverb Type": effects.REV_X_HALL})
+        fx.set_values(perf["common"], ("variation",), "common.variation", _={"Variation Type": 0x04 * 128})  # not built
         return perf
 
     def buses(self, doc):

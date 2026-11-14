@@ -63,12 +63,12 @@ RELEASED = {anx.PLUGIN_ID: "0.2.0", awm2.PLUGIN_ID: "0.6.0", va.PLUGIN_ID: "0.10
 SUPPORTED = {fmx.PLUGIN_ID: "0.5", anx.PLUGIN_ID: "0.4", awm2.PLUGIN_ID: "0.8", arp.PLUGIN_ID: "0.1", va.PLUGIN_ID: "0.10.0",
              pcm.PLUGIN_ID: "0.8.0",
              effects.EQ: "0.1", effects.DELAY: "0.2", effects.DYNAMICS: "0.2", effects.REVERB: "0.5",
-             effects.TREMOLO_ROTARY: "0.2"}
+             effects.TREMOLO_ROTARY: "0.2", effects.CHORUS: effects.CHORUS_SERIES}
 PLUGIN_FILES = {fmx.PLUGIN_ID: "oscairn-fm.clap", anx.PLUGIN_ID: "oscairn-analog.clap", arp.PLUGIN_ID: arp.PLUGIN_FILE,
                 va.PLUGIN_ID: va.PLUGIN_FILE, pcm.PLUGIN_ID: pcm.PLUGIN_FILE,
                 awm2.PLUGIN_ID: awm2.PLUGIN_FILE, effects.EQ: effects.PLUGIN_FILE,
                 effects.DELAY: effects.PLUGIN_FILE, effects.DYNAMICS: effects.PLUGIN_FILE, effects.REVERB: effects.PLUGIN_FILE,
-                effects.TREMOLO_ROTARY: effects.PLUGIN_FILE}
+                effects.TREMOLO_ROTARY: effects.PLUGIN_FILE, effects.CHORUS: effects.PLUGIN_FILE}
 ENGINE_NAMES = {fmx.PLUGIN_ID: "Octet", anx.PLUGIN_ID: "Oscairn Analog", awm2.PLUGIN_ID: "Oscairn Sampler", va.PLUGIN_ID: "Oscairn VA",
                 pcm.PLUGIN_ID: "Oscairn Sampler (preview)"}
 

@@ -121,8 +121,11 @@ class Published(unittest.TestCase):
         return published.Repository(address, root_key, os.path.join(self.tmp.name, "cache"))
 
     def convert(self, *parts, args=()):
+        perf = fx.performance(*parts)
+        # the default Variation type is built (the chorus plugin), which this test repository does not hold
+        fx.set_values(perf["common"], ("variation",), "common.variation", _={"Variation Type": 0x04 * 128})
         with open(os.path.join(self.src, "400001-Performance.pfm"), "wb") as f:
-            f.write(pfm.write(fx.performance(*parts)))
+            f.write(pfm.write(perf))
         out = os.path.join(self.tmp.name, "out")
         with contextlib.redirect_stdout(io.StringIO()):
             code = cli.main(["convert", "--sample-engine", "sfizz", "--analog-engine", "surge", self.src, "--out", out, "--no-arps", "--repository", REPOSITORY,

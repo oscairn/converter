@@ -161,6 +161,28 @@ class Laws(unittest.TestCase):
                          "769=78.7384033203125\n770=80.64516129032258\n771=200.0\n772=6.0\n773=4500.0\n"
                          "774=-6.0\n775=1000.0\n776=2.0\n777=0.7\n778=120.0\n779=0.0\n")
 
+    def test_chorus_family(self):
+        # the plan's mapping law (section 15): ids are mode << 8 | index; the speed is uncapped, the offsets
+        # Table #2 in ms, the feedback v - 64, Mix clamp(v - 64, -63, 63), the EQ the tremolo's
+        self.assertEqual((effects.TABLE2_MS[30], effects.TABLE2_MS[74], effects.TABLE2_MS[127]), (3.0, 7.4, 50.0))
+        raw = [80, 20, 74, 60, 30, 20, 70, 47, 58, 0, 34, 66, 7, 90, 1, 0]
+        head, speed = "oscairn-effects-1 org.oscairn.effects.chorus\n", "4.373931884765625"
+        eq = lambda at: "".join(f"{at + i}={v}\n" for i, v in enumerate(  # noqa: E731
+            ("200.0", "6.0", "4500.0", "-6.0", "1000.0", "2.0", "0.7")))
+        self.assertEqual(self.law(effects.CHORUS_A, raw),
+                         head + f"1=1\n256={speed}\n257=74.0\n258=-4.0\n259=3.0\n" + eq(260) + "267=-63.0\n268=1.0\n")
+        self.assertEqual(self.law(effects.CHORUS_B, raw),
+                         head + f"1=2\n512={speed}\n513=20.0\n514=10.0\n515=6.0\n" + eq(516) + "523=-63.0\n524=1.0\n")
+        self.assertEqual(self.law(effects.DUAL_MODULATOR, raw),
+                         head + f"1=3\n768={speed}\n769=20.0\n770=74.0\n771=-4.0\n772=3.0\n" + eq(773) + "780=-63.0\n781=1.0\n")
+        self.assertEqual(self.law(effects.CHORUS_C, raw),
+                         head + f"1=4\n1024={speed}\n1025=20.0\n1026=7.4\n" + eq(1027) + "1034=-63.0\n")
+        self.assertEqual(effects.chorus_hz(127), 39.70184326171875)  # not held to the tremolo's 39.7
+        # Ensemble Detune: detune v - 64 cents, the delays Table #2, the shelves Table #3, Mix as the family's
+        self.assertEqual(self.law(effects.ENSEMBLE_DETUNE, [80, 30, 60, 40, 0, 0, 0, 0, 0, 99, 22, 70, 46, 52, 0, 0]),
+                         head + "1=5\n1280=16.0\n1281=3.0\n1282=6.0\n1283=40.0\n1284=250.0\n1285=6.0\n1286=4000.0\n"
+                         "1287=-12.0\n1288=35.0\n")
+
     def test_state(self):
         text = effects.state(effects.EQ, effects.TWO_BAND, [5, 1000.0])
         self.assertEqual(text, "oscairn-effects-1 org.oscairn.effects.eq\n1=2\n512=5.0\n513=1000.0\n")
@@ -362,10 +384,11 @@ class InThePerformance(unittest.TestCase):
         p = fx.part(2, "Lead")
         fx.set_values(p, ("p2",), "part.p2", _={"Reverb Send": 40})
         perf = fx.performance(p)
+        fx.set_values(perf["common"], ("variation",), "common.variation", _={"Variation Type": 0x04 * 128})
         fx.set_values(perf["common"], ("reverb",), "common.reverb", _={"Reverb Type": 0x01 * 128 + 0x10})  # REV-X Room
         rep, doc, _, _ = self.convert(perf)
         buses = self.buses(doc)
-        self.assertEqual(sorted(buses), ["Reverb (type 01 10, not built yet)", "Variation (type 03 00, not built yet)"])
+        self.assertEqual(sorted(buses), ["Reverb (type 01 10, not built yet)", "Variation (type 04 00, not built yet)"])
         self.assertTrue(all(b["mute"] and not b["chain"] for b in buses.values()))
         self.assertEqual(doc["parts"][0]["sends"], [])
         self.assertIn(("common.reverb", "Reverb Type"), [(i["block"], i["param"]) for i in rep.items])
@@ -441,6 +464,25 @@ class InThePerformance(unittest.TestCase):
         state = states[self.buses(doc)["Variation"]["chain"][0]].state
         self.assertIn("\n517=63.0\n", state)
         self.assertFalse([i for i in rep.items if i["block"] == "common.variation" and i["param"] == "Mix"])
+
+    def test_variation_chorus_bus_is_always_wet(self):
+        # the reference plays the chorus family wet only on the variation bus, whatever is stored; an insertion keeps it
+        for stored in (0, 64, 100):
+            perf = fx.performance(fx.part(2, "Lead"))
+            fx.set_values(perf["common"], ("variation",), "common.variation", _={
+                "Variation Type": effects.CHORUS_A, "Variation Parameter 10": stored})
+            _, doc, states, _ = self.convert(perf)
+            state = states[self.buses(doc)["Variation"]["chain"][0]].state
+            self.assertTrue(state.startswith("oscairn-effects-1 org.oscairn.effects.chorus\n1=1\n"))
+            self.assertIn("\n267=63.0\n", state)
+
+    def test_chorus_insertion_keeps_its_stored_mix_and_reports_the_depth_fit(self):
+        p = fx.part(2, "Lead")
+        ins(p, 0, effects.CHORUS_A, **{"3": 74, "10": 100})
+        rep, doc, states, _ = self.convert(fx.performance(p))
+        self.assertIn("\n267=36.0\n", states[doc["parts"][0]["chain"][1]].state)
+        self.assertIn(("approximated", "Insertion-A Parameter 3"),
+                      [(i["status"], i["param"]) for i in rep.parts[0]["items"]])
 
     def test_variation_eq_bus_with_sends(self):
         p = fx.part(2, "Lead")
