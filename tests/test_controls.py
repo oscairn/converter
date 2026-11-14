@@ -2,7 +2,7 @@ import copy
 import math
 import unittest
 
-from perfconv import levels, performance, pfm
+from perfconv import effects, levels, performance, pfm
 from perfconv.waves import Waves
 from tests import fixtures as fx
 
@@ -517,3 +517,68 @@ class Chain(unittest.TestCase):
                 "Assignable Knob 1 Destination Mid Value": mid, "Assignable Knob 1 Destination Right Value": 1023})
             rep, _, _, _ = convert(perf)
             self.assertEqual(bent, any(i["block"] == "common.superknob" and i["param"] == "Super Knob Mid Position" for i in rep.items))
+
+
+class SendBoxes(unittest.TestCase):
+    """Boxes on a Part's Reverb (50) and Variation (51) Send: sendLevel targets on the part's own control, naming the bus part."""
+
+    def perf(self, reverb_box=(8, 20, False), variation_box=(1, -30, True)):
+        p = fx.part(2)
+        fx.set_values(p, ("p2",), "part.p2", _={"Reverb Send": 100})
+        for k, dst, b in ((0, 50, reverb_box), (1, 51, variation_box)):
+            if b:
+                box(p, k, b[0], dst, b[1], b[2])
+        perf = fx.performance(p)
+        fx.set_values(perf["common"], ("reverb",), "common.reverb", _={"Reverb Type": effects.REV_X_HALL})
+        return perf
+
+    def buses(self, doc):
+        return {b["name"].split()[0]: b["id"] for b in doc["parts"] if b["input"]["kind"] == "bus"}
+
+    def test_the_boxes_are_send_targets_naming_part_and_bus(self):
+        rep, doc, _, sounds = convert(self.perf())
+        buses = self.buses(doc)
+        knob, wheel = doc["controls"]
+        sends = {s["bus"]: s["level"] for s in doc["parts"][0]["sends"]}
+        (tr,), (tv,) = knob["targets"], wheel["targets"]
+        self.assertEqual((tr["kind"], tr["part"], tr["bus"]), ("sendLevel", 1, buses["Reverb"]))
+        self.assertEqual((tv["kind"], tv["part"], tv["bus"]), ("sendLevel", 1, buses["Variation"]))
+        self.assertEqual(knob["part"], 1)
+        # the generic law over the send's range: unipolar adds 2 ratio / 127 x, bipolar ratio / 127 (2x - 1)
+        self.assertTrue(tr["relative"] and tr["start"] == 0.5)
+        self.assertAlmostEqual(tr["end"], 0.5 + 40 / 127)
+        self.assertAlmostEqual(tr["base"] + 40 / 127 * knob["value"], sends[buses["Reverb"]])  # the send at rest holds the box at the knob
+        self.assertAlmostEqual((tv["start"], tv["end"]), (0.5 + 30 / 127, 0.5 - 30 / 127))
+        self.assertEqual(tv["base"], 0.0)  # no send without the box
+        self.assertIn(buses["Variation"], sends)  # a target needs one of the part's sends
+        self.assertAlmostEqual(sends[buses["Variation"]], 30 / 127)  # the wheel rests at 0: a bipolar box at -1 adds -ratio / 127
+        self.assertFalse(sounds[0][0]["controls"][0]["targets"])  # a Sound has no sends
+        items = [(i["status"], i["block"], i["note"]) for i in rep.parts[0]["items"] if "ctrlbox" in i["block"]]
+        self.assertEqual([s for s, _, _ in items], ["approximated", "approximated"])
+        self.assertIn("send box law is not measured", items[0][2])
+        self.assertNotIn("not built", items[0][2])
+        self.assertIn("not built yet", items[1][2])  # the variation bus is muted: the target stays
+
+    def test_negative_ratio_reverses_and_the_knob_rests_at_its_stored_position(self):
+        perf = self.perf((8, -20, False), None)
+        fx.set_values(perf["parts"][0], ("p2",), "part.p2", _={"Assignable Knob 1 Value": 512})
+        base = convert(self.perf(None, None))[1]["parts"][0]["sends"][0]["level"]
+        _, doc, _, _ = convert(perf)
+        t = doc["controls"][0]["targets"][0]
+        self.assertAlmostEqual((t["start"], t["end"]), (0.5, 0.5 - 40 / 127))
+        sends = doc["parts"][0]["sends"]
+        self.assertAlmostEqual(t["base"], base)
+        self.assertAlmostEqual(sends[0]["level"], base - 40 / 127 * 512 / 1023)
+
+    def test_without_the_effect_the_box_is_still_dropped(self):
+        perf = self.perf((8, 20, False), None)
+        fx.set_values(perf["common"], ("c1",), "common.c1", _={"Reverb Switch": 0})
+        rep, doc, _, _ = convert(perf)
+        self.assertEqual(doc["controls"], [])
+        self.assertEqual([(i["status"], i["note"]) for i in rep.parts[0]["items"] if "ctrlbox" in i["block"]],
+                         [("dropped", "the effect it sends to is off")])
+
+    def test_a_performance_without_send_boxes_is_unchanged(self):
+        _, doc, _, _ = convert(self.perf(None, None))
+        self.assertEqual(doc["controls"], [])
+        self.assertEqual([len(p["sends"]) for p in doc["parts"]], [1, 0, 0])

@@ -123,14 +123,19 @@ class Part:
     """One Part's boxes. `values`/`ranges`: the engine's parameters (Octet's values by ID) or None;
     `level_of(volume)`: the part's level at a Part Volume."""
 
-    def __init__(self, section, boxes, p2, opsw, values, ranges, level_of, handled=(), switches=None, analog=None):
+    def __init__(self, section, boxes, p2, opsw, values, ranges, level_of, handled=(), switches=None, analog=None, sends=None):
         """`switches`: {destination: (effect name, parameter ID, stored value)}, effect switch
         parameters (0 or 1) whose boxes become targets on that effect's node. `analog`: an
-        anxcontrols.Boxes, which takes the boxes on its destinations (a filter's cutoff and the vibrato's depth)."""
+        anxcontrols.Boxes, which takes the boxes on its destinations (a filter's cutoff and the vibrato's depth).
+        `sends`: {50 or 51: (bus kind, whether its effect is built)} for the Part Reverb and Variation Send, whose boxes
+        become send targets on the part's own control (the bus is named by its kind until the buses exist)."""
         self.section, self.p2, self.values, self.ranges, self.level_of = section, p2, values, ranges, level_of
         switches = switches or {}
         self.volume = p2.peek("Volume")
         self.controls = {}  # source -> control
+        self.send_kinds = set()  # the buses its boxes reach
+        self.send_rest = {}  # bus kind -> the boxes' summed offset at rest, as a fraction of the send's range
+        sends = sends or {}
         self.assignments = []  # (physical, source)
         self.level = level_of(self.volume)  # with the boxes at rest
         rest = {}  # param -> summed rest offset
@@ -179,7 +184,10 @@ class Part:
                         "the stored switch position is kept until it moves", round(x, 3))
                 control["targets"].append(("effect", effect, param, stored, ratio, bipolar, b.label))
                 continue
-            if params is None and dst != PART_VOLUME:
+            if dst in (50, 51) and dst not in sends:
+                add(section, DROPPED, b.label, "Controller Set Destination", "the effect it sends to is off", dst)
+                continue
+            if params is None and dst != PART_VOLUME and dst not in sends:
                 add(section, DROPPED, b.label, "Controller Set Destination", "no measured law for this destination yet", dst)
                 continue
             control, x = self._source(src, b)
@@ -189,6 +197,17 @@ class Part:
             if curve != (0, 0):
                 add(section, APPROXIMATED, b.label, "Controller Set Curve Type", "only the linear preset curve is measured: taken as linear", f"{curve[0]}:{curve[1]}")
             add(section, CONVERTED, b.label, "box")
+            if dst in sends:
+                kind, built = sends[dst]
+                add(section, APPROXIMATED, b.label, "Controller Set Destination", "the send box law is not measured: the generic box law "
+                    "over the send's whole range" + ("" if built else f"; the {kind.capitalize()} type is not built yet, so it works once the effect exists"), dst)
+                self.send_kinds.add(kind)
+                k = ratio / 127
+                lo, hi = (-k, k) if bipolar else (0.0, 2 * k)
+                control["targets"].append(("send", kind, lo, hi, b.label))
+                if x is not None:
+                    self.send_rest[kind] = self.send_rest.get(kind, 0) + lo + (hi - lo) * x
+                continue
             if dst == PART_VOLUME:
                 volume_boxes.append((control, x, ratio, bipolar))
                 continue
@@ -207,6 +226,16 @@ class Part:
                 add(section, APPROXIMATED, "part.ctrlbox", str(param), f"its stored controllers take it past {lo}..{hi}", round(v, 2))
             values[param] = min(hi, max(lo, round(v)))
         self._volume(volume_boxes)
+
+    def sends(self, sends):
+        """The part's [(bus kind, level)] with a level 0 send for every bus its boxes reach (a target needs one of the part's
+        sends) and the boxes' offsets at rest added; the levels without them are kept as the targets' bases."""
+        self.send_base = dict(sends)
+        if not self.send_kinds:
+            return sends
+        for kind in self.send_kinds:
+            self.send_base.setdefault(kind, 0.0)
+        return [(k, _clamp01(g + self.send_rest.get(k, 0))) for k, g in self.send_base.items()]
 
     def _params(self, dst, box, opsw):
         """[(engine parameter, lo, hi)] a destination moves, or None."""
@@ -318,6 +347,9 @@ class Part:
                                 "range before full travel: it turns at half-way instead of earlier", ratio)
                     pt.append(summed_target("parameter", stored, lo, hi, node=effects[effect][0], param=param))
                     st.append({**pt[-1], "node": effects[effect][1]})
+                elif t[0] == "send":
+                    _, kind, lo, hi, _ = t
+                    pt.append(summed_target("sendLevel", self.send_base[kind], lo, hi, part=part_id, bus=kind))
                 else:
                     _, base, lo, hi, curve = t
                     pt.append(summed_target("partLevel", base, lo, hi, curve=curve, part=part_id))

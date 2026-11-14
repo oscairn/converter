@@ -188,6 +188,7 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
         part_id = len(parts) + 1
         chain, origin, node_assets = [], None, []
         fx_switches = effects.switches(p, p1) if with_effects else {}
+        send_map = {dst: (kind, bool(fx[kind][1])) for dst, kind in ((50, "reverb"), (51, "variation")) if fx and fx[kind]}  # boxes on the sends
         pcm_sound = unplayable = None
         if p["engine"] in (0, 1) and sample_engine == "pcm":
             pcm_sound, blocked, unplayable = pcm.choose(sample_engine, p, waves, offsets, portamento_master, pcm_coverage,
@@ -202,11 +203,11 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
             if unplayable:
                 sec["pcm_unplayable"] = unplayable
             if p["engine"] == 0:
-                sec["pcm_host_missing"] = sorted({pcm.host_name(d) for _, d in pcm.host_missing(p, fx_switches)})
+                sec["pcm_host_missing"] = sorted({pcm.host_name(d) for _, d in pcm.host_missing(p, [*fx_switches, *send_map])})
         if p["engine"] == 2:
             values = fmx.convert(p["fmx"], pb, sec, portamento_master, offsets, perf_shift)
             boxes = controls.Part(sec, p["ctrlbox"], p2, [pfm.decode(o["sw"], "fmx.opsw") for o in p["fmx"]["op"]],
-                                  values, fmx.value_range, level_of, switches=fx_switches)
+                                  values, fmx.value_range, level_of, switches=fx_switches, sends=send_map)
             pooled = plugins.pooled(fmx.PLUGIN_ID)
             # pooled, each instance loads Octet's plain CLAP state (the patch); its contexts form needs draft 5
             state = fmx.patch_text(values, pname) if pooled else fmx.snapshot(values, pname, pname)
@@ -225,7 +226,7 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
                     if block.startswith("part.") and block != "part.ctrlbox":
                         pb[block.removeprefix("part.")].skip(key)
                 taken = va.engine_boxes(p)  # the engine's boxes: their parameter sources are its own parameters
-                boxes = controls.Part(sec, p["ctrlbox"], p2, [], None, None, level_of, switches=fx_switches,
+                boxes = controls.Part(sec, p["ctrlbox"], p2, [], None, None, level_of, switches=fx_switches, sends=send_map,
                                       handled={(src, dst) for _, src, dst in taken})
                 for _, src, _ in taken:
                     if va.source_param(src) is not None:
@@ -243,7 +244,7 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
                 # the Part's own offsets and the Performance's add unit for unit
                 anx_offsets = {k: p2.peek(k) - 64 + offsets.get(k, 0) for k in ANALOG_OFFSETS.values()}
                 patch, analog = anx.build(p["anx"], pb, sec, portamento_master, pname, anx_offsets)
-                boxes = controls.Part(sec, p["ctrlbox"], p2, [], None, None, level_of, switches=fx_switches, analog=analog)
+                boxes = controls.Part(sec, p["ctrlbox"], p2, [], None, None, level_of, switches=fx_switches, sends=send_map, analog=analog)
                 state = patch.state()  # after the boxes: the sources' resting positions are in it
                 pooled = plugins.pooled(anx.PLUGIN_ID)  # else its contexts snapshot (0.2.0 on), one sound
                 ns = oscairn.NodeState(anx.PLUGIN_ID, state if pooled else anx.snapshot(state, pname), pool=pooled, name=pname)
@@ -256,7 +257,7 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
                 p3.drop("Detune", "not converted for Oscairn Analog yet")
                 pb["lfo"].finish("the Part LFO is not converted for Oscairn Analog yet")
         elif unplayable:  # muted, with the reason: never the old sampler
-            boxes = controls.Part(sec, p["ctrlbox"], p2, [], None, None, level_of, switches=fx_switches)
+            boxes = controls.Part(sec, p["ctrlbox"], p2, [], None, None, level_of, switches=fx_switches, sends=send_map)
             add(sec, DROPPED, "part", "(part)", f"muted: {unplayable}", 1)
             sec["target"], mute, plugin_id = f"muted ({unplayable})", True, None
         elif pcm_sound is not None:
@@ -268,13 +269,13 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
                 if p2[k] - 64 + offsets.get(k, 0):
                     add(sec, APPROXIMATED, "part.p2", k, "with the Performance's: added in steps of one, not measured", p2.peek(k) - 64 + offsets.get(k, 0))
             taken = pcm.engine_boxes(p)  # the boxes in the sound; their parameter sources are the plugin's parameters
-            boxes = controls.Part(sec, p["ctrlbox"], p2, [], None, None, level_of, switches=fx_switches,
+            boxes = controls.Part(sec, p["ctrlbox"], p2, [], None, None, level_of, switches=fx_switches, sends=send_map,
                                   handled={(src, dst) for _, src, dst in taken})
             for _, src, _ in taken:
                 if va.source_param(src) is not None:
                     boxes.engine_target(src, va.source_param(src))
             for it in sec["items"]:  # the host destinations controls.Part has no target for: by name
-                if it["param"] == "Controller Set Destination" and it.get("value") in pcm.HOST:
+                if it["status"] == DROPPED and it["param"] == "Controller Set Destination" and it.get("value") in pcm.HOST:
                     it["note"] = it.get("note", "") + f": {pcm.host_name(it['value'])} (a host target the converter does not have yet)"
             ribbon = boxes.controls["strip:1"]["value"] if "strip:1" in boxes.controls else 0.0
             pooled = plugins.pooled(pcm.PLUGIN_ID)  # else its contexts snapshot, one sound
@@ -292,7 +293,7 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
             handled = {(awm2.MOD_WHEEL, d) for d in awm2.ELFO_DESTINATIONS} | \
                 {(b[0], awm2.ELEMENT_LEVEL) for b in raw_boxes if b}
             boxes = controls.Part(sec, p["ctrlbox"], p2, [], None, None, level_of,
-                                  handled=handled if p["engine"] == 0 else (), switches=fx_switches)
+                                  handled=handled if p["engine"] == 0 else (), switches=fx_switches, sends=send_map)
             groups = awm2.convert_elements(p["elements"], sec, waves, raw_boxes, awm2.part_offsets(p2, offsets, sec),
                                            mono=p1["Mono/Poly Mode"] == 0) \
                 if p["engine"] == 0 else \
@@ -377,6 +378,7 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
                                        assets=node_assets, outputs=plugins.outputs.get(plugin_id)))
             sstates[skey] = ns
             fx_nodes = {}
+            sends = boxes.sends(sends)  # before the controls: their send targets are based on these
             if with_effects:
                 for label, text in effects.part(sec, p, pb):
                     ekey, eskey = f"node-{len(nodes) + 1}", f"node-{len(snodes) + 1}"
@@ -397,7 +399,8 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
             sdoc["controls"], sdoc["assignments"] = scs, sas
             sounds.append((sdoc, sstates))
             origin = {"sound": sid, "revision": sinfo["revision"], "name": pname, "modified": False}
-        if not plugin_id:  # no Sound: only part level targets
+        if not plugin_id:
+            sends = boxes.sends(sends)  # no Sound: only part level targets
             pcs, pas, _, _, knob_ids[index] = boxes.documents((None, None), part_id, len(perf_controls) + 1)
             perf_controls += pcs
             perf_assignments += pas
@@ -421,7 +424,11 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
     perf_assignments += pas
     ctrl.finish("not converted yet")
     sk.finish("the Super Knob's motion sequence is not converted yet", whole=True)
-    built = _buses(fx, parts, part_sends, nodes, states, plugins) if fx else {}
+    built, bus_ids = _buses(fx, parts, part_sends, nodes, states, plugins) if fx else ({}, {})
+    for pc in perf_controls:  # the send targets name their bus now that the buses exist
+        for t in pc["targets"]:
+            if t["kind"] == "sendLevel":
+                t["bus"] = bus_ids[t["bus"]]
     super_knob = next((x["id"] for x in perf_controls if x["part"] == 0 and x["name"] == "Super Knob"), None)
     wires = oscairn.part_wires(parts, nodes)
     for sp in scene_parts:
@@ -476,7 +483,7 @@ def _buses(fx, parts, part_sends, nodes, states, plugins):
         for p in parts:
             if p["id"] != master:
                 p["bus"] = master
-    return built
+    return built, ids
 
 
 def _why(key):
