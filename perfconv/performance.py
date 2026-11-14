@@ -275,7 +275,7 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
                 if va.source_param(src) is not None:
                     boxes.engine_target(src, va.source_param(src))
             for it in sec["items"]:  # the host destinations controls.Part has no target for: by name
-                if it["status"] == DROPPED and it["param"] == "Controller Set Destination" and it.get("value") in pcm.HOST:
+                if it["status"] == DROPPED and it["param"] == "Controller Set Destination" and it.get("value") in pcm.HOST and "no measured law" in it["note"]:
                     it["note"] = it.get("note", "") + f": {pcm.host_name(it['value'])} (a host target the converter does not have yet)"
             ribbon = boxes.controls["strip:1"]["value"] if "strip:1" in boxes.controls else 0.0
             pooled = plugins.pooled(pcm.PLUGIN_ID)  # else its contexts snapshot, one sound
