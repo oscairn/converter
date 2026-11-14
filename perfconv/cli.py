@@ -128,12 +128,11 @@ def _main(argv=None):
     c.add_argument("--arp-only-when-on", action="store_true",
                    help="leave the arpeggiator out of a part whose arpeggio cannot sound as stored (its Part Arp Switch or the "
                         "Common master switch off in the performance and in every scene); reported per part")
-    c.add_argument("--analog-engine", choices=("auto", "va", "surge"), default="surge",
-                   help="what an AN-X Part becomes: Oscairn Analog (surge, the default until Oscairn VA is released), Oscairn VA "
-                        "when the engine covers everything the Part uses and Oscairn Analog otherwise (auto; the blocking features "
-                        "are in the report's va_blocked), or Oscairn VA only (va: a Part it does not cover is an error)")
+    c.add_argument("--analog-engine", choices=("va", "surge"), default="va",
+                   help="what an AN-X Part becomes: Oscairn VA (va, the default), best effort: what the engine does not cover is "
+                        "neutralised and listed in the report (va_blocked); or Oscairn Analog (surge)")
     c.add_argument("--va-coverage", metavar="VCBENCH",
-                   help="the engine's own coverage report for auto and va: its vcbench, built from the source of the pinned Oscairn VA "
+                   help="the engine's own coverage report for va: its vcbench, built from the source of the pinned Oscairn VA "
                         "(default: $PERFCONV_VCBENCH, or vcbench on the PATH)")
     c.add_argument("--sample-engine", choices=("pcm", "sfizz"), default="pcm",
                    help="what an AWM2 or drum Part becomes: org.oscairn.pcm (pcm, the default), best effort: what the engine does not "
@@ -189,7 +188,7 @@ def _main(argv=None):
     if args.analog_engine != "surge":
         tool = va.find_tool(args.va_coverage)
         if not tool:
-            raise SystemExit("--analog-engine auto/va needs the engine's vcbench (--va-coverage, $PERFCONV_VCBENCH or the PATH)")
+            raise SystemExit("--analog-engine va (the default) needs the engine's vcbench (--va-coverage, $PERFCONV_VCBENCH or the PATH)")
         coverage = va.Coverage(tool)
     sample_coverage = _pcm_tool(args) if args.sample_engine == "pcm" else None
     files = inputs(args.inputs)[:args.limit]

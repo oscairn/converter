@@ -99,7 +99,7 @@ def summary(reports):
     approximated = defaultdict(Counter)
     todo = defaultdict(Counter)
     errors = []
-    va_blocked = Counter()
+    va_blocked, va_parts = Counter(), []  # features neutralised for Oscairn VA; each VA Part's count of them
     pcm, host, mute = [], [], []  # each sample Part's reasons for org.oscairn.pcm (none: covered), missing host targets, why muted
     for r in reports:
         if r.error:
@@ -107,6 +107,8 @@ def summary(reports):
         for p in r.parts:
             parts[(p["engine"], p["target"] or "none")] += 1
             va_blocked.update({b["param"] for b in p.get("va_blocked", [])})
+            if "va_blocked" in p:
+                va_parts.append(len(p["va_blocked"]))
             if "pcm_blocked" in p:
                 pcm.append(frozenset(pcm_reason(b) for b in p["pcm_blocked"]))
                 host.append(p.get("pcm_host_missing", ()))
@@ -132,6 +134,7 @@ def summary(reports):
         "approximated": {e: c.most_common() for e, c in sorted(approximated.items())},
         "todo": {e: c.most_common() for e, c in sorted(todo.items())},
         "va_blocked": va_blocked.most_common(),
+        "va": {"parts": len(va_parts), "covered": va_parts.count(0)},
         "pcm": pcm_summary(pcm, host, mute) if pcm else None,
     }
 
@@ -192,8 +195,11 @@ def summary_text(s, top=25):
             lines.append(f"{title.capitalize()} ({engine}): {len(rows)} parameters; parts affected, most first:")
             for name, n in rows[:top]:
                 lines.append(f"  {n:6}  {name}")
+    if s.get("va", {}).get("parts"):
+        v = s["va"]
+        lines.append(f"Analog parts on Oscairn VA: {v['covered']} / {v['parts']} fully covered, {v['parts'] - v['covered']} best effort")
     if s.get("va_blocked"):
-        lines.append(f"Kept on Oscairn Analog by Oscairn VA's coverage: {len(s['va_blocked'])} features; parts blocked, most first:")
+        lines.append(f"Neutralised for Oscairn VA (best effort): {len(s['va_blocked'])} features; parts affected, most first:")
         lines += [f"  {n:6}  {name}" for name, n in s["va_blocked"][:top]]
     if s.get("pcm"):
         lines.append(pcm_summary_text(s["pcm"], top))

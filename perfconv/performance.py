@@ -80,10 +80,9 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
     arpeggio cannot sound as stored (arp.can_sound) gets no arpeggiator node. `arps`: an
     arp.Library, or None to leave arpeggios out (reported). `with_effects` False leaves effects
     out (reported), for comparisons. `pack_samples`: sample Parts' samples become assets (of the
-    asset library it names, when a string). `analog_engine`: "surge" (every AN-X Part on Oscairn Analog), "auto" (on
-    Oscairn VA when the engine covers everything the Part uses, else Oscairn Analog, the reason in the Part's `va_blocked`)
-    or "va" (an error when it does not cover it); `va_coverage`: va.Coverage, or any callable from a patch text to
-    the engine's report, for the other two. `sample_engine`: "pcm" (the CLI's default; every sample Part on org.oscairn.pcm, best effort:
+    asset library it names, when a string). `analog_engine`: "surge" (every AN-X Part on Oscairn Analog) or "va" (every
+    AN-X Part on Oscairn VA, best effort: what it does not cover is neutralised and listed in the Part's `va_blocked`; the
+    CLI's default); `va_coverage`: va.Coverage, or any callable from a patch text to the engine's report, for "va". `sample_engine`: "pcm" (the CLI's default; every sample Part on org.oscairn.pcm, best effort:
     what it does not cover is left out and reported in the Part's `pcm_blocked`; a Part it cannot play is muted, the
     reason in `pcm_unplayable`) or "sfizz" (Oscairn Sampler); `pcm_coverage`: pcm.Coverage or a callable alike;
     `pcm_max_mb`: the decoded sample size above which a Part is muted (pcm.choose)."""
@@ -213,9 +212,10 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
         elif p["engine"] == 3:
             va_text, blocked, vals = va.choose(analog_engine, p["anx"], p, portamento_master, va_coverage,
                                                 {k: offsets[k] for k in fmx.COMMON_OFFSETS.values()})
-            if blocked:
-                sec["va_blocked"] = blocked
             if va_text is not None:
+                sec["va_blocked"] = blocked  # empty: fully covered
+                for b in blocked:  # best effort: what was neutralised, and why
+                    add(sec, b["status"], "va", b["param"], f"{b['why']}; {b['fix']}", b["value"])
                 # every value is the engine's own: the Part's level, pan, zone and note limits stay here (va.HELD)
                 for _, block, key in vals.values():
                     if block.startswith("part.") and block != "part.ctrlbox":

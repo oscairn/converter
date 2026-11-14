@@ -155,16 +155,50 @@ def find_tool(explicit=None):
 
 
 def choose(mode, a, p, portamento_master, coverage, offsets=None):
-    """(patch text or None, blockers, values): the Part on Oscairn VA when `mode` allows it and nothing blocks it. `coverage`: a
-    callable as Coverage. `va` mode raises when something blocks."""
+    """(patch text or None, blockers, values): the Part on Oscairn VA unless `mode` is "surge". Best effort ("va"): what the
+    engine does not cover is neutralised (fix) and listed in the blockers with what was done (none: fully covered).
+    `coverage`: a callable as Coverage; a patch the engine refuses to read raises there (a converter bug)."""
     if mode == "surge":
         return None, [], {}
     vals = values(a, p, portamento_master, offsets)
-    text, outside = patch_text(vals)
-    blockers = [{"param": PARAMS[n][0], "value": vals[n][0], "why": f"outside the engine's range {PARAMS[n][1]}-{PARAMS[n][2]}"}
-                                  for n in outside]
-    blockers += coverage(text)
-    if blockers and mode == "va":
-        raise ValueError("--analog-engine va: Oscairn VA does not cover this Part: "
-                         + "; ".join(f"{b['param']}={b['value']} ({b['why']})" for b in blockers))
-    return (None if blockers else text), blockers, vals
+    blockers = []
+    for n in patch_text(vals)[1]:
+        v, block, key = vals[n]
+        lo, hi = PARAMS[n][1:3]
+        vals[n] = (min(hi, max(lo, v)), block, key)
+        blockers.append({"param": PARAMS[n][0], "value": v, "why": f"outside the engine's range {lo}-{hi}",
+                         "fix": f"clamped to {vals[n][0]}", "status": "approximated"})
+    for attempt in range(3):
+        text = patch_text(vals)[0]
+        gaps = coverage(text)
+        if not gaps:
+            return text, blockers, vals
+        if attempt == 2:
+            raise RuntimeError("Oscairn VA still reports gaps after the converter's fixes: " + "; ".join(f"{g['param']}={g['value']}" for g in gaps))
+        fix(vals, gaps)
+        blockers += gaps
+
+
+_MEASURED = re.compile(r"measured (\d+)-(\d+)")
+
+
+def fix(vals, gaps):
+    """Neutralises what the engine reports, nearest sound first, noting on each gap what was done ("fix", "status"): a
+    controller box is switched off; a value outside the range its law was measured over (the engine says "measured A-B")
+    is clamped into it; anything else goes to the engine's default."""
+    names = {row[0]: row[1] for row in TABLE["params"]}
+    for g in gaps:
+        name = names[g["param"]]
+        box = re.match(r"(Box\d+) ", name)
+        m = _MEASURED.search(g["why"])
+        if box:
+            n = box[1] + " Controller Set Switch"
+            vals[n] = (0, *vals[n][1:]) if n in vals else (0, "part.ctrlbox", "Controller Set Switch")
+            g["fix"], g["status"] = f"{box[1].replace('Box', 'box ')} switched off", "dropped"
+        elif m:
+            v = min(int(m[2]), max(int(m[1]), g["value"]))
+            vals[name] = (v, *vals.get(name, (0, "", ""))[1:])
+            g["fix"], g["status"] = f"clamped to {v}, the range its law was measured over", "approximated"
+        else:
+            vals[name] = (PARAMS[name][3], *vals.get(name, (0, "", ""))[1:])
+            g["fix"], g["status"] = f"set to the engine's default {PARAMS[name][3]}", "dropped"
