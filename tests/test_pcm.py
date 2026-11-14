@@ -460,7 +460,7 @@ class TheEngine(Base):
         p = self.part(filter={"Filter Type": 0}, pitch={"Random Pitch Depth": 9})  # 0.5.0: the part LFO, offsets, random pitch
         fx.set_values(p, ("p2",), "part.p2", Filter_Cutoff_Frequency=70)
         self.assertEqual(self.convert(p, coverage=cov)[0].parts[0]["pcm_blocked"], [])
-        fx.set_values(p, ("lfo",), "part.lfo", LFO_Depth_1=20)  # its slot 1 at destination 2, which 0.5.0 does not move yet
+        fx.set_values(p, ("lfo",), "part.lfo", LFO_Depth_1=20, LFO_Destination_1=67)  # a destination 0.5.0 does not move yet
         self.assertEqual([(b["param"], b["fix"]) for b in self.convert(p, coverage=cov)[0].parts[0]["pcm_blocked"]],
                          [("plfo_dst1", "part LFO slot 1 left out (depth 0)")])
         rep, ns, _, _ = self.convert(self.part(filter={"Filter Type": 1}), coverage=cov)

@@ -295,7 +295,7 @@ def fix(snd, gaps):
                 el["xa_control"] = 0
                 g["fix"], g["status"] = f"element {snd['numbers'][e]} plays as Normal", APPROXIMATED
         elif re.match(r"plfo_dst\d$", pid):  # a destination slot it does not move: the slot's depth to 0
-            snd["part"]["plfo_depth" + pid[-1]] = 0
+            snd["part"]["plfo_depth" + pid[-1]], snd["part"][pid] = 0, PART[pid][3]  # the engine reports the destination itself
             g["fix"], g["status"] = f"part LFO slot {pid[-1]} left out (depth 0)", DROPPED
         elif pid == "region":
             snd["regions"][value] = None
