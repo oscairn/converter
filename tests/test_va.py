@@ -80,11 +80,11 @@ class Table(unittest.TestCase):
 
 class Forms(unittest.TestCase):
     def test_the_states_are_the_shells_own_text(self):
-        # as the shell saves them (src/plugin.cpp saveState; the SDK's saveSnapshot): shell values, then the patch text quoted
-        self.assertEqual(va.state("vcore-patch/1 Ageing=90"), b'oscairn-va-state 4\n 1 0 16 ' + b"0.500488758 " * 8 + b'0 0 0 "vcore-patch/1 Ageing=90"\n')
-        self.assertEqual(va.state("vcore-patch/1", ribbon=0.5), b'oscairn-va-state 4\n 1 0 16 ' + b"0.500488758 " * 8 + b'0.5 0 0 "vcore-patch/1"\n')
+        # as the shell saves them (src/plugin.cpp saveState; the SDK's saveSnapshot): shell values, then the patch text quoted, then the Output Bus
+        self.assertEqual(va.state("vcore-patch/1 Ageing=90"), b'oscairn-va-state 5\n 1 0 16 ' + b"0.500488758 " * 8 + b'0 0 0 "vcore-patch/1 Ageing=90" 0\n')
+        self.assertEqual(va.state("vcore-patch/1", ribbon=0.5), b'oscairn-va-state 5\n 1 0 16 ' + b"0.500488758 " * 8 + b'0.5 0 0 "vcore-patch/1" 0\n')
         self.assertEqual(va.snapshot("vcore-patch/1", 'He said "hi"'),
-                         b'oscairn-va-contexts/4\n1 "He said \\"hi\\"" 1 0 16 ' + b"0.5004887580871582 " * 8 + b'0 0 0 "vcore-patch/1"\n' + b"0\n" * 7 + b"0 " * 16 + b"\n")
+                         b'oscairn-va-contexts/5\n1 "He said \\"hi\\"" 1 0 16 ' + b"0.5004887580871582 " * 8 + b'0 0 0 "vcore-patch/1" 0\n' + b"0\n" * 7 + b"0 " * 16 + b"\n")
 
 
 class Choice(unittest.TestCase):
@@ -98,20 +98,20 @@ class Choice(unittest.TestCase):
         self.assertEqual(ns.plugin_id, va.PLUGIN_ID)
         self.assertTrue(ns.pool)  # the build says it does not host its own contexts
         state = ns.state.decode() if isinstance(ns.state, bytes) else ns.state
-        self.assertTrue(state.startswith('oscairn-va-state 4\n 1 0 16 0.500488758 '))
-        self.assertTrue(state.endswith('"\n'))
+        self.assertTrue(state.startswith('oscairn-va-state 5\n 1 0 16 0.500488758 '))
+        self.assertTrue(state.endswith('" 0\n'))
         v = patch_of(ns.state)
         self.assertEqual((v["AmplitudeLevel"], v["VoltageDrift"]), ("300", "0"))
         for held in ("PartVolume", "PartPan", "PartNoteLimitLow"):  # the Part's level, pan and limits are Oscairn's, not the engine's
             self.assertNotIn(held, v)
         self.assertEqual(doc["parts"][0]["level"], performance.levels.part_level(90, pfm.defaults("part.p2")["Dry Level"], 20)[0])
-        self.assertEqual(doc["nodes"][0]["plugin"]["version"], "0.9.0")
+        self.assertEqual(doc["nodes"][0]["plugin"]["version"], "0.10.0")
 
     def test_a_build_with_its_own_contexts_gets_the_contexts_snapshot(self):
         _, ns, _ = convert(analog(Voltage_Drift=0), contexts=True)
         self.assertFalse(ns.pool)
         lines = ns.state.decode().split("\n")
-        self.assertEqual(lines[0], "oscairn-va-contexts/4")
+        self.assertEqual(lines[0], "oscairn-va-contexts/5")
         self.assertTrue(lines[1].startswith('1 "Lead" 1 0 16 0.5004887580871582 '))
         self.assertEqual(lines[2:], ["0"] * 7 + ["0 " * 16, ""])  # eight sounds
         _, plain, _ = convert(analog(Voltage_Drift=0))
@@ -277,12 +277,12 @@ class Controls(unittest.TestCase):
 
 class Switch(unittest.TestCase):
     def test_the_version_is_pinned_to_the_one_tested(self):
-        self.assertEqual(performance.SUPPORTED[va.PLUGIN_ID], "0.9.0")
-        self.assertTrue(published.supported(va.PLUGIN_ID, "0.9.0"))
+        self.assertEqual(performance.SUPPORTED[va.PLUGIN_ID], "0.10.0")
+        self.assertTrue(published.supported(va.PLUGIN_ID, "0.10.0"))
         self.assertFalse(published.supported(va.PLUGIN_ID, "0.8.0"))
-        self.assertFalse(published.supported(va.PLUGIN_ID, "0.10.0"))
-        self.assertEqual(cli.pins(["org.oscairn.va=0.9.0"]), {va.PLUGIN_ID: "0.9.0"})
-        self.assertEqual(va.TABLE["plugin"], "0.9.0")
+        self.assertFalse(published.supported(va.PLUGIN_ID, "0.11.0"))
+        self.assertEqual(cli.pins(["org.oscairn.va=0.10.0"]), {va.PLUGIN_ID: "0.10.0"})
+        self.assertEqual(va.TABLE["plugin"], "0.10.0")
 
     def test_va_needs_the_engines_coverage_tool_and_auto_is_gone(self):
         with tempfile.TemporaryDirectory() as tmp:
