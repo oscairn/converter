@@ -168,24 +168,29 @@ def choose(mode, a, p, portamento_master, coverage, offsets=None):
         vals[n] = (min(hi, max(lo, v)), block, key)
         blockers.append({"param": PARAMS[n][0], "value": v, "why": f"outside the engine's range {lo}-{hi}",
                          "fix": f"clamped to {vals[n][0]}", "status": "approximated"})
-    for attempt in range(3):
+    stages, kept = {}, set()
+    for attempt in range(5):
         text = patch_text(vals)[0]
-        gaps = coverage(text)
+        gaps = [g for g in coverage(text) if g["param"] not in kept]
         if not gaps:
             return text, blockers, vals
-        if attempt == 2:
+        if attempt == 4:
             raise RuntimeError("Oscairn VA still reports gaps after the converter's fixes: " + "; ".join(f"{g['param']}={g['value']}" for g in gaps))
-        fix(vals, gaps)
+        fix(vals, gaps, stages, kept)
         blockers += gaps
 
 
 _MEASURED = re.compile(r"measured (\d+)-(\d+)")
 
 
-def fix(vals, gaps):
+def fix(vals, gaps, stages=None, kept=None):
     """Neutralises what the engine reports, nearest sound first, noting on each gap what was done ("fix", "status"): a
     controller box is switched off; a value outside the range its law was measured over (the engine says "measured A-B")
-    is clamped into it; anything else goes to the engine's default."""
+    is clamped into it; anything else, or a clamped value still reported, goes to the engine's default; a value the engine
+    still reports at its default (the gap lies elsewhere, such as resonance at a high cutoff) is put back and kept, noted.
+    `stages`: {name: [times fixed, the Part's value]} and `kept`: the ids kept, across calls."""
+    stages = {} if stages is None else stages
+    kept = set() if kept is None else kept
     names = {row[0]: row[1] for row in TABLE["params"]}
     for g in gaps:
         name = names[g["param"]]
@@ -195,10 +200,18 @@ def fix(vals, gaps):
             n = box[1] + " Controller Set Switch"
             vals[n] = (0, *vals[n][1:]) if n in vals else (0, "part.ctrlbox", "Controller Set Switch")
             g["fix"], g["status"] = f"{box[1].replace('Box', 'box ')} switched off", "dropped"
-        elif m:
+            continue
+        rest = vals.get(name, (PARAMS[name][3], "", ""))[1:]
+        st = stages.setdefault(name, [0, vals.get(name, (PARAMS[name][3],))[0]])
+        st[0] += 1
+        if st[0] == 1 and m:
             v = min(int(m[2]), max(int(m[1]), g["value"]))
-            vals[name] = (v, *vals.get(name, (0, "", ""))[1:])
+            vals[name] = (v, *rest)
             g["fix"], g["status"] = f"clamped to {v}, the range its law was measured over", "approximated"
-        else:
-            vals[name] = (PARAMS[name][3], *vals.get(name, (0, "", ""))[1:])
+        elif st[0] <= (2 if m else 1):
+            vals[name] = (PARAMS[name][3], *rest)
             g["fix"], g["status"] = f"set to the engine's default {PARAMS[name][3]}", "dropped"
+        else:
+            vals[name] = (st[1], *rest)
+            kept.add(g["param"])
+            g["fix"], g["status"] = f"kept at the Part's {st[1]}: the engine still reports it at its default", "approximated"

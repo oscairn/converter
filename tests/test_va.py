@@ -144,9 +144,14 @@ class Choice(unittest.TestCase):
             raise AssertionError("asked")
         self.assertEqual(convert(analog(Voltage_Drift=0), mode="surge", coverage=never)[0].parts[0]["target"], "Oscairn Analog")
 
-    def test_a_patch_the_engine_still_reports_after_the_fixes_is_a_converter_bug(self):
-        with self.assertRaisesRegex(RuntimeError, "still reports gaps"):
-            convert(analog(), coverage=lambda text: [{"param": "Ageing", "value": 1, "why": "ageing: not built"}])
+    def test_a_value_still_reported_at_the_engines_default_is_kept_and_noted(self):
+        p = analog(Voltage_Drift=0)
+        fx.set_values(p, ("anx", "filt", 0, "filt"), "anx.filt", Filter_Resonance=50)
+        gap = {"param": "Filter1FilterResonance", "value": 0, "why": "resonance at high cutoffs: the fit misses by over 1 dB"}
+        rep, ns, _ = convert(p, coverage=lambda text: [dict(gap)])  # whatever the resonance, the engine reports it
+        fixes = [b["fix"] for b in rep.parts[0]["va_blocked"]]
+        self.assertEqual(fixes, ["set to the engine's default 0", "kept at the Part's 50: the engine still reports it at its default"])
+        self.assertEqual(patch_of(ns.state)["Filter1FilterResonance"], "50")
 
     def test_a_value_outside_the_engines_range_is_clamped(self):
         p = analog(Voltage_Drift=0)
