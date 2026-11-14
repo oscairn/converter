@@ -98,11 +98,13 @@ def summary(reports):
     approximated = defaultdict(Counter)
     todo = defaultdict(Counter)
     errors = []
+    va_blocked = Counter()
     for r in reports:
         if r.error:
             errors.append({"source": r.source, "error": r.error})
         for p in r.parts:
             parts[(p["engine"], p["target"] or "none")] += 1
+            va_blocked.update({b["param"] for b in p.get("va_blocked", [])})
             seen = set()
             for it in p["items"]:
                 k = (it["status"], it["block"].split("[")[0] + ": " + it["param"])
@@ -123,6 +125,7 @@ def summary(reports):
         "dropped": {e: c.most_common() for e, c in sorted(dropped.items())},
         "approximated": {e: c.most_common() for e, c in sorted(approximated.items())},
         "todo": {e: c.most_common() for e, c in sorted(todo.items())},
+        "va_blocked": va_blocked.most_common(),
     }
 
 
@@ -138,4 +141,7 @@ def summary_text(s, top=25):
             lines.append(f"{title.capitalize()} ({engine}): {len(rows)} parameters; parts affected, most first:")
             for name, n in rows[:top]:
                 lines.append(f"  {n:6}  {name}")
+    if s.get("va_blocked"):
+        lines.append(f"Kept on Oscairn Analog by Oscairn VA's coverage: {len(s['va_blocked'])} features; parts blocked, most first:")
+        lines += [f"  {n:6}  {name}" for name, n in s["va_blocked"][:top]]
     return "\n".join(lines)
