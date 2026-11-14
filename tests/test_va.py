@@ -1,10 +1,50 @@
-"""Oscairn VA's patch and states (perfconv/va.py)."""
+"""Analog Parts on Oscairn VA (perfconv/va.py): the choice per Part, the patch and the node state, the switch."""
 import hashlib
+import io
+import json
 import os
+import subprocess
+import tempfile
 import unittest
+from contextlib import redirect_stdout
 
-from perfconv import va
+from perfconv import cli, performance, pfm, published, report, va
+from perfconv.waves import Waves
 from tests import fixtures as fx
+
+COVERED = lambda text: []  # noqa: E731
+SEEN = []
+
+
+def blocks(reason="no measured law", param="Filter1FilterCutoff", value=1023):
+    return lambda text: [{"param": param, "value": value, "why": reason}]
+
+
+def convert(part, mode="auto", coverage=COVERED, contexts=False, **kw):
+    """(report, the Part's NodeState, the Performance doc); `contexts`: whether the builds host their own sound contexts
+    (else each is pooled and loads its plain state)"""
+    perf = pfm.write(fx.performance(part))
+    plugins = performance.Plugins(contexts={va.PLUGIN_ID: contexts, "org.oscairn.analog": contexts})
+    rep, (doc, states), _, _ = performance.convert(perf, "t.pfm", Waves(None, None, []), plugins, None, None,
+                                                   analog_engine=mode, va_coverage=coverage, **kw)
+    node = next(n for n in doc["nodes"] if n["plugin"]["id"] in (va.PLUGIN_ID, "org.oscairn.analog"))
+    return rep, states[node["key"]], doc
+
+
+def analog(boxes=(), **common):
+    """An AN-X Part with these common values and these controller boxes (1-based number: {values})."""
+    p = fx.part(3, "Lead")
+    fx.set_values(p, ("anx", "common"), "anx.common", **common)
+    for n, v in dict(boxes).items():
+        fx.set_values(p, ("ctrlbox", n - 1), "part.ctrlbox", Controller_Set_Switch=1, **v)
+    return p
+
+
+def patch_of(state):
+    """{id: value} of the patch text in a VA state."""
+    text = state.decode().split('"')[1]
+    assert text.startswith("vcore-patch/1")
+    return dict(t.split("=") for t in text.split()[1:])
 
 
 class Table(unittest.TestCase):
@@ -42,3 +82,157 @@ class Forms(unittest.TestCase):
         self.assertEqual(va.state("vcore-patch/1 Ageing=90"), b'oscairn-va-state 2\n 1 0 16 "vcore-patch/1 Ageing=90"\n')
         self.assertEqual(va.snapshot("vcore-patch/1", 'He said "hi"'),
                          b'oscairn-va-contexts/2\n1 "He said \\"hi\\"" 1 0 16 "vcore-patch/1"\n' + b"0\n" * 7 + b"0 " * 16 + b"\n")
+
+
+class Choice(unittest.TestCase):
+    def test_a_covered_part_goes_to_va_with_its_patch_in_the_engines_state(self):
+        p = analog(Amplitude_Level=300, Voltage_Drift=0)
+        fx.set_values(p, ("p2",), "part.p2", Volume=90, Pan=20)
+        fx.set_values(p, ("p2",), "part.p2", Note_Limit_Low=36)
+        rep, ns, doc = convert(p)
+        self.assertEqual(rep.parts[0]["target"], "Oscairn VA")
+        self.assertNotIn("va_blocked", rep.parts[0])
+        self.assertEqual(ns.plugin_id, va.PLUGIN_ID)
+        self.assertTrue(ns.pool)  # the build says it does not host its own contexts
+        state = ns.state.decode() if isinstance(ns.state, bytes) else ns.state
+        self.assertTrue(state.startswith('oscairn-va-state 2\n 1 0 16 "vcore-patch/1 '))
+        self.assertTrue(state.endswith('"\n'))
+        v = patch_of(ns.state)
+        self.assertEqual((v["AmplitudeLevel"], v["VoltageDrift"]), ("300", "0"))
+        for held in ("PartVolume", "PartPan", "PartNoteLimitLow"):  # the Part's level, pan and limits are Oscairn's, not the engine's
+            self.assertNotIn(held, v)
+        self.assertEqual(doc["parts"][0]["level"], performance.levels.part_level(90, pfm.defaults("part.p2")["Dry Level"], 20)[0])
+        self.assertEqual(doc["nodes"][0]["plugin"]["version"], "0.2.0")
+
+    def test_a_build_with_its_own_contexts_gets_the_contexts_snapshot(self):
+        _, ns, _ = convert(analog(Voltage_Drift=0), contexts=True)
+        self.assertFalse(ns.pool)
+        lines = ns.state.decode().split("\n")
+        self.assertEqual(lines[0], "oscairn-va-contexts/2")
+        self.assertTrue(lines[1].startswith('1 "Lead" 1 0 16 "vcore-patch/1 '))
+        self.assertEqual(lines[2:], ["0"] * 7 + ["0 " * 16, ""])  # eight sounds
+        _, plain, _ = convert(analog(Voltage_Drift=0))
+        self.assertEqual(lines[1].split(" ", 5)[5], plain.state.decode().split("\n")[1].split(" ", 4)[4])  # the same patch text
+
+    def test_an_uncovered_part_falls_back_and_the_report_says_what_blocked_it(self):
+        rep, ns, _ = convert(analog(), coverage=blocks("cutoff: law measured 400-636"))
+        sec = rep.parts[0]
+        self.assertEqual(sec["target"], "Oscairn Analog")
+        self.assertEqual(ns.plugin_id, "org.oscairn.analog")
+        self.assertTrue(ns.state.startswith(b"sub3"))
+        self.assertEqual(sec["va_blocked"], [{"param": "Filter1FilterCutoff", "value": 1023, "why": "cutoff: law measured 400-636"}])
+        s = report.summary([rep])
+        self.assertEqual(s["va_blocked"], [("Filter1FilterCutoff", 1)])
+
+    def test_the_fallback_converts_as_it_does_without_the_engine(self):
+        fallback = convert(analog(), coverage=blocks())
+        plain = convert(analog(), mode="surge")
+        self.assertEqual(fallback[1].state, plain[1].state)
+        self.assertEqual(fallback[0].parts[0]["items"], plain[0].parts[0]["items"])
+
+    def test_surge_never_asks_the_engine(self):
+        def never(text):
+            raise AssertionError("asked")
+        self.assertEqual(convert(analog(Voltage_Drift=0), mode="surge", coverage=never)[0].parts[0]["target"], "Oscairn Analog")
+
+    def test_va_mode_refuses_a_part_it_does_not_cover(self):
+        with self.assertRaisesRegex(ValueError, r"Filter1FilterCutoff=1023 \(no measured law\)"):
+            convert(analog(), mode="va", coverage=blocks())
+        self.assertEqual(convert(analog(Voltage_Drift=0), mode="va")[0].parts[0]["target"], "Oscairn VA")
+
+    def test_a_value_outside_the_engines_range_blocks(self):
+        p = analog(Voltage_Drift=0)
+        fx.set_values(p, ("anx", "common"), "anx.common", Ageing=300)
+        text, outside = va.patch_text(va.values(p["anx"], p, 0))
+        self.assertEqual(outside, ["Ageing"])
+        rep, ns, _ = convert(p)
+        self.assertEqual(rep.parts[0]["target"], "Oscairn Analog")
+        self.assertEqual(rep.parts[0]["va_blocked"][0]["param"], "Ageing")
+
+
+class Controls(unittest.TestCase):
+    def test_a_box_on_the_filter_envelope_keeps_the_part_on_analog_until_the_shell_exposes_the_knobs(self):
+        p = analog({1: {"Controller_Set_Source": 8, "Controller_Set_Destination": 143, "Controller_Set_Ratio": 128 + 64}}, Voltage_Drift=0)
+        rep, ns, doc = convert(p)  # the engine's report says it covers it (COVERED): the shell is what lacks the knobs
+        sec = rep.parts[0]
+        self.assertEqual(sec["target"], "Oscairn Analog")
+        self.assertEqual([b["param"] for b in sec["va_blocked"]], ["controller box to destination 143"])
+        self.assertIn("exposes no parameter", sec["va_blocked"][0]["why"])
+        self.assertTrue(all(t["param"] != 0 and t["kind"] == "parameter" for c in doc["controls"] for t in c["targets"]))  # the Analog's own targets
+        self.assertEqual(ns.plugin_id, "org.oscairn.analog")
+
+    def test_a_box_on_the_part_volume_is_the_parts_level_and_does_not_block(self):
+        p = analog({1: {"Controller_Set_Source": 8, "Controller_Set_Destination": 55, "Controller_Set_Ratio": 128 + 20}}, Voltage_Drift=0)
+        seen = []
+        rep, ns, doc = convert(p, coverage=lambda t: seen.append(t) or [])
+        self.assertEqual(rep.parts[0]["target"], "Oscairn VA")
+        self.assertNotIn("Box1ControllerSetSwitch", seen[0])  # the engine does not see the box: Oscairn's part level holds it
+        self.assertEqual([t["kind"] for c in doc["controls"] for t in c["targets"]], ["partLevel"])
+
+
+class Switch(unittest.TestCase):
+    def test_the_version_is_pinned_to_the_one_tested(self):
+        self.assertEqual(performance.SUPPORTED[va.PLUGIN_ID], "0.2.0")
+        self.assertTrue(published.supported(va.PLUGIN_ID, "0.2.0"))
+        self.assertFalse(published.supported(va.PLUGIN_ID, "0.2.1"))
+        self.assertFalse(published.supported(va.PLUGIN_ID, "0.3.0"))
+        self.assertEqual(cli.pins(["org.oscairn.va=0.2.0"]), {va.PLUGIN_ID: "0.2.0"})
+        self.assertEqual(va.TABLE["plugin"], "0.2.0")
+
+    def test_auto_and_va_need_the_engines_coverage_tool(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src = os.path.join(tmp, "400001-Performance.pfm")
+            open(src, "wb").write(pfm.write(fx.performance(analog(Voltage_Drift=0))))
+            for mode in ("auto", "va"):
+                with mock_env({"PERFCONV_VCBENCH": "", "PATH": tmp}), self.assertRaises(SystemExit) as e:
+                    cli.main(["convert", src, "--out", os.path.join(tmp, "out"), "--plugin-dir", tmp, "--analog-engine", mode])
+                self.assertIn("vcbench", str(e.exception))
+
+    def test_the_default_is_surge(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src = os.path.join(tmp, "400001-Performance.pfm")
+            open(src, "wb").write(pfm.write(fx.performance(analog(Voltage_Drift=0))))
+            with redirect_stdout(io.StringIO()):
+                cli.main(["convert", src, "--out", os.path.join(tmp, "out"), "--plugin-dir", tmp, "--no-archive"])
+            rep = json.load(open(os.path.join(tmp, "out", "report.json")))
+            self.assertEqual(rep["performances"][0]["parts"][0]["target"], "Oscairn Analog")
+
+
+class mock_env:
+    def __init__(self, env):
+        self.env, self.old = env, {}
+
+    def __enter__(self):
+        for k, v in self.env.items():
+            self.old[k] = os.environ.get(k)
+            os.environ[k] = v
+
+    def __exit__(self, *a):
+        for k, v in self.old.items():
+            os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+
+
+@unittest.skipUnless(os.environ.get("VCBENCH"), "VCBENCH (the engine's vcbench) is not set")
+class TheEngine(unittest.TestCase):
+    """The engine's own report, from the vcbench built with the plugin."""
+
+    @staticmethod
+    def covered(boxes=(), drift=0):
+        p = analog(boxes, Voltage_Drift=drift)  # a filter cutoff of 500 is inside what the engine measured
+        fx.set_values(p, ("anx", "filt", 0, "filt"), "anx.filt", Filter_Cutoff=500)
+        return p
+
+    def test_its_verdict_decides(self):
+        cov = va.Coverage(os.environ["VCBENCH"])
+        rep, _, _ = convert(self.covered(), coverage=cov)
+        self.assertEqual(rep.parts[0]["target"], "Oscairn VA", rep.parts[0].get("va_blocked"))
+        rep, _, _ = convert(self.covered(drift=64), coverage=cov)  # the model's default drift (64) is not covered
+        self.assertEqual(rep.parts[0]["target"], "Oscairn Analog")
+        self.assertEqual([b["param"] for b in rep.parts[0]["va_blocked"]], ["VoltageDrift"])
+        self.assertEqual(rep.parts[0]["va_blocked"][0]["value"], 64)
+
+    def test_a_knob_box_on_the_filter_envelope_is_covered_by_the_engine_but_blocked_by_the_shell(self):
+        p = self.covered({1: {"Controller_Set_Source": 8, "Controller_Set_Destination": 143, "Controller_Set_Ratio": 128 + 64}})
+        vals = va.values(p["anx"], p, 0)
+        self.assertEqual(va.Coverage(os.environ["VCBENCH"])(va.patch_text(vals)[0]), [])
+        self.assertEqual(len(va.box_blockers(p)), 1)

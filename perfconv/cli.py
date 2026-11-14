@@ -11,7 +11,7 @@ import shutil
 import sys
 import traceback
 
-from . import anx, arp, clapinfo, fmx, oscairn, performance, published, report
+from . import anx, arp, clapinfo, fmx, oscairn, performance, published, report, va
 from . import liveset, setlist, userwaves
 from .waves import Waves
 
@@ -128,6 +128,13 @@ def _main(argv=None):
     c.add_argument("--arp-only-when-on", action="store_true",
                    help="leave the arpeggiator out of a part whose arpeggio cannot sound as stored (its Part Arp Switch or the "
                         "Common master switch off in the performance and in every scene); reported per part")
+    c.add_argument("--analog-engine", choices=("auto", "va", "surge"), default="surge",
+                   help="what an AN-X Part becomes: Oscairn Analog (surge, the default until Oscairn VA is released), Oscairn VA "
+                        "when the engine covers everything the Part uses and Oscairn Analog otherwise (auto; the blocking features "
+                        "are in the report's va_blocked), or Oscairn VA only (va: a Part it does not cover is an error)")
+    c.add_argument("--va-coverage", metavar="VCBENCH",
+                   help="the engine's own coverage report for auto and va: its vcbench, built from the source of the pinned Oscairn VA "
+                        "(default: $PERFCONV_VCBENCH, or vcbench on the PATH)")
     c.add_argument("--no-effects", action="store_true", help="leave effects out (reported), as for comparisons")
     c.add_argument("--pack-plugins", action="store_true",
                    help="testing only: carry local builds (from --plugin-dir or the standard CLAP folders) in the archive")
@@ -159,6 +166,12 @@ def _main(argv=None):
                              indent=1, ensure_ascii=False))
         return 0
 
+    coverage = None
+    if args.analog_engine != "surge":
+        tool = va.find_tool(args.va_coverage)
+        if not tool:
+            raise SystemExit("--analog-engine auto/va needs the engine's vcbench (--va-coverage, $PERFCONV_VCBENCH or the PATH)")
+        coverage = va.Coverage(tool)
     files = inputs(args.inputs)[:args.limit]
     lives = []  # (resolved Live Set, source file)
     for path in args.liveset:
@@ -205,7 +218,8 @@ def _main(argv=None):
                 data = fh.read()
             rep, (doc, states), sounds, assets = performance.convert(data, f, waves, plugins, os.path.join(out, "sfz"), arps,
                                                                      with_effects=not args.no_effects, arp_only_when_on=args.arp_only_when_on,
-                                                                     pack_samples=args.sample_library or args.pack_samples)
+                                                                     pack_samples=args.sample_library or args.pack_samples,
+                                                                     analog_engine=args.analog_engine, va_coverage=coverage)
             for path, blob in assets.items():
                 sample = isinstance(blob, str)
                 target = (os.path.join(out, "sample-library", path.removeprefix("Assets/")) if sample and args.sample_library
