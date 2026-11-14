@@ -105,7 +105,7 @@ class Choice(unittest.TestCase):
         for held in ("PartVolume", "PartPan", "PartNoteLimitLow"):  # the Part's level, pan and limits are Oscairn's, not the engine's
             self.assertNotIn(held, v)
         self.assertEqual(doc["parts"][0]["level"], performance.levels.part_level(90, pfm.defaults("part.p2")["Dry Level"], 20)[0])
-        self.assertEqual(doc["nodes"][0]["plugin"]["version"], "0.6.0")
+        self.assertEqual(doc["nodes"][0]["plugin"]["version"], "0.8.0")
 
     def test_a_build_with_its_own_contexts_gets_the_contexts_snapshot(self):
         _, ns, _ = convert(analog(Voltage_Drift=0), contexts=True)
@@ -277,12 +277,12 @@ class Controls(unittest.TestCase):
 
 class Switch(unittest.TestCase):
     def test_the_version_is_pinned_to_the_one_tested(self):
-        self.assertEqual(performance.SUPPORTED[va.PLUGIN_ID], "0.6.0")
-        self.assertTrue(published.supported(va.PLUGIN_ID, "0.6.0"))
-        self.assertFalse(published.supported(va.PLUGIN_ID, "0.2.1"))
-        self.assertFalse(published.supported(va.PLUGIN_ID, "0.7.0"))
-        self.assertEqual(cli.pins(["org.oscairn.va=0.6.0"]), {va.PLUGIN_ID: "0.6.0"})
-        self.assertEqual(va.TABLE["plugin"], "0.6.0")
+        self.assertEqual(performance.SUPPORTED[va.PLUGIN_ID], "0.8.0")
+        self.assertTrue(published.supported(va.PLUGIN_ID, "0.8.0"))
+        self.assertFalse(published.supported(va.PLUGIN_ID, "0.6.0"))
+        self.assertFalse(published.supported(va.PLUGIN_ID, "0.9.0"))
+        self.assertEqual(cli.pins(["org.oscairn.va=0.8.0"]), {va.PLUGIN_ID: "0.8.0"})
+        self.assertEqual(va.TABLE["plugin"], "0.8.0")
 
     def test_va_needs_the_engines_coverage_tool_and_auto_is_gone(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -337,6 +337,13 @@ class TheEngine(unittest.TestCase):
         rep, _, _ = convert(self.covered(drift=100), coverage=cov)  # drift past 64 is not covered: best effort
         self.assertEqual(rep.parts[0]["target"], "Oscairn VA")
         self.assertEqual([(b["param"], b["value"]) for b in rep.parts[0]["va_blocked"]], [("VoltageDrift", 100)])
+
+    def test_0_8_0_covers_the_saturators(self):
+        p = self.covered()
+        fx.set_values(p, ("anx", "filt", 0, "filt"), "anx.filt", Filter_Saturator_Drive=8)  # a measured drive
+        rep, ns, _ = convert(p, coverage=va.Coverage(os.environ["VCBENCH"]))
+        self.assertEqual(rep.parts[0]["va_blocked"], [])
+        self.assertEqual(patch_of(ns.state)["Filter1FilterSaturatorDrive"], "8")
 
     def test_a_knob_box_on_the_filter_envelope_is_covered_by_the_engine(self):
         p = self.covered({1: {"Controller_Set_Source": 8, "Controller_Set_Destination": 143, "Controller_Set_Ratio": 128 + 64}})
