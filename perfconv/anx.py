@@ -238,13 +238,19 @@ def snapshot(state, name):
     return (f"oscairn-analog-sounds-2\n1 {_quoted(name)} 0 {state.hex()}\n" + "0\n" * (CONTEXTS - 1) + "0 " * 16 + "\n").encode()
 
 
-def convert(a, pb, section, portamento_master, name):
+def convert(a, pb, section, portamento_master, name, offsets=None):
     """The patch state bytes of build() (the controller boxes not applied)."""
-    return build(a, pb, section, portamento_master, name)[0].state()
+    return build(a, pb, section, portamento_master, name, offsets)[0].state()
 
 
-def build(a, pb, section, portamento_master, name):
-    """a: the part's AN-X engine data (raw blocks); pb: its part blocks (report.Block by name).
+# Part and Performance offsets (each Part offset's sum with the Performance's, units from 64):
+# raw cutoff steps and semitones of filter EG depth per unit, measured on the reference.
+CUTOFF_OFFSET_STEPS, FEG_DEPTH_OFFSET_ST = 16, 1.60
+
+
+def build(a, pb, section, portamento_master, name, offsets=None):
+    """a: the part's AN-X engine data (raw blocks); pb: its part blocks (report.Block by name);
+    offsets: {"Filter Cutoff Frequency": units, "FEG Depth": units}, the Part's and the Performance's added.
     Returns the Patch and the anxcontrols.Boxes that take the part's controller boxes (their finish() writes
     the sources' resting positions into the patch)."""
     from .anxcontrols import Boxes
@@ -392,6 +398,10 @@ def build(a, pb, section, portamento_master, name):
     c.drop("Noise Generator Out Level Velocity Sensitivity", "velocity routings are not converted yet")
 
     # Filters 1 and 2 in series.
+    cut_n, dep_n = (offsets or {}).get("Filter Cutoff Frequency", 0), (offsets or {}).get("FEG Depth", 0)
+    for key, n in (("Filter Cutoff Frequency", cut_n), ("FEG Depth", dep_n)):
+        if n:
+            add(section, APPROXIMATED, "part.p2", key, "with the Performance's, on both filters: which filters the reference offsets is not known", n)
     for n, f in enumerate(flt, 1):
         p = f"a_filter{n}_"
         t = f["Filter Type"]
@@ -403,13 +413,14 @@ def build(a, pb, section, portamento_master, name):
             label, ftype, sub, res0, tname = FILTERS[t]
             patch.set(p + "type", ftype)
             patch.set(p + "subtype", sub)
-            patch.set(p + "cutoff", table(tname, f["Filter Cutoff"], section, f.label, "Filter Cutoff") + _ageing(age, AGEING_CUTOFF))
+            raw = max(0, min(len(TABLES[tname]["values"]) - 1, f["Filter Cutoff"] + CUTOFF_OFFSET_STEPS * cut_n))
+            patch.set(p + "cutoff", table(tname, raw, section, f.label, "Filter Cutoff") + _ageing(age, AGEING_CUTOFF))
             res = f["Filter Resonance"]
             patch.set(p + "resonance", res0 + (1 - res0) * res / 255)
             if res and t not in (4, 8):
                 add(section, APPROXIMATED, f.label, "Filter Resonance", "resonance curve recorded but not fitted (plan 10, fourth session)", res)
             depth = f["Filter Cutoff EG Depth"] - 256
-            patch.set(p + "envmod", max(-96, min(96, depth * FEG_DEPTH)))
+            patch.set(p + "envmod", max(-96, min(96, depth * FEG_DEPTH + FEG_DEPTH_OFFSET_ST * dep_n)))
             if depth:
                 add(section, APPROXIMATED, f.label, "Filter Cutoff EG Depth", "depth law measured where the cutoff stays under about 4 kHz", depth)
             kf = f["Filter Cutoff Key Follow"]
@@ -526,8 +537,9 @@ def build(a, pb, section, portamento_master, name):
         add(section, APPROXIMATED, "part.p3", "Pitch Bend Range", "Surge bends up and down only, at most 24", f"{up}/{down}")
     for b in (c, fold, *osc, *flt):
         b.finish()
-    filters = [(n, FILTERS[f.peek("Filter Type")][4], f.peek("Filter Cutoff"), _ageing(age, AGEING_CUTOFF),
-                f.peek("Filter Cutoff EG Depth"), fsw[n - 1].values)
+    filters = [(n, FILTERS[f.peek("Filter Type")][4],
+                max(0, min(len(TABLES[FILTERS[f.peek("Filter Type")][4]]["values"]) - 1, f.peek("Filter Cutoff") + CUTOFF_OFFSET_STEPS * cut_n)),
+                _ageing(age, AGEING_CUTOFF), f.peek("Filter Cutoff EG Depth") + FEG_DEPTH_OFFSET_ST * dep_n / FEG_DEPTH, fsw[n - 1].values)
                for n, f in enumerate(flt, 1) if f.peek("Filter Type") in FILTERS]
     oscillators = [(n, o.peek("Oscillator Pitch LFO Depth"), o.peek("Oscillator Out Level") > 0, osw[n - 1].values)
                    for n, o in enumerate(osc, 1)]

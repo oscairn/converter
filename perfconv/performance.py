@@ -6,6 +6,9 @@ import sys
 from . import anx, arp, awm2, controls, effects, fmx, levels, oscairn, pfm, scenes
 from .report import APPROXIMATED, Block, DROPPED, TODO, Report, add
 
+# Performance offsets (common.c2) -> the Part offset they add to, those Oscairn Analog applies (anx.build).
+ANALOG_OFFSETS = {"FEG Depth": "FEG Depth", "Cutoff Frequency": "Filter Cutoff Frequency"}
+
 def ranges(lo, hi):
     """A limit pair as ranges: a low limit above the high one means everything outside them."""
     return [(lo, hi)] if lo <= hi else [(0, hi), (lo, 127)]
@@ -95,7 +98,10 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
     def others(engines):  # whether a Part that is on has an engine not among these
         return any(q["engine"] not in (*engines, 255) and pfm.decode(q["p1"], "part.p1")["Part Switch"] for q in perf["parts"])
     for key in fmx.COMMON_OFFSETS:
-        c2.drop(key, "applied to FM-X and AWM2 Parts only") if others((0, 2)) else c2.skip(key)
+        if key in ANALOG_OFFSETS:  # the sample engine's steps are not known (awm2.UNKNOWN_STEP): reported per Part there
+            c2.drop(key, "applied to FM-X and analog Parts only") if others((0, 2, 3)) else c2.skip(key)
+        else:
+            c2.drop(key, "applied to FM-X and AWM2 Parts only") if others((0, 2)) else c2.skip(key)
     for key in awm2.COMMON_OFFSETS:
         c2.drop(key, "applied to AWM2 Parts only") if others((0,)) else c2.skip(key)
     carp = Block(common, "common.arp", c["arp"])
@@ -184,15 +190,18 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
             plugin_id = fmx.PLUGIN_ID
             # Octet holds these Part values itself (fmx.PART_P2/P3); the rest is Performance-level.
         elif p["engine"] == 3:
-            patch, analog = anx.build(p["anx"], pb, sec, portamento_master, pname)
+            # the Part's own offsets and the Performance's add unit for unit
+            anx_offsets = {k: p2.peek(k) - 64 + offsets.get(k, 0) for k in ANALOG_OFFSETS.values()}
+            patch, analog = anx.build(p["anx"], pb, sec, portamento_master, pname, anx_offsets)
             boxes = controls.Part(sec, p["ctrlbox"], p2, [], None, None, level_of, switches=fx_switches, analog=analog)
             state = patch.state()  # after the boxes: the sources' resting positions are in it
             pooled = plugins.pooled(anx.PLUGIN_ID)  # else its contexts snapshot (0.2.0 on), one sound
             ns = oscairn.NodeState(anx.PLUGIN_ID, state if pooled else anx.snapshot(state, pname), pool=pooled, name=pname)
             plugin_id = anx.PLUGIN_ID
+            for k in ANALOG_OFFSETS.values():
+                p2.skip(k)  # read above (anx.build)
             for k in ("Velocity Sensitivity Depth", "Velocity Sensitivity Offset", "AEG Attack Time", "AEG Decay Time",
-                      "AEG Sustain Level", "AEG Release Time", "FEG Depth", "Filter Cutoff Frequency",
-                      "Filter Resonance/ Width"):
+                      "AEG Sustain Level", "AEG Release Time", "Filter Resonance/ Width"):
                 p2.drop(k, "Part offsets are not converted for Oscairn Analog yet")
             p3.drop("Detune", "not converted for Oscairn Analog yet")
             pb["lfo"].finish("the Part LFO is not converted for Oscairn Analog yet")

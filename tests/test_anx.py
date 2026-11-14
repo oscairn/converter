@@ -451,5 +451,36 @@ class Patch(unittest.TestCase):
             patch.set("a_no_such_parameter", 1)
 
 
+class PerformanceOffsets(unittest.TestCase):
+    def render(self, common, part):
+        from perfconv import performance
+        from perfconv.waves import Waves
+        from tests.test_controls import analog_patch
+        p = fx.part(3)
+        fx.set_values(p, ("anx", "filt", 0, "filt"), "anx.filt", Filter_Type=3, Filter_Cutoff=600, Filter_Cutoff_EG_Depth=256 + 40)
+        fx.set_values(p, ("anx", "filt", 1, "filt"), "anx.filt", Filter_Type=3, Filter_Cutoff=500)
+        fx.set_values(p, ("p2",), "part.p2", _={"FEG Depth": part[0], "Filter Cutoff Frequency": part[1]})
+        perf = fx.performance(p)
+        fx.set_values(perf, ("common", "c2"), "common.c2", _={"FEG Depth": common[0], "Cutoff Frequency": common[1]})
+        rep, (doc, states), _, _ = performance.convert(pfm.write(perf), "x.pfm", Waves(None, None, []), performance.Plugins(), None, None)
+        v, _ = analog_patch(states)
+        return v, rep
+
+    def test_common_and_part_offsets_add_unit_for_unit(self):
+        base, _ = self.render((64, 64), (64, 64))
+        v, rep = self.render((65, 63), (64, 64))
+        self.assertAlmostEqual(v("a_filter1_envmod") - base("a_filter1_envmod"), 1.60, 5)
+        values = anx.TABLES["cutoffLp12"]["values"]
+        self.assertAlmostEqual(v("a_filter1_cutoff"), values[600 - 16], 5)
+        self.assertAlmostEqual(v("a_filter2_cutoff"), values[500 - 16], 5)  # both filters
+        self.assertAlmostEqual(v("a_filter2_envmod"), base("a_filter2_envmod") + 1.60, 5)
+        both, _ = self.render((65, 63), (65, 63))  # the Part's own value adds to the Performance's
+        self.assertAlmostEqual(both("a_filter1_envmod") - base("a_filter1_envmod"), 3.20, 5)
+        self.assertAlmostEqual(both("a_filter1_cutoff"), values[600 - 32], 5)
+        self.assertFalse(any(i["param"] in ("FEG Depth", "Filter Cutoff Frequency") and i["status"] == "dropped"
+                             for p in rep.parts for i in p["items"]))
+        self.assertFalse(any(i["param"] in ("FEG Depth", "Cutoff Frequency") and i["status"] == "dropped" for i in rep.items))
+
+
 if __name__ == "__main__":
     unittest.main()
