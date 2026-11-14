@@ -161,6 +161,13 @@ def _main(argv=None):
     c.add_argument("--liveset-include-presets", action="store_true",
                    help="also convert and include the factory presets a Live Set uses (default: those slots become "
                         "placeholders). Factory content: an archive made with this must never be shared")
+    pc = sub.add_parser("pcm-coverage", help="count the sample Parts org.oscairn.pcm covers and rank what blocks the rest")
+    pc.add_argument("inputs", nargs="+", help=".pfm files, folders, `factory` or `user`, or @FILE: a list of .pfm paths, one a line")
+    pc.add_argument("--pcm-coverage", metavar="PCBENCH", help="the engine's pcbench (default: $PERFCONV_PCBENCH, or pcbench on the PATH)")
+    pc.add_argument("--waves", help="preset wave provider, as for convert")
+    pc.add_argument("--user-waves", help="user wave provider, as for convert")
+    pc.add_argument("--wave-index", action="append", default=[], help="a wave index JSON, as for convert")
+    pc.add_argument("--json", metavar="FILE", help="also write the summary and every sample Part's reasons as JSON")
     ls = sub.add_parser("liveset", help="print a Live Set file as JSON")
     ls.add_argument("file", help="a liveset/BBPPPP-LiveSet.lst file")
     ls.add_argument("--performances", default=USER, help="user performance folder (default: the plugin's)")
@@ -172,6 +179,9 @@ def _main(argv=None):
             print(json.dumps(liveset.resolve(liveset.parse(f.read()), args.performances, args.factory),
                              indent=1, ensure_ascii=False))
         return 0
+
+    if args.cmd == "pcm-coverage":
+        return pcm_coverage(args)
 
     coverage = None
     if args.analog_engine != "surge":
@@ -315,8 +325,37 @@ def _main(argv=None):
 def _pcm_tool(args):
     tool = pcm.find_tool(args.pcm_coverage)
     if not tool:
-        raise SystemExit("--sample-engine auto/pcm needs the engine's pcbench (--pcm-coverage, $PERFCONV_PCBENCH or the PATH)")
+        raise SystemExit("--sample-engine auto/pcm and pcm-coverage need the engine's pcbench (--pcm-coverage, $PERFCONV_PCBENCH or the PATH)")
     return pcm.Coverage(tool)
+
+
+def pcm_coverage(args):
+    """Every sample Part of the inputs through the engine's coverage (as `convert --sample-engine auto` decides it), counted."""
+    coverage = _pcm_tool(args)
+    files = []
+    for a in args.inputs:
+        files += [x for x in open(a[1:]).read().splitlines() if x] if a.startswith("@") else inputs([a])
+    waves = Waves(args.waves, args.user_waves, args.wave_index)
+    parts, errors = [], []
+    for f in files:
+        try:
+            with open(f, "rb") as fh:
+                rep = performance.convert(fh.read(), f, waves, performance.Plugins(), None, None, with_effects=False,
+                                          sample_engine="auto", pcm_coverage=coverage)[0]
+        except Exception as e:  # reported; the count goes on
+            errors.append({"source": f, "error": f"{type(e).__name__}: {e}"})
+            continue
+        parts += [{"source": f, "part": p["part"], "name": p["name"], "engine": p["engine"], "blocked": p["pcm_blocked"]}
+                  for p in rep.parts if "pcm_blocked" in p]
+    s = report.pcm_summary([frozenset(map(report.pcm_reason, p["blocked"])) for p in parts])
+    if args.json:
+        with open(args.json, "w") as fh:
+            json.dump({"performances": len(files), "errors": errors, "summary": s, "parts": parts}, fh, indent=1, ensure_ascii=False)
+    print(f"Performances: {len(files)}  errors: {len(errors)}")
+    for e in errors[:20]:
+        print(f"  error {e['source']}: {e['error']}")
+    print(report.pcm_summary_text(s))
+    return 1 if errors else 0
 
 
 if __name__ == "__main__":

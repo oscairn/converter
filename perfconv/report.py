@@ -1,4 +1,5 @@
 """What a conversion kept, approximated and lost, per performance and per part."""
+import re
 from collections import Counter, defaultdict
 
 from . import pfm
@@ -99,12 +100,15 @@ def summary(reports):
     todo = defaultdict(Counter)
     errors = []
     va_blocked = Counter()
+    pcm = []  # each sample Part's blocking reasons for org.oscairn.pcm (none: covered)
     for r in reports:
         if r.error:
             errors.append({"source": r.source, "error": r.error})
         for p in r.parts:
             parts[(p["engine"], p["target"] or "none")] += 1
             va_blocked.update({b["param"] for b in p.get("va_blocked", [])})
+            if "pcm_blocked" in p:
+                pcm.append(frozenset(pcm_reason(b) for b in p["pcm_blocked"]))
             seen = set()
             for it in p["items"]:
                 k = (it["status"], it["block"].split("[")[0] + ": " + it["param"])
@@ -126,7 +130,41 @@ def summary(reports):
         "approximated": {e: c.most_common() for e, c in sorted(approximated.items())},
         "todo": {e: c.most_common() for e, c in sorted(todo.items())},
         "va_blocked": va_blocked.most_common(),
+        "pcm": pcm_summary(pcm) if pcm else None,
     }
+
+
+# Reasons whose value says which feature it is (a filter type, a box's destination): ranked per value.
+_BY_VALUE = ("fil_type", "xa_control", "boxN_src", "boxN_dst", "boxN_bank", "boxN_curve")
+
+
+def pcm_reason(b):
+    """A blocker as one reason to rank: the engine's parameter id (boxes as boxN_), with the value where it names the feature."""
+    pid = re.sub(r"^box\d+_", "boxN_", b["param"])
+    return f"{pid}={b['value']}" if pid in _BY_VALUE else pid
+
+
+def pcm_summary(parts):
+    """Coverage of sample Parts by org.oscairn.pcm from each Part's set of reasons: parts covered, then each reason with the
+    parts it blocks and the parts it alone blocks (covered if it were built), and the commonest exact combinations."""
+    blocks, alone = Counter(), Counter()
+    for reasons in parts:
+        blocks.update(reasons)
+        if len(reasons) == 1:
+            alone.update(reasons)
+    return {"parts": len(parts), "covered": sum(not r for r in parts),
+            "reasons": sorted(([k, n, alone[k]] for k, n in blocks.items()), key=lambda x: (-x[2], -x[1], x[0])),
+            "combinations": [[sorted(k), n] for k, n in Counter(r for r in parts if len(r) > 1).most_common(10)]}
+
+
+def pcm_summary_text(s, top=25):
+    lines = [f"Sample parts on org.oscairn.pcm: {s['covered']} / {s['parts']} covered; blocking reasons, parts it is the only blocker "
+             "for first (alone / blocks):"]
+    lines += [f"  {a:6} / {n:6}  {k}" for k, n, a in s["reasons"][:top]]
+    if s["combinations"]:
+        lines.append("Commonest combinations of two or more reasons:")
+        lines += [f"  {n:6}  {' + '.join(k)}" for k, n in s["combinations"]]
+    return "\n".join(lines)
 
 
 def summary_text(s, top=25):
@@ -144,4 +182,6 @@ def summary_text(s, top=25):
     if s.get("va_blocked"):
         lines.append(f"Kept on Oscairn Analog by Oscairn VA's coverage: {len(s['va_blocked'])} features; parts blocked, most first:")
         lines += [f"  {n:6}  {name}" for name, n in s["va_blocked"][:top]]
+    if s.get("pcm"):
+        lines.append(pcm_summary_text(s["pcm"], top))
     return "\n".join(lines)

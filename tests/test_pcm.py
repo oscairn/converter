@@ -1,5 +1,7 @@
 """Sample Parts on org.oscairn.pcm (perfconv/pcm.py): the sound's tables, its text and binary forms, the states, the choice."""
 import base64
+import io
+import json
 import hashlib
 import math
 import os
@@ -9,8 +11,9 @@ import tempfile
 import unittest
 import wave
 import zlib
+from contextlib import redirect_stdout
 
-from perfconv import cli, pcm, performance, pfm
+from perfconv import cli, pcm, performance, pfm, report
 from perfconv.waves import Waves
 from tests import fixtures as fx
 
@@ -229,6 +232,37 @@ class Choice(Base):
         finally:
             for k, v in old.items():
                 os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+
+
+class Summary(unittest.TestCase):
+    def test_reasons_are_ranked_by_the_parts_they_alone_block(self):
+        parts = [{"fil_type=1"}, {"fil_type=1", "boxN_dst=50"}, {"boxN_dst=50"}, {"boxN_dst=50"}, {"keyon_delay"}, set()]
+        s = report.pcm_summary([frozenset(x) for x in parts])
+        self.assertEqual((s["parts"], s["covered"]), (6, 1))
+        self.assertEqual(s["reasons"], [["boxN_dst=50", 3, 2], ["fil_type=1", 2, 1], ["keyon_delay", 1, 1]])
+        self.assertEqual(s["combinations"], [[["boxN_dst=50", "fil_type=1"], 1]])
+        self.assertEqual(report.pcm_reason({"param": "box12_dst", "value": 50}), "boxN_dst=50")
+        self.assertEqual(report.pcm_reason({"param": "box12_ratio", "value": 5}), "boxN_ratio")
+
+
+class Command(Base):
+    def test_pcm_coverage_counts_the_inputs_sample_parts(self):
+        tool, src, out = (os.path.join(self.tmp.name, n) for n in ("pcbench", "400001-Performance.pfm", "cov.json"))
+        with open(tool, "w") as f:  # a stand-in: one gap in every sound
+            f.write("#!/bin/sh\necho 'not covered: element 0 fil_type=1: filter types'\necho '1 value(s) not covered'\nexit 1\n")
+        os.chmod(tool, 0o755)
+        with open(src, "wb") as f:
+            f.write(pfm.write(fx.performance(self.part(), fx.part(1, "Kit"))))
+        with open(src + ".list", "w") as f:
+            f.write(src + "\n")
+        with redirect_stdout(io.StringIO()) as printed:
+            self.assertEqual(cli.main(["pcm-coverage", "@" + src + ".list", "--pcm-coverage", tool, "--waves", os.path.join(self.tmp.name, "sfz"),
+                                       "--json", out]), 0)
+        with open(out) as f:
+            s = json.load(f)["summary"]
+        self.assertEqual((s["parts"], s["covered"]), (2, 0))
+        self.assertEqual(s["reasons"], [["Drum Part", 1, 1], ["fil_type=1", 1, 1]])
+        self.assertIn("0 / 2 covered", printed.getvalue())
 
 
 @unittest.skipUnless(os.environ.get("PCBENCH"), "PCBENCH (the engine's pcbench) is not set")
