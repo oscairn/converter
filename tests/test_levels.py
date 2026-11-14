@@ -12,7 +12,11 @@ def db(x):
 
 class Levels(unittest.TestCase):
     def test_measured_volumes(self):
-        self.assertAlmostEqual(levels.part_volume_db(100), -4.13)
+        self.assertAlmostEqual(levels.part_volume_db(100), -4.125)
+        # the law (v / 127)^2 on the 0.375 dB grid, between the measured points too (118 was -1.40 dB)
+        self.assertAlmostEqual(levels.part_volume_db(118), -1.125)
+        for v, want in {16: -36.0, 32: -24.0, 64: -12.0, 80: -7.875, 90: -6.0, 112: -2.25, 120: -1.125, 127: 0.0}.items():
+            self.assertAlmostEqual(levels.part_volume_db(v), want, delta=0.01)
         self.assertAlmostEqual(levels.performance_volume_db(100), -4.50)
         self.assertAlmostEqual(levels.performance_volume_db(127), 0.0)
         self.assertIsNone(levels.part_volume_db(0))
@@ -86,7 +90,7 @@ class InThePerformance(unittest.TestCase):
 
     def test_default_part_at_volume_100_centred(self):
         _, doc = self.convert(fx.performance(fx.part(2)))
-        self.assertAlmostEqual(db(doc["parts"][0]["level"]), -4.13, places=3)  # no pan law at centre
+        self.assertAlmostEqual(db(doc["parts"][0]["level"]), -4.125, places=3)  # no pan law at centre
 
     def test_performance_pan_is_the_masters_balance(self):
         perf = fx.performance(fx.part(2))

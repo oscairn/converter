@@ -2,8 +2,9 @@
 Pan -> the Performance's master level and pan.
 
 Measured on the reference (Octet's plan, decision 69; the Surge fork's plan, tenth session; the
-sfizz fork's plan for sample Parts): Part Volume and Performance Volume are close to
-40 log10(v / 127) dB and add; Performance Volume departs from it near the top. Between the
+sfizz fork's plan for sample Parts): Part Volume is (v / 127)^2 in dB, 40 log10(v / 127), rounded to
+the reference's 0.375 dB grid (every measured point within 0.01 dB, 16 to 120); Performance Volume
+is close to the same law and adds; it departs from it near the top. Between the
 measured values the law is used, moved by the measured departure interpolated between its
 neighbours. Part Pan is equal-power, theta = (pi / 2)(P - 1) / 126, left cos, right sin: centred,
 each side is 3.01 dB below a hard-panned side. Every engine's level was fitted against reference
@@ -19,8 +20,6 @@ taken as a balance, (P - 64) / 63, so centred it changes nothing.
 import math
 
 # dB against 127, measured.
-PART_VOLUME = {1: -84.30, 8: -48.03, 16: -36.03, 24: -28.89, 32: -24.01, 40: -20.26, 48: -16.88, 64: -12.01,
-               80: -7.88, 96: -4.88, 100: -4.13, 104: -3.38, 112: -2.25, 120: -1.13, 127: 0.0}
 PERFORMANCE_VOLUME = {8: -48.80, 16: -36.76, 32: -24.01, 48: -17.25, 64: -12.00, 80: -8.25, 96: -4.87,
                       100: -4.50, 112: -2.62, 120: -1.13, 127: 0.0}
 DRY_LEVEL = {64: -6.02, 100: -2.26, 127: 0.0}
@@ -41,7 +40,7 @@ def _law(v, measured, law):
 
 def part_volume_db(v):
     """None: silent."""
-    return None if v <= 0 else _law(v, PART_VOLUME, lambda x: 40 * math.log10(x / 127))
+    return None if v <= 0 else -0.375 * round(-40 * math.log10(v / 127) / 0.375)
 
 
 def performance_volume_db(v):
