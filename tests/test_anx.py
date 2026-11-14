@@ -161,6 +161,15 @@ class Analog(unittest.TestCase):
             self.assertAlmostEqual(v("a_env1_sustain") ** 2, held, 6)
             self.assertFalse(any(i["param"] == "Amplitude EG Sustain Level" for i in sec["items"]))
 
+    def test_filter_eg_depth_is_half_a_semitone_a_step(self):
+        # Measured on the reference as the plugin's cutoff: 0.5025 semitones a step from 256 at full EG level.
+        p = fx.part(3)
+        fx.set_values(p, ("anx", "filt", 1, "filt"), "anx.filt", Filter_Type=0)
+        for depth, want in ((256, 0.0), (384, 64.32), (128, -64.32), (446, 95.475), (511, 96.0)):
+            fx.set_values(p, ("anx", "filt", 0, "filt"), "anx.filt", Filter_Type=1, Filter_Cutoff_EG_Depth=depth)
+            v, _, _ = convert(p)
+            self.assertAlmostEqual(v("a_filter1_envmod"), want, 3)
+
     def test_mono_fingered_portamento(self):
         p = fx.part(3)
         fx.set_values(p, ("p1",), "part.p1", _={"Mono/Poly Mode": 0})

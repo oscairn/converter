@@ -114,6 +114,11 @@ LFO_PHASE = [0, 30, 45, 60, 90, 120, 135, 150, 180, 210, 225, 240, 270, 300, 315
 # Fade-in time constant (s) at its measured raw values, linear between; under 144 it halves every 16 steps
 # (128 measured as about 0.25 s; the others are too fast to measure).
 FADE_TAU = {144: 0.494, 160: 0.991, 176: 1.981, 192: 3.961, 200: 5.940, 208: 7.919, 214: 10.505}
+# Filter EG depth: semitones of cutoff a step from 256 at full EG level, as the plugin's cutoff (measured on the
+# reference: depths 256-446 at cutoff 384, 96-256 at 1008, and +-48 to +-128 at 400, 640, 800 and 1008 with ten
+# sustain levels; 0.5024-0.5026 in each set, 0.11 semitone RMS, wherever the cutoff stays under about 4 kHz; above
+# that the reference's sweep against the plugin's cutoff is not linear: up to 2 semitones off).
+FEG_DEPTH = 0.5025
 KEY_FOLLOW = [0.0, 1 / 3, 0.5, 2 / 3, 1.0, 2.0]  # Off, 1/3, 1/2, 2/3, 1, 2 octaves per octave
 # Unison spread: the far-side position x for spread 1-15 (plan 10, sixth session).
 SPREAD = [0, 0, 0.132, 0.132, 0.186, 0.261, 0.291, 0.342, 0.385, 0.439, 0.486, 0.527, 0.584, 0.624, 0.675, 0.717]
@@ -404,10 +409,9 @@ def build(a, pb, section, portamento_master, name):
             if res and t not in (4, 8):
                 add(section, APPROXIMATED, f.label, "Filter Resonance", "resonance curve recorded but not fitted (plan 10, fourth session)", res)
             depth = f["Filter Cutoff EG Depth"] - 256
-            # +4800 cents moved the reference by 51.2 semitones (plan 10, fourth session).
-            patch.set(p + "envmod", max(-96, min(96, depth * 0.5 * 51.2 / 48)))
+            patch.set(p + "envmod", max(-96, min(96, depth * FEG_DEPTH)))
             if depth:
-                add(section, APPROXIMATED, f.label, "Filter Cutoff EG Depth", "depth scale from one measurement", depth)
+                add(section, APPROXIMATED, f.label, "Filter Cutoff EG Depth", "depth law measured where the cutoff stays under about 4 kHz", depth)
             kf = f["Filter Cutoff Key Follow"]
             patch.set(p + "keytrack", min(1.0, KEY_FOLLOW[min(kf, 5)]))
             if kf == 5:

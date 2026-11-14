@@ -423,7 +423,7 @@ class Common(unittest.TestCase):
 class FilterEgDepth(unittest.TestCase):
     """Boxes on an AN-X Part's Filter1-2 Cutoff EG Depth (143). Law, measured on the reference: the box adds
     1.5 x ratio x c(x) raw steps (0-511, centred on 256) to the depth; the plugin's `envmod` is the static law
-    (raw - 256) x 0.5 x 51.2 / 48 semitones, -96..96."""
+    (raw - 256) x 0.5025 semitones, -96..96."""
 
     def part(self, depth=256, ftype=1):
         p = fx.part(3)
@@ -433,7 +433,7 @@ class FilterEgDepth(unittest.TestCase):
 
     @staticmethod
     def env(raw):
-        return max(-96.0, min(96.0, (raw - 256) * 0.5 * 51.2 / 48))
+        return max(-96.0, min(96.0, (raw - 256) * 0.5025))
 
     @staticmethod
     def semis(f):

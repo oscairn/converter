@@ -24,7 +24,7 @@ through zero (the vibrato inverted) is held at none on the inverted side, report
 """
 import math
 
-from .anx import TABLES, lfo, pitch_depth
+from .anx import FEG_DEPTH, TABLES, lfo, pitch_depth
 from .controls import fit_curve, offset, summed_target
 from .report import APPROXIMATED, add
 from .surge import MS
@@ -88,10 +88,10 @@ class Boxes:
                         name = f"a_filter{n}_cutoff"
                         m = self.maps.setdefault(name, {"dst": dst, "raw0": raw, "range": CUTOFF, "boxes": [],
                                                          "f": lambda r, t=table, s=shift: _interp(TABLES[t]["values"], r) + s})
-                    else:  # anx.build's static law: +4800 cents of depth moved the reference by 51.2 semitones
+                    else:  # anx.build's static law
                         name = f"a_filter{n}_envmod"
                         m = self.maps.setdefault(name, {"dst": dst, "raw0": depth, "range": ENVMOD, "boxes": [],
-                                                         "f": lambda r: max(-96.0, min(96.0, (r - 256) * 0.5 * 51.2 / 48))})
+                                                         "f": lambda r: max(-96.0, min(96.0, (r - 256) * FEG_DEPTH))})
                     m["boxes"].append((control, x, ratio, bipolar, label))
         else:
             for n, raw, audible, sw in self.oscillators:
