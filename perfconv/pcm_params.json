@@ -1,4 +1,4 @@
-{"source": "oscairn/sampler core/params.inc, core/partparams.inc (AGPL-3.0-or-later)", "commit": "7492a4c", "plugin": "0.7.0", "element_sha256": "f36560365c161b6092271b6f541402ee7bd5e2c617fac629f823918b0158603f", "part_sha256": "9afc56f037befc098f5630827a00e43f393b7a6b17bd168a7fe1d074180deda2", "element": [
+{"source": "oscairn/sampler core/params.inc, core/partparams.inc (AGPL-3.0-or-later)", "commit": "715b3e1", "plugin": "0.8.0", "element_sha256": "f36560365c161b6092271b6f541402ee7bd5e2c617fac629f823918b0158603f", "part_sha256": "9afc56f037befc098f5630827a00e43f393b7a6b17bd168a7fe1d074180deda2", "element": [
 ["ampeg_initial_level", 0, 127, 0],
 ["ampeg_attack", 0, 127, 0],
 ["ampeg_attack_level", 0, 127, 127],

@@ -237,23 +237,23 @@ class Choice(Base):
         self.assertEqual((sec["target"], sec["pcm_blocked"]), ("Oscairn Sampler (preview)", []))
         self.assertEqual(ns.plugin_id, pcm.PLUGIN_ID)
         lines = ns.state.decode().split("\n")
-        self.assertEqual(lines[0], "oscairn-pcm-state 2")
+        self.assertEqual(lines[0], "oscairn-pcm-state 3")
         shell = lines[1].split(" ")
         self.assertEqual(shell[1:15], ["1", "0", "64"] + ["0.500488758"] * 8 + ["0", "0", "0"])
         self.assertEqual(shell[15:26], ["0"] * 11)
-        self.assertEqual(shell[26:28], ['""', '""'])  # every reference is an id: no base asset
-        blob = base64.b64decode(shell[28])
+        self.assertEqual(shell[26:29], ["0", '""', '""'])  # the Output Bus (Main), then every reference is an id: no base asset
+        blob = base64.b64decode(shell[29])
         self.assertEqual((blob[:4], struct.unpack_from("<H", blob, 4)[0]), (b"OPCM", 1))  # sound format 1 is the only one
         node = doc["nodes"][0]
         self.assertEqual(node["assets"], [])  # the plugin reports its dependencies, sample:<id> and waveform:<id>
         self.assertEqual([re.fullmatch(r"(Samples/[0-9a-f]{64}\.osp|Waveforms/[0-9a-f]{64}\.owf)", a) is not None for a in assets], [True] * 3)
         self.assertEqual([a.split("/")[0] for a in assets], ["Samples", "Samples", "Waveforms"])
-        self.assertEqual(node["plugin"]["version"], "0.7.0")
+        self.assertEqual(node["plugin"]["version"], "0.8.0")
 
     def test_a_build_with_its_own_contexts_gets_the_contexts_snapshot(self):
         _, ns, _, _ = self.convert(self.part(), contexts=True)
         lines = ns.state.decode().split("\n")
-        self.assertEqual(lines[0], "oscairn-pcm-contexts/2")
+        self.assertEqual(lines[0], "oscairn-pcm-contexts/3")
         self.assertTrue(lines[1].startswith('1 "Keys" 1 0 64 0.5004887580871582 '))
         self.assertEqual(lines[2:], ["0"] * 7 + ["0 " * 16, ""])
 
@@ -550,7 +550,7 @@ class TheEngine(Base):
         fx.set_values(p, ("ctrlbox", 0), "part.ctrlbox", Controller_Set_Switch=1, Controller_Set_Source=1, Controller_Set_Destination=57)
         self.assertEqual([(b["param"], b["fix"]) for b in self.convert(p, coverage=cov)[0].parts[0]["pcm_blocked"]],
                          [("plfo_dst1", "part LFO slot 1 left out (depth 0, its depth boxes too)")])
-        rep, ns, _, _ = self.convert(self.part(filter={"Filter Type": 13}), coverage=cov)  # DualLPF: still not built by 0.7.0
+        rep, ns, _, _ = self.convert(self.part(filter={"Filter Type": 13}), coverage=cov)  # DualLPF: still not built by 0.8.0
         self.assertEqual([(b["param"], b["value"], b["fix"]) for b in rep.parts[0]["pcm_blocked"]], [("fil_type", 13, "played as type 0 (low-pass)")])
         self.assertEqual(ns.plugin_id, pcm.PLUGIN_ID)
 

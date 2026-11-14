@@ -38,7 +38,7 @@ from . import awm2, oscairn, pfm
 PLUGIN_ID = "org.oscairn.pcm"
 PLUGIN_FILE = "oscairn-pcm.clap"
 CONTEXTS = 8  # the plugin's sound contexts: its snapshot has a line for each
-HEADER, SNAPSHOT = "oscairn-pcm-state 2", "oscairn-pcm-contexts/2"
+HEADER, SNAPSHOT = "oscairn-pcm-state 3", "oscairn-pcm-contexts/3"
 POLYPHONY = 64  # the shell's default
 DESTINATIONS = 11  # parameters 14-24, the box destinations: offsets, 0 here
 MOD_WHEEL, ELFO = 1, {64: "elfo_pitch_ratio", 65: "elfo_amp_ratio"}  # the mod wheel's element LFO boxes are element ratios
@@ -503,8 +503,8 @@ def to_v1(snd, waves, packs):
 
 def _shell(knobs, precision, ribbon=0.0):
     """The shell's values as it writes them (C++ stream of a float, `precision` digits): Level, Pan, Polyphony Limit, the 8
-    knobs at the sound's own values (raw / 1023), the ribbon (`ribbon`, 0..1), the two switches (off), the box destinations."""
-    vals = (1, 0, POLYPHONY, *(k / 1023 for k in knobs), ribbon, 0, 0, *[0] * DESTINATIONS)
+    knobs at the sound's own values (raw / 1023), the ribbon (`ribbon`, 0..1), the two switches (off), the box destinations, the Output Bus (0, Main: the host sets it)."""
+    vals = (1, 0, POLYPHONY, *(k / 1023 for k in knobs), ribbon, 0, 0, *[0] * DESTINATIONS, 0)
     return " ".join(f"{struct.unpack('f', struct.pack('f', x))[0]:.{precision}g}" for x in vals)
 
 
