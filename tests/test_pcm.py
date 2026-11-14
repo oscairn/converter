@@ -488,7 +488,11 @@ class Archive(Base):
             names = [i.filename for i in infos]
             self.assertEqual(names[0], "library.json")
             self.assertEqual(names[1:], [f"Samples/{ids[n]}.osp" for n in "abc"] + [f"Waveforms/{ids[n]}.owf" for n in "wd"] +
-                             ["Performances/P.oscairn/performance.json"])
+                             ["Performances/P.oscairn/performance.json",
+                              "Types/org.oscairn.sample-types/sample.json", "Types/org.oscairn.sample-types/waveform.json"])
+            # the host's types, declared and named, so a device without the types package installs it
+            self.assertEqual(json.loads(z.read("Types/org.oscairn.sample-types/waveform.json"))["folder"], "Waveforms")
+            self.assertEqual(manifest["dependencies"], {"assets": [], "packages": [{"id": "org.oscairn.sample-types", "version": "1.0.0"}]})
             self.assertTrue(all(i.compress_type == zipfile.ZIP_DEFLATED for i in infos))
             self.assertLess(next(i for i in infos if i.filename.startswith("Samples/")).compress_size, 1000)
             for n, sha in manifest["files"].items():  # each listed with its SHA-256 like any file
@@ -497,6 +501,9 @@ class Archive(Base):
         self.assertNotIn("assets", manifest)
         self.assertFalse(any(n.startswith("Assets/") for n in names))
         self.assertTrue(all(re.fullmatch(r"(Samples|Waveforms)/[0-9a-f]{64}\.(osp|owf)", n) for n in names if n.startswith(("Samples/", "Waveforms/"))))
+        plain = oscairn.write_archive(path, "lib-id", "Lib", root, [("performance", "0123456789abcdef", "Lead", "Performances/P.oscairn")])
+        self.assertNotIn("dependencies", plain)  # no samples, no types
+        self.assertEqual(list(plain["files"]), ["Performances/P.oscairn/performance.json"])
 
     def test_the_command_writes_the_packs_first_without_node_assets(self):
         tool, packer, src = (os.path.join(self.tmp.name, n) for n in ("pcbench", "samplepack", "400001-Performance.pfm"))

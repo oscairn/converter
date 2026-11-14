@@ -271,6 +271,14 @@ def _item_files(root, item_path, packs=()):
 # dependencies as `sample:<id>`, `waveform:<id>`). The device installs in entry order: every sample, grouped by sound
 # in the order the sound uses them, then every waveform, then the other files, sorted. Defined once here.
 SAMPLES, WAVEFORMS = "Samples/", "Waveforms/"
+# Those two item types, as the host's types package org.oscairn.sample-types declares them (Oscairn's
+# core/control/types/org.oscairn.sample-types/, byte for byte): an archive holding either declares them and names
+# the package, as the host's own export does, so a device that lacks the package still installs it.
+SAMPLE_TYPES = {f"Types/org.oscairn.sample-types/{kind}.json": (
+    f'{{"format": "oscairn.type", "version": 1, "id": "org.oscairn.sample-types.{kind}", "name": "{kind.title()}", "plural": "{folder}",\n'
+    f' "recognize": {{"extensions": [".{ext}"]}}, "storage": "content", "folder": "{folder}", "identity": "content", "handler": "{kind}", "fields": []}}\n').encode()
+    for kind, folder, ext in (("sample", "Samples", "osp"), ("waveform", "Waveforms", "owf"))}
+SAMPLE_TYPES_PACKAGE = {"id": "org.oscairn.sample-types", "version": "1.0.0"}
 
 
 def _in_order(paths):
@@ -352,13 +360,17 @@ def write_archive(path, library_id, name, root, items, plugins=None, packer=None
     rel = _in_order([f for it in items for f in _item_files(root, it[3], (packs or {}).get(it[3], ()))])
     used = _used(root, items)
     packed, builds = packer(used) if packer else _plugin_entries(used, plugins)
+    types = SAMPLE_TYPES if any(r.startswith((SAMPLES, WAVEFORMS)) for r in rel) else {}
     files = {r: _sha256_file(os.path.join(root, r)) for r in rel}
+    files.update({r: hashlib.sha256(t).hexdigest() for r, t in types.items()})
     files.update({r: _sha256_file(f) for r, f in builds.items()})
     manifest = {"format": "oscairn.library", "version": LIBRARY_VERSION, "id": library_id, "name": name,
                 "kind": "library",
                 "items": [{"kind": k, "id": i, "name": n, "path": p, **({"signatures": []} if k == "setlist" else {})}
                           for k, i, n, p in items],
                 "plugins": packed, "files": files}
+    if types:
+        manifest["dependencies"] = {"assets": [], "packages": [SAMPLE_TYPES_PACKAGE]}
     hints = repositories(used) if repositories else []
     if hints:
         manifest["pluginRepositories"] = hints
@@ -374,7 +386,10 @@ def write_archive(path, library_id, name, root, items, plugins=None, packer=None
     tmp = path + ".tmp"
     with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr(zipfile.ZipInfo("library.json", _EPOCH), text, zipfile.ZIP_DEFLATED)
-        for r, f in [(r, os.path.join(root, r)) for r in rel] + list(builds.items()):
+        for r, f in [(r, os.path.join(root, r)) for r in rel] + list(types.items()) + list(builds.items()):
+            if isinstance(f, bytes):
+                z.writestr(zipfile.ZipInfo(r, _EPOCH), f, zipfile.ZIP_DEFLATED)
+                continue
             entry = zipfile.ZipInfo.from_file(f, r)
             entry.date_time, entry.compress_type = _EPOCH, zipfile.ZIP_DEFLATED
             with open(f, "rb") as src, z.open(entry, "w") as dst:
