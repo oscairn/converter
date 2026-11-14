@@ -39,6 +39,17 @@ class Analog(unittest.TestCase):
         self.assertAlmostEqual(v("a_filter1_cutoff"), anx.TABLES["cutoffLp12"]["values"][600], 5)
         self.assertEqual(v("a_filter2_type"), 0)
 
+    def test_lpf24_cutoff_matches_the_reference(self):
+        # The reference's LPF24 at these raw cutoffs, as the plugin's cutoff (semitones) whose saw spectrum matches
+        # it best at keys 48, 60 and 72 (the plugin's own table was up to 2.7 semitones sharp above raw 780).
+        p = fx.part(3)
+        fx.set_values(p, ("anx", "filt", 1, "filt"), "anx.filt", Filter_Type=0)
+        for raw, want in ((300, -40.21), (500, -13.02), (700, 16.04), (860, 39.21), (948, 55.41), (1020, 63.39)):
+            fx.set_values(p, ("anx", "filt", 0, "filt"), "anx.filt", Filter_Type=1, Filter_Cutoff=raw)
+            v, _, sec = convert(p)
+            self.assertAlmostEqual(v("a_filter1_cutoff"), want, delta=0.35)
+            self.assertFalse(any(i["param"] == "Filter Cutoff" for i in sec["items"]))
+
     def test_hpf24_is_hp24_clean(self):
         # HP 24 dB Clean with its own table (the Surge fork's plan, fourteenth session)
         p = fx.part(3)

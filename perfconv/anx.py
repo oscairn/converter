@@ -13,7 +13,8 @@ Voltage Drift (segment drift pitch, offset and cutoff).
 
 Measured for the converter (not in the plan's tables): the Oscillator Pitch cents law (PITCH_CENTS) and the
 Pitch LFO depth law (PITCH_DEPTH: half the pitch EG depth's cents each way, whatever the wave) and the filter
-EG's sustained offset (the depth times the sustain level / 511). The pitch
+EG's sustained offset (the depth times the sustain level / 511) and a correction to the LPF24 cutoff table
+(LP24_CUTOFF_FIX). The pitch
 LFO is built on voice LFO 1 with its routings to the oscillators' pitch (`lfo` sets any voice LFO from an
 LFO block's raw values: the filter, amplitude, oscillator and modifier LFOs can use it). Controller boxes on
 the filters' cutoff and the pitch LFO's depth are anxcontrols.py's (its docstring has their law).
@@ -125,6 +126,14 @@ MODERN = 8  # Surge oscillator type
 # (8-32 average 5 ms); index 0 is 2.0 ms. Index 96 is the table's first value.
 SHORT_ATTACK = {0: -6.601, 40: -4.590, 48: -4.396, 56: -3.921, 64: -3.518, 72: -3.352, 80: -2.942, 88: -2.396,
                 96: -2.053}
+# LPF24 cutoff: the converter's correction (semitones) to the plugin's cutoffLp24, linear between these raw values
+# and held past the ends. Measured: a saw at keys 48, 60 and 72 through the reference's LPF24 (resonance 0, EG depth
+# 256, key follow off), its harmonics up to 19 kHz matched to the plugin's LPF24 swept in cutoff with the level held
+# at the pass band's; the mean of the three keys (the same within 0.05 semitone up to raw 740). Above 740 the two
+# filters' shapes differ: the best match is 1-3 dB RMS at raw 820-900 and the keys spread up to 1.7 semitones at 860.
+LP24_CUTOFF_FIX = {300: -1.62, 320: 0.35, 340: 0.45, 380: 0.14, 420: 0.25, 460: 0.22, 500: 0.18, 540: 0.18, 580: 0.15,
+                   620: 0.07, 660: 0.02, 700: -0.08, 740: -0.11, 764: -0.22, 788: -0.49, 812: -1.03, 836: -1.76,
+                   860: -2.66, 884: -1.66, 908: -1.26, 932: -1.09, 956: -1.14, 980: -1.63, 1004: -2.26, 1020: -2.36}
 
 
 def table(name, index, section, label, key):
@@ -152,6 +161,11 @@ def _knots(table_, x):
     lo = max(k for k in keys if k <= x)
     t = 0 if hi == lo else (x - lo) / (hi - lo)
     return tuple(a + (b - a) * t for a, b in zip(table_[lo], table_[hi]))
+
+
+_fix = {k: (v,) for k, v in LP24_CUTOFF_FIX.items()}
+TABLES["cutoffLp24"]["values"] = [v + _knots(_fix, i)[0] for i, v in enumerate(TABLES["cutoffLp24"]["values"])]
+TABLES["cutoffLp24"]["checked"] = [300, 1020]
 
 
 def _gain(gains, raw):
