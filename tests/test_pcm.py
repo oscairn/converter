@@ -163,8 +163,19 @@ class Mapping(Base):
         fx.set_values(p, ("ctrlbox", 21), "part.ctrlbox", Controller_Set_Switch=1, Controller_Set_Destination=50)  # the host's: no block
         _, blockers, _ = self.sound(p)
         self.assertEqual([(b["param"], b["value"], b["status"]) for b in blockers],
-                         [("Detune", 130, "dropped"), ("Part Filter Cutoff Frequency", 6, "dropped"), ("Controller Set 17-32", 21, "dropped"),
-                          ("Velocity Cross Fade", 10, "dropped")])
+                         [("Detune", 130, "dropped"), ("Controller Set 17-32", 21, "dropped"), ("Velocity Cross Fade", 10, "dropped")])
+
+    def test_the_part_lfo_and_the_offsets_the_engine_applies_are_written(self):
+        p = self.part(pitch={"Random Pitch Depth": 9, "Pitch Velocity Sensitivity": 70}, filter={"Part LFO Destination 2 Depth Ratio": 50})
+        fx.set_values(p, ("lfo",), "part.lfo", LFO_Depth_1=20, LFO_Wave=3, User_LFO_Step_Value_4=70)
+        fx.set_values(p, ("p2",), "part.p2", Filter_Cutoff_Frequency=70, FEG_Depth=60)
+        snd, blockers = pcm.build(p, self.waves, {"FEG Depth": 1}, 0)
+        self.assertEqual(blockers, [])
+        part, e = snd["part"], snd["elements"][0]
+        self.assertEqual((part["plfo_depth1"], part["plfo_wave"], part["plfo_user_step4"], part["part_cutoff"], part["part_feg_depth"]),
+                         (20, 3, 6, 6, -3))  # the Performance's FEG Depth offset added: -4 + 1
+        self.assertEqual((e["pitch_random"], e["pitch_velsens"], e["plfo_ratio2"]), (9, 6, 50))
+        self.assertEqual(e["fil_cutoff"], pfm.decode(p["elements"][0]["filter"], "el.filter")["Filter Cutoff Frequency"])  # not folded
 
     def test_what_the_engine_does_not_cover_is_neutralised(self):
         p = fx.part(0, "Keys", elements=6)
@@ -213,7 +224,7 @@ class Choice(Base):
         node = doc["nodes"][0]
         self.assertEqual([a["library"] for a in node["assets"]], ["test", "test"])
         self.assertEqual(sorted(os.path.basename(f) for f in assets.values()), ["high.wav", "low.wav"])
-        self.assertEqual(node["plugin"]["version"], "0.4.0")
+        self.assertEqual(node["plugin"]["version"], "0.5.0")
 
     def test_a_build_with_its_own_contexts_gets_the_contexts_snapshot(self):
         _, ns, _, _ = self.convert(self.part(), contexts=True)
@@ -446,6 +457,12 @@ class TheEngine(Base):
         rep, ns, _, _ = self.convert(p, coverage=cov)
         self.assertEqual(rep.parts[0]["pcm_blocked"], [])
         self.assertEqual(ns.plugin_id, pcm.PLUGIN_ID)
+        p = self.part(filter={"Filter Type": 0}, pitch={"Random Pitch Depth": 9})  # 0.5.0: the part LFO, offsets, random pitch
+        fx.set_values(p, ("p2",), "part.p2", Filter_Cutoff_Frequency=70)
+        self.assertEqual(self.convert(p, coverage=cov)[0].parts[0]["pcm_blocked"], [])
+        fx.set_values(p, ("lfo",), "part.lfo", LFO_Depth_1=20)  # its slot 1 at destination 2, which 0.5.0 does not move yet
+        self.assertEqual([(b["param"], b["fix"]) for b in self.convert(p, coverage=cov)[0].parts[0]["pcm_blocked"]],
+                         [("plfo_dst1", "part LFO slot 1 left out (depth 0)")])
         rep, ns, _, _ = self.convert(self.part(filter={"Filter Type": 1}), coverage=cov)
         self.assertEqual([(b["param"], b["value"], b["fix"]) for b in rep.parts[0]["pcm_blocked"]], [("fil_type", 1, "played as type 0 (low-pass)")])
         self.assertEqual(ns.plugin_id, pcm.PLUGIN_ID)

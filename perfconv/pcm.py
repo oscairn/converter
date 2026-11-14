@@ -90,18 +90,31 @@ ELEMENT_KEYS = [(b, k, op.removeprefix("oscairn_"), off) for b, k, op, off in aw
     ("filter", "LFO Fade In Time", "elfo_fade", 0)] + \
     [("filter", f"Filter Cutoff Scaling Break Point {n}", f"fil_scaling_key{n}", 0) for n in range(1, 5)] + \
     [("filter", f"Filter Cutoff Scaling Offset {n}", f"fil_scaling_offset{n}", 128) for n in range(1, 5)] + \
-    [("e1", f"Controller Set {n} Switch", f"box_sw{n}", 0) for n in range(1, 17)]
+    [("e1", f"Controller Set {n} Switch", f"box_sw{n}", 0) for n in range(1, 17)] + \
+    [("filter", "Part LFO Phase Offset +0, +90, +120,", "plfo_phase_offset", 0), ("filter", "Filter Resonance Velocity Sensitivity", "fil_res_velsens", 64),
+     ("pitch", "Pitch Velocity Sensitivity", "pitch_velsens", 64), ("pitch", "Random Pitch Depth", "pitch_random", 0)] + \
+    [("filter", f"Part LFO Destination {n} Depth Ratio", f"plfo_ratio{n}", 0) for n in (1, 2, 3)] + \
+    [("e1", f"LFO Box{n} Switch", f"plfo_box_sw{n}", 0) for n in (1, 2, 3)]
+# The part LFO (part.lfo; its tempo sync is in part.p1): (block, key, id, offset).
+PART_LFO = [("lfo", "LFO Wave", "plfo_wave", 0), ("lfo", "LFO Speed", "plfo_speed", 0), ("lfo", "LFO Phase", "plfo_phase", 0),
+            ("p1", "LFO Tempo Sync", "plfo_tempo_sync", 0), ("lfo", "LFO Tempo Speed", "plfo_tempo_speed", 0),
+            ("lfo", "LFO Delay Time", "plfo_delay", 0), ("lfo", "LFO Fade In Time", "plfo_fade_in", 0), ("lfo", "LFO Hold Time", "plfo_hold", 0),
+            ("lfo", "LFO Fade Out Time", "plfo_fade_out", 0), ("lfo", "LFO Key On Reset", "plfo_keyon_reset", 0),
+            ("lfo", "User LFO Cycle", "plfo_user_cycle", 0), ("lfo", "User LFO Slope", "plfo_user_slope", 0),
+            ("lfo", "Part LFO Random Speed Depth", "plfo_random_speed", 0)] + \
+    [("lfo", f"LFO {k} {n}", f"plfo_{pid}{n}", 0) for n in (1, 2, 3) for k, pid in (("Destination", "dst"), ("Depth", "depth"))] + \
+    [("lfo", f"User LFO Step Value {n}", f"plfo_user_step{n}", 64) for n in range(1, 17)]
+# The Part offsets the engine applies itself (part.p2 and the Performance's, -64..+63): Part offset key -> id.
+PART_OFFSET_IDS = {"Filter Cutoff Frequency": "part_cutoff", "Filter Resonance/ Width": "part_resonance", "FEG Depth": "part_feg_depth"}
 # Element values the format has no place for, at the value that changes nothing (the engine's docs/coverage.md: "no").
 BLOCKED_ELEMENT = {("osc", "Random Pan Depth"): 0, ("osc", "Alternate Pan Depth"): 64, ("osc", "Scaling Pan Depth"): 64,
-                   ("osc", "Velocity Cross Fade"): 0, ("pitch", "Pitch Velocity Sensitivity"): 64, ("pitch", "Random Pitch Depth"): 0,
-                   ("pitch", "Fine Tune Key Follow Scaling Sensitivity"): 64, ("filter", "Filter Resonance Velocity Sensitivity"): 64}
+                   ("osc", "Velocity Cross Fade"): 0, ("pitch", "Fine Tune Key Follow Scaling Sensitivity"): 64}
 # Part values likewise: block, key, the neutral value.
-BLOCKED_PART = [("p3", "Detune", 128), ("p3", "Micro Tuning Scale", 0), ("p1", "Element Pan Switch", 1)] + \
-    [("lfo", f"LFO Depth {n}", 0) for n in (1, 2, 3)]
+BLOCKED_PART = [("p3", "Detune", 128), ("p3", "Micro Tuning Scale", 0), ("p1", "Element Pan Switch", 1)]
 # Part values the sound holds (read when the Part goes to the engine).
 PART_READ = [("p1", "Mono/Poly Mode"), ("p1", "Portamento Switch"), ("p3", "Pitch Bend Range Upper"), ("p3", "Pitch Bend Range Lower"),
              ("p3", "Portamento Time"), ("p2", "Velocity Sensitivity Depth"), ("p2", "Velocity Sensitivity Offset")] + \
-    [(b, k) for b, k, _ in BLOCKED_PART]
+    [(b, k) for b, k, _ in BLOCKED_PART] + [(b, k) for b, k, _, _ in PART_LFO] + [("p2", k) for k in PART_OFFSET_IDS]
 
 
 def references(files, library):
@@ -139,15 +152,13 @@ def build(p, waves, offsets, portamento_master):
                 block(key, by[b][key], "not in the engine's sound format", "the element pans centred, as the switch does", APPROXIMATED)
             else:
                 block(key, by[b][key], "not in the engine's sound format")
-    steps = {k: p2[k] - 64 + offsets.get(k, 0) for k in (*awm2.PART_OFFSETS, *awm2.UNKNOWN_STEP)}
-    for k in awm2.UNKNOWN_STEP:
-        if steps[k]:
-            block("Part " + k, steps[k], "a Part offset whose step on sample Parts is not known", "left out (not guessed)")
+    steps = {k: p2[k] - 64 + offsets.get(k, 0) for k in (*awm2.PART_OFFSETS, *PART_OFFSET_IDS)}
     boxes = [pfm.decode(b, "part.ctrlbox") for b in p["ctrlbox"]]
     part = {"bend_up": p3["Pitch Bend Range Upper"] - 64, "bend_down": p3["Pitch Bend Range Lower"] - 64,
             "mono": int(p1["Mono/Poly Mode"] == 0),
             "portamento": p3["Portamento Time"] if p1["Portamento Switch"] and portamento_master else 0,
-            "vel_depth": p2["Velocity Sensitivity Depth"], "vel_offset": p2["Velocity Sensitivity Offset"]}
+            "vel_depth": p2["Velocity Sensitivity Depth"], "vel_offset": p2["Velocity Sensitivity Offset"],
+            **{pid: by[b][key] - off for b, key, pid, off in PART_LFO}, **{pid: steps[k] for k, pid in PART_OFFSET_IDS.items()}}
     for n, b in enumerate(boxes[16:], 17):
         if b["Controller Set Switch"] and b["Controller Set Destination"] not in HOST:
             block("Controller Set 17-32", n, "the engine's sound holds controller boxes 1-16")
@@ -260,7 +271,7 @@ def fix(snd, gaps):
     ("fix", "status"): a filter type it does not build plays as type 0 when it is a low-pass type (LOW_PASS), else thru;
     a box is left out; Legato elements play as Normal, of Cycle and Random elements the first of each element group
     plays, A.SW Off elements play as Normal and A.SW 1/2 On elements are left out (the switches rest off); a region is left
-    out; any other value goes to the engine's default."""
+    out; a part LFO destination slot it does not move gets depth 0; any other value goes to the engine's default."""
     gone, chosen = set(), set()
     for g in gaps:
         e, pid, value = g.get("element"), g["param"], g["value"]
@@ -283,6 +294,9 @@ def fix(snd, gaps):
                 chosen.add((value, el["element_group"]))
                 el["xa_control"] = 0
                 g["fix"], g["status"] = f"element {snd['numbers'][e]} plays as Normal", APPROXIMATED
+        elif re.match(r"plfo_dst\d$", pid):  # a destination slot it does not move: the slot's depth to 0
+            snd["part"]["plfo_depth" + pid[-1]] = 0
+            g["fix"], g["status"] = f"part LFO slot {pid[-1]} left out (depth 0)", DROPPED
         elif pid == "region":
             snd["regions"][value] = None
             g["fix"], g["status"] = "region left out", DROPPED

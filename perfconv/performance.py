@@ -57,11 +57,11 @@ class Plugins:
 
 
 DEFAULT_VERSION = "0.1.0"  # for an engine whose build is not here, or not loadable on this machine
-RELEASED = {anx.PLUGIN_ID: "0.2.0", awm2.PLUGIN_ID: "0.6.0", va.PLUGIN_ID: "0.6.0", pcm.PLUGIN_ID: "0.4.0"}  # engines whose current release is past DEFAULT_VERSION
+RELEASED = {anx.PLUGIN_ID: "0.2.0", awm2.PLUGIN_ID: "0.6.0", va.PLUGIN_ID: "0.6.0", pcm.PLUGIN_ID: "0.5.0"}  # engines whose current release is past DEFAULT_VERSION
 # The plugin versions whose formats the converter writes, by series (0.x: a new minor version may
 # change them): --published takes the newest published release in its plugin's series.
 SUPPORTED = {fmx.PLUGIN_ID: "0.5", anx.PLUGIN_ID: "0.4", awm2.PLUGIN_ID: "0.8", arp.PLUGIN_ID: "0.1", va.PLUGIN_ID: "0.6.0",
-             pcm.PLUGIN_ID: "0.4.0",
+             pcm.PLUGIN_ID: "0.5.0",
              effects.EQ: "0.1", effects.DELAY: "0.2", effects.DYNAMICS: "0.2", effects.REVERB: "0.5",
              effects.TREMOLO_ROTARY: "0.2"}
 PLUGIN_FILES = {fmx.PLUGIN_ID: "oscairn-fm.clap", anx.PLUGIN_ID: "oscairn-analog.clap", arp.PLUGIN_ID: arp.PLUGIN_FILE,
@@ -268,7 +268,9 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
                 add(sec, b["status"], f"pcm.el[{b['number']}]" if "number" in b else "pcm", b["param"], f"{b['why']}; {b['fix']}", b["value"])
             for block, key in pcm.PART_READ:  # the sound holds them (or they are neutral: pcm.BLOCKED_PART)
                 pb[block].skip(key)
-            awm2.part_offsets(p2, offsets, sec)  # added to the elements' values as on the sfizz path; reports them
+            for k in awm2.PART_OFFSETS:  # added to the elements' values as on the sfizz path (the engine has the others)
+                if p2[k] - 64 + offsets.get(k, 0):
+                    add(sec, APPROXIMATED, "part.p2", k, "with the Performance's: added in steps of one, not measured", p2.peek(k) - 64 + offsets.get(k, 0))
             taken = pcm.engine_boxes(p)  # the boxes in the sound; their parameter sources are the plugin's parameters
             boxes = controls.Part(sec, p["ctrlbox"], p2, [], None, None, level_of, switches=fx_switches,
                                   handled={(src, dst) for _, src, dst in taken})
