@@ -100,7 +100,7 @@ def summary(reports):
     todo = defaultdict(Counter)
     errors = []
     va_blocked, va_parts = Counter(), []  # features neutralised for Oscairn VA; each VA Part's count of them
-    pcm, host, mute = [], [], []  # each sample Part's reasons for org.oscairn.pcm (none: covered), missing host targets, why muted
+    pcm, host, mute, v1 = [], [], [], []  # each sample Part's reasons for org.oscairn.pcm (none: covered), missing host targets, why muted
     for r in reports:
         if r.error:
             errors.append({"source": r.source, "error": r.error})
@@ -113,6 +113,8 @@ def summary(reports):
                 pcm.append(frozenset(pcm_reason(b) for b in p["pcm_blocked"]))
                 host.append(p.get("pcm_host_missing", ()))
                 mute.append(p.get("pcm_unplayable"))
+            if "pcm_v1" in p:
+                v1.append(p["pcm_v1"])
             seen = set()
             for it in p["items"]:
                 k = (it["status"], it["block"].split("[")[0] + ": " + it["param"])
@@ -136,6 +138,7 @@ def summary(reports):
         "va_blocked": va_blocked.most_common(),
         "va": {"parts": len(va_parts), "covered": va_parts.count(0)},
         "pcm": pcm_summary(pcm, host, mute) if pcm else None,
+        "pcm_v1": pcm_v1_summary(v1) if v1 else None,
     }
 
 
@@ -183,6 +186,24 @@ def pcm_summary_text(s, top=25):
     return "\n".join(lines)
 
 
+def pcm_v1_summary(parts):
+    """Sound format 1 over the Parts that have it ({"waveforms", "findings", "samples"} each): distinct samples and
+    waveforms, the packs' bytes against the loose files', the waveforms most sounds share, the findings by kind."""
+    samples = {path: (osp, loose) for p in parts for path, osp, loose in p["samples"]}
+    shared = Counter(w for p in parts for w in set(p["waveforms"]))
+    return {"samples": len(samples), "osp_bytes": sum(o for o, _ in samples.values()), "loose_bytes": sum(n for _, n in samples.values()),
+            "waveforms": len(shared), "shared": shared.most_common(10),
+            "findings": Counter(f"{f['param']}: {f['why']}" for p in parts for f in p["findings"]).most_common()}
+
+
+def pcm_v1_summary_text(s):
+    lines = [f"Sound format 1 (coverage decided on the equivalent format 0 sound, which pcbench reads): {s['samples']} distinct samples "
+             f"in {s['osp_bytes']:,} bytes of packs ({s['loose_bytes']:,} as loose files), {s['waveforms']} distinct waveforms"]
+    lines += ["Waveforms most shared (sounds using it):"] + [f"  {n:6}  {w}" for w, n in s["shared"]]
+    lines += ["Format 1 findings (elements):"] + [f"  {n:6}  {k}" for k, n in s["findings"]] if s["findings"] else []
+    return "\n".join(lines)
+
+
 def summary_text(s, top=25):
     lines = [f"Performances: {s['performances']}  errors: {len(s['errors'])}"]
     for e in s["errors"][:20]:
@@ -203,4 +224,6 @@ def summary_text(s, top=25):
         lines += [f"  {n:6}  {name}" for name, n in s["va_blocked"][:top]]
     if s.get("pcm"):
         lines.append(pcm_summary_text(s["pcm"], top))
+    if s.get("pcm_v1"):
+        lines.append(pcm_v1_summary_text(s["pcm_v1"]))
     return "\n".join(lines)

@@ -142,6 +142,7 @@ def _main(argv=None):
                    help="the engine's own coverage report: its pcbench, built from the source of the pinned org.oscairn.pcm "
                         "(default: $PERFCONV_PCBENCH, or pcbench on the PATH)")
     c.add_argument("--pcm-max-decoded-mb", type=float, default=256, metavar="MB", help=MAX_MB_HELP)
+    _v1_options(c)
     c.add_argument("--no-effects", action="store_true", help="leave effects out (reported), as for comparisons")
     c.add_argument("--pack-plugins", action="store_true",
                    help="testing only: carry local builds (from --plugin-dir or the standard CLAP folders) in the archive")
@@ -168,6 +169,9 @@ def _main(argv=None):
     pc.add_argument("--user-waves", help="user wave provider, as for convert")
     pc.add_argument("--wave-index", action="append", default=[], help="a wave index JSON, as for convert")
     pc.add_argument("--pcm-max-decoded-mb", type=float, default=256, metavar="MB", help=MAX_MB_HELP)
+    pc.add_argument("--package-cache", default="~/.cache/performance-converter", metavar="DIR",
+                    help="where packed samples are kept by their source file's hash")
+    _v1_options(pc)
     pc.add_argument("--json", metavar="FILE", help="also write the summary and every sample Part's reasons as JSON")
     ls = sub.add_parser("liveset", help="print a Live Set file as JSON")
     ls.add_argument("file", help="a liveset/BBPPPP-LiveSet.lst file")
@@ -191,6 +195,7 @@ def _main(argv=None):
             raise SystemExit("--analog-engine va (the default) needs the engine's vcbench (--va-coverage, $PERFCONV_VCBENCH or the PATH)")
         coverage = va.Coverage(tool)
     sample_coverage = _pcm_tool(args) if args.sample_engine == "pcm" else None
+    packs = _packs(args) if args.sample_engine == "pcm" else None
     files = inputs(args.inputs)[:args.limit]
     lives = []  # (resolved Live Set, source file)
     for path in args.liveset:
@@ -240,7 +245,7 @@ def _main(argv=None):
                                                                      pack_samples=args.sample_library or args.pack_samples,
                                                                      analog_engine=args.analog_engine, va_coverage=coverage,
                                                                      sample_engine=args.sample_engine, pcm_coverage=sample_coverage,
-                                                                     pcm_max_mb=args.pcm_max_decoded_mb)
+                                                                     pcm_max_mb=args.pcm_max_decoded_mb, pcm_packs=packs)
             for path, blob in assets.items():
                 sample = isinstance(blob, str)
                 target = (os.path.join(out, "sample-library", path.removeprefix("Assets/")) if sample and args.sample_library
@@ -330,6 +335,25 @@ MAX_MB_HELP = ("mute a sample Part whose samples decode (whole, 16-bit, as the e
                "until it streams)")
 
 
+def _v1_options(p):
+    p.add_argument("--pcm-sound-format", type=int, choices=(0, 1), default=0,
+                   help="the sample engine's sound format: 0 (the default, what the engine loads today and pcbench checks) or 1 "
+                        "(samples as one-record packs, Assets/samples/<id>.osp, and multisamples as waveforms, "
+                        "Assets/waveforms/<id>.owf; for the engine's coming loader; coverage is decided on the format 0 sound)")
+    p.add_argument("--samplepack", metavar="TOOL", help="samplepack's command-line tool, for format 1 (default: $PERFCONV_SAMPLEPACK, or "
+                   "samplepack on the PATH)")
+    p.add_argument("--pcm-verify", action="store_true", help="check every waveform written with samplepack waveform check and show")
+
+
+def _packs(args):
+    if args.pcm_sound_format != 1:
+        return None
+    tool = args.samplepack or os.environ.get("PERFCONV_SAMPLEPACK") or shutil.which("samplepack")
+    if not tool:
+        raise SystemExit("--pcm-sound-format 1 needs samplepack's tool (--samplepack, $PERFCONV_SAMPLEPACK or the PATH)")
+    return pcm.Packs(tool, args.package_cache, args.pcm_verify)
+
+
 def _pcm_tool(args):
     tool = pcm.find_tool(args.pcm_coverage)
     if not tool:
@@ -339,8 +363,8 @@ def _pcm_tool(args):
 
 def pcm_coverage(args):
     """Every sample Part of the inputs through the engine's coverage (as `convert --sample-engine auto` decides it), counted."""
-    coverage = _pcm_tool(args)
-    files = []
+    coverage, packs = _pcm_tool(args), _packs(args)
+    files, v1 = [], []
     for a in args.inputs:
         files += [x for x in open(a[1:]).read().splitlines() if x] if a.startswith("@") else inputs([a])
     waves = Waves(args.waves, args.user_waves, args.wave_index)
@@ -349,10 +373,12 @@ def pcm_coverage(args):
         try:
             with open(f, "rb") as fh:
                 rep = performance.convert(fh.read(), f, waves, performance.Plugins(), None, None, with_effects=False,
-                                          sample_engine="pcm", pcm_coverage=coverage, pcm_max_mb=args.pcm_max_decoded_mb)[0]
+                                          sample_engine="pcm", pcm_coverage=coverage, pcm_max_mb=args.pcm_max_decoded_mb,
+                                          pcm_packs=packs)[0]
         except Exception as e:  # reported; the count goes on
             errors.append({"source": f, "error": f"{type(e).__name__}: {e}"})
             continue
+        v1 += [p["pcm_v1"] for p in rep.parts if "pcm_v1" in p]
         parts += [{"source": f, "part": p["part"], "name": p["name"], "engine": p["engine"], "blocked": p["pcm_blocked"],
                    "host_missing": p.get("pcm_host_missing", []), "unplayable": p.get("pcm_unplayable"),
                    "decoded_mb": p.get("pcm_decoded_mb")}
@@ -366,6 +392,15 @@ def pcm_coverage(args):
     for e in errors[:20]:
         print(f"  error {e['source']}: {e['error']}")
     print(report.pcm_summary_text(s))
+    if v1:
+        s1 = report.pcm_v1_summary(v1)
+        print(report.pcm_v1_summary_text(s1) + f"\nPacking time: {packs.seconds:.1f} s of samplepack pack (cached records cost none)")
+        if args.json:
+            with open(args.json) as fh:
+                d = json.load(fh)
+            d["format1"] = {**s1, "pack_seconds": packs.seconds}
+            with open(args.json, "w") as fh:
+                json.dump(d, fh, indent=1, ensure_ascii=False)
     return 1 if errors else 0
 
 

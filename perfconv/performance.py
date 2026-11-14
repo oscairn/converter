@@ -74,7 +74,8 @@ ENGINE_NAMES = {fmx.PLUGIN_ID: "Octet", anx.PLUGIN_ID: "Oscairn Analog", awm2.PL
 
 
 def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True, pack_samples=False, arp_only_when_on=False,
-            analog_engine="surge", va_coverage=None, sample_engine="sfizz", pcm_coverage=None, pcm_max_mb=256):
+            analog_engine="surge", va_coverage=None, sample_engine="sfizz", pcm_coverage=None, pcm_max_mb=256,
+            pcm_packs=None):
     """Returns (report, performance (doc, node states) or None, [sound (doc, node states)],
     {archive path: bytes, or the file to copy} of the assets its nodes use). `arp_only_when_on`: a part whose
     arpeggio cannot sound as stored (arp.can_sound) gets no arpeggiator node. `arps`: an
@@ -85,7 +86,8 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
     CLI's default); `va_coverage`: va.Coverage, or any callable from a patch text to the engine's report, for "va". `sample_engine`: "pcm" (the CLI's default; every sample Part on org.oscairn.pcm, best effort:
     what it does not cover is left out and reported in the Part's `pcm_blocked`; a Part it cannot play is muted, the
     reason in `pcm_unplayable`) or "sfizz" (Oscairn Sampler); `pcm_coverage`: pcm.Coverage or a callable alike;
-    `pcm_max_mb`: the decoded sample size above which a Part is muted (pcm.choose)."""
+    `pcm_max_mb`: the decoded sample size above which a Part is muted (pcm.choose); `pcm_packs`: a pcm.Packs to write
+    sound format 1 (samples as packs, waveforms), else format 0."""
     perf = pfm.read(data)
     c = perf["common"]
     name = pfm.decode(c["name"], "common.name") or os.path.basename(source)
@@ -191,10 +193,16 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
         pcm_sound = unplayable = None
         if p["engine"] in (0, 1) and sample_engine == "pcm":
             pcm_sound, blocked, unplayable = pcm.choose(sample_engine, p, waves, offsets, portamento_master, pcm_coverage,
-                                                        pack_samples if isinstance(pack_samples, str) else "user", pcm_max_mb)
+                                                        pack_samples if isinstance(pack_samples, str) else "user", pcm_max_mb, pcm_packs)
             sec["pcm_blocked"] = blocked  # empty: fully covered
             if pcm_sound:
                 sec["pcm_decoded_mb"] = pcm_sound["decoded_mb"]
+            if pcm_sound and "waveform_ids" in pcm_sound:  # sound format 1: what it packs, for the summary
+                sec["pcm_v1"] = {"waveforms": pcm_sound["waveform_ids"], "findings": pcm_sound["v1_findings"],
+                                 "samples": pcm_sound["v1_sizes"]}  # [asset path, .osp bytes, the loose file's bytes]
+                for b in pcm_sound["v1_findings"]:
+                    if b["status"]:
+                        add(sec, b["status"], "pcm", b["param"], f"{b['why']}; {b['fix']}", b["value"])
             if unplayable:
                 sec["pcm_unplayable"] = unplayable
             if p["engine"] == 0:

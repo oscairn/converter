@@ -21,6 +21,7 @@ the Zone's shift (Oscairn's zones on the wire), the HOST boxes, insertion effect
 main output, `split_outputs` 0).
 """
 import base64
+import hashlib
 import json
 import os
 import re
@@ -28,6 +29,7 @@ import shutil
 import struct
 import subprocess
 import tempfile
+import time
 import zlib
 
 from . import awm2, oscairn, pfm
@@ -162,7 +164,7 @@ def build(p, waves, offsets, portamento_master):
         part[f"knob{n}"] = p2[f"Assignable Knob {n} Value"]
     keyctrl = pfm.decode(p["keyctrl"], "part.keyctrl")
 
-    snd = {"part": part, "elements": [], "numbers": [], "regions": [], "files": []}
+    snd = {"part": part, "elements": [], "numbers": [], "sources": [], "regions": [], "files": []}
     elements, regions, files = snd["elements"], snd["regions"], snd["files"]
     for number, e in enumerate(p["elements"], 1):
         el = {k: pfm.decode(e[k], "el." + k) for k in ("e1", "osc", "amp", "pitch", "filter")}
@@ -207,6 +209,8 @@ def build(p, waves, offsets, portamento_master):
         coarse = pitch["Coarse Tune"] - 64
         fine = int((pitch["Fine Tune"] - 64) * 100 / 64)  # cents, truncated toward zero (the engine's docs, measured)
         lo, hi, lov, hiv = osc["Note Limit Low"], osc["Note Limit High"], osc["Velocity Limit Low"], osc["Velocity Limit High"]
+        snd["sources"].append({"wave": (osc["Wave Select"], osc["Wave Number"]), "keys": (lo, hi), "vels": (lov, hiv),
+                               "coarse": coarse, "fine": pitch["Fine Tune"] - 64})  # for sound format 1 (waveforms)
         keys = [(lo, hi)] if lo <= hi else [(0, hi), (lo, 127)]
         vels = [(lov, hiv)] if lov <= hiv else [(1, hiv), (lov, 127)]
         edges = (min(int(r.get("lokey", r.get("key", 0))) for r in bank), max(int(r.get("hikey", r.get("key", 127))) for r in bank))
@@ -244,6 +248,7 @@ def drop(snd, indices):
     new = {old: k for k, old in enumerate(keep)}
     snd["elements"][:] = [snd["elements"][i] for i in keep]
     snd["numbers"][:] = [snd["numbers"][i] for i in keep]
+    snd["sources"][:] = [snd["sources"][i] for i in keep]
     regions = [{**r, "element": new[r["element"]]} for r in snd["regions"] if r["element"] in new]
     files = list(dict.fromkeys(snd["files"][r["sample"]] for r in regions))
     snd["regions"][:] = [{**r, "sample": files.index(snd["files"][r["sample"]])} for r in regions]
@@ -324,14 +329,17 @@ def _c2(x):
 
 
 def text(sound, refs):
-    """The sound's text form (`oscairn-pcm-sound/0`): the values away from the engine's defaults, the samples by `refs`."""
+    """The sound's text form (`oscairn-pcm-sound/0`, or /1 with waveforms): the values away from the engine's defaults,
+    the samples by `refs`, then the waveform ids (format 1)."""
     def named(vals, table):
         return " ".join(f"{pid}={vals[pid]}" for pid in table if pid in vals and vals[pid] != table[pid][3])
-    out = ["oscairn-pcm-sound/0"]
+    wids, elements = sound.get("waveform_ids"), ELEMENT_V1 if "waveform_ids" in sound else ELEMENT
+    out = [f"oscairn-pcm-sound/{1 if wids is not None else 0}"]
     if named(sound["part"], PART):
         out.append("part " + named(sound["part"], PART))
     out += ["sample " + r for r in refs]
-    out += [("element " + named(e, ELEMENT)).rstrip() for e in sound["elements"]]
+    out += ["waveform " + w for w in wids or ()]
+    out += [("element " + named(e, elements)).rstrip() for e in sound["elements"]]
     for r in sound["regions"]:
         t = [f"key={r['key'][0]}-{r['key'][1]}", f"vel={r['vel'][0]}-{r['vel'][1]}", f"root={r['root']}"]
         t += [f"{k}={_c2(r[k]) if k != 'transpose' else r[k]}" for k in ("transpose", "tune", "level", "pan") if r[k]]
@@ -342,18 +350,196 @@ def text(sound, refs):
 
 def blob(sound, refs):
     """The sound's binary form (the engine's docs/sound-format.md: "OPCM", version 0, size, CRC-32, the tables)."""
+    wids, elements = sound.get("waveform_ids"), ELEMENT_V1 if "waveform_ids" in sound else ELEMENT
     part = [sound["part"].get(pid, row[3]) for pid, row in PART.items()]
     body = struct.pack("<4H", len(refs), len(sound["elements"]), len(sound["regions"]), len(part)) + struct.pack(f"<{len(part)}h", *part)
     for r in refs:
         body += bytes([len(r.encode())]) + r.encode()
     for e in sound["elements"]:
-        values = sorted((ELEMENT[pid][0], x) for pid, x in e.items() if x != ELEMENT[pid][3])
+        values = sorted((elements[pid][0], x) for pid, x in e.items() if x != elements[pid][3])
         body += struct.pack("<H", len(values)) + b"".join(struct.pack("<Hh", i, x) for i, x in values)
     for r in sound["regions"]:
         start, end = r["loop"] or (0, 0)
         body += struct.pack("<5BbBBHHiihHII", *r["key"], *r["vel"], r["root"], r["transpose"], int(bool(r["loop"])), 0,
                             r["element"], r["sample"], r["tune"], r["level"], r["pan"], 0, start, end)
-    return b"OPCM" + struct.pack("<HHII", 0, 0, 16 + len(body), zlib.crc32(body)) + body
+    if wids is not None:  # format 1: the waveform ids after the regions
+        body += struct.pack("<H", len(wids)) + b"".join(bytes.fromhex(w) for w in wids)
+    return b"OPCM" + struct.pack("<HHII", 0 if wids is None else 1, 0, 16 + len(body), zlib.crc32(body)) + body
+
+
+# Sound format 1 (the engine's coming loader; the waveform spec's section 3): element parameters appended to
+# core/params.inc in this order, and samples and waveforms as content-addressed assets.
+V1_ELEMENT = [("waveform", 0, 32, 0), ("key_lo", 0, 127, 0), ("key_hi", 0, 127, 127), ("vel_lo", 1, 127, 1), ("vel_hi", 1, 127, 127),
+              ("coarse", -48, 48, 0), ("fine", -64, 63, 0)]
+ELEMENT_V1 = {**ELEMENT, **{n: (len(ELEMENT) + i, lo, hi, d) for i, (n, lo, hi, d) in enumerate(V1_ELEMENT)}}
+_CRC32C = [0] * 256
+for _i in range(256):
+    _c = _i
+    for _ in range(8):
+        _c = (_c >> 1) ^ 0x82F63B78 if _c & 1 else _c >> 1
+    _CRC32C[_i] = _c
+
+
+def crc32c(data):
+    c = 0xFFFFFFFF
+    for b in data:
+        c = _CRC32C[(c ^ b) & 0xFF] ^ (c >> 8)
+    return c ^ 0xFFFFFFFF
+
+
+class Refused(ValueError):
+    """A sample the packer, or a key-bank set the waveform rules, refuse (samplepack's docs): a spec finding, reported."""
+
+
+def _bank_bytes(b, index):
+    return struct.pack("<5BbBBHHiihHIIII", *b[:7], 0, index, 0, *b[8:11], 0, *b[11:])
+
+
+def waveform_file(banks):
+    """(waveform id, canonical .owf bytes) for key banks given as (lo, hi, vlo, vhi, root, transpose, loop, sample id (32
+    bytes), tune, level, pan, start, end, loop start, loop end), in any order (samplepack's docs/waveform.md, sections 1-2;
+    its tools/waveform-example.py). Raises Refused, named as the format's refusal code, for what the rules refuse."""
+    def check(ok, code):
+        if not ok:
+            raise Refused(code)
+    check(1 <= len(banks) <= 1024, "WF_BANK_COUNT")
+    for lo, hi, vlo, vhi, root, tr, loop, _, tune, level, pan, start, end, ls, le in banks:
+        check(0 <= lo <= 127 and 0 <= hi <= 127 and 1 <= vlo <= 127 and 1 <= vhi <= 127 and 0 <= root <= 127 and -127 <= tr <= 127
+              and loop in (0, 1) and -1200000 <= tune <= 1200000 and -14400 <= level <= 4800 and -10000 <= pan <= 10000, "WF_RANGE")
+        check(lo <= hi and vlo <= vhi, "WF_LOW_ABOVE_HIGH")
+        check(end == 0 or end > start, "WF_END")
+        check(start <= ls < le and (end == 0 or le <= end) if loop else ls == le == 0, "WF_LOOP")
+    key = lambda b: _bank_bytes(b, 0)[:8] + b[7] + _bank_bytes(b, 0)[10:]  # noqa: E731
+    ordered = sorted(banks, key=key)
+    check(len({key(b) for b in banks}) == len(banks), "WF_DUPLICATE_BANK")
+    ids = list(dict.fromkeys(b[7] for b in ordered))
+    check(len(ids) <= 1024, "WF_SAMPLE_COUNT")
+    body = struct.pack("<HH", len(ids), len(ordered)) + b"".join(ids) + b"".join(_bank_bytes(b, ids.index(b[7])) for b in ordered)
+    return hashlib.sha256(b"oscairn-waveform-1\0" + body).hexdigest(), \
+        b"OPWF" + struct.pack("<HHII", 1, 0, 16 + len(body), crc32c(body)) + body
+
+
+class Packs:
+    """Samples as one-record Oscairn Sample Packs made by samplepack's own packer (`samplepack pack`), cached by the
+    source file's SHA-256 under `cache` so reruns are fast; with `verify`, every waveform written is checked by
+    `samplepack waveform check` and its id compared with `samplepack waveform show`."""
+
+    def __init__(self, tool, cache, verify=False):
+        self.tool, self.cache, self.verify = tool, os.path.join(os.path.expanduser(cache), "samples"), verify
+        self.ids, self.by_id, self.source, self.checked, self.seconds = {}, {}, {}, set(), 0.0
+        os.makedirs(self.cache, exist_ok=True)
+
+    def record(self, path):
+        """(sample id, the .osp file); Refused with the packer's reason."""
+        if path not in self.ids:
+            src = oscairn._sha256_file(path)
+            done = os.path.join(self.cache, src + ".id")
+            if not os.path.exists(done):
+                tmp = os.path.join(self.cache, f"{src}.{os.getpid()}.tmp")
+                start = time.monotonic()
+                r = subprocess.run([self.tool, "pack", "-o", tmp, path], capture_output=True, text=True, timeout=600)
+                self.seconds += time.monotonic() - start
+                if r.returncode:
+                    if os.path.exists(tmp):
+                        os.remove(tmp)
+                    self.ids[path] = Refused(r.stderr.strip().removeprefix("samplepack: "))
+                    return self.record(path)
+                sid = r.stdout.split()[0]
+                os.replace(tmp, os.path.join(self.cache, src + ".osp"))
+                with open(done, "w") as f:
+                    f.write(sid)
+            with open(done) as f:
+                self.ids[path] = (f.read().strip(), os.path.join(self.cache, src + ".osp"))
+            self.by_id[self.ids[path][0]] = self.ids[path][1]
+            self.source[self.ids[path][0]] = path
+        if isinstance(self.ids[path], Refused):
+            raise self.ids[path]
+        return self.ids[path]
+
+    def check(self, wid, data):
+        if not self.verify or wid in self.checked:
+            return
+        with tempfile.NamedTemporaryFile(suffix=".owf") as f:
+            f.write(data)
+            f.flush()
+            ok = subprocess.run([self.tool, "waveform", "check", f.name], capture_output=True, text=True)
+            show = subprocess.run([self.tool, "waveform", "show", f.name], capture_output=True, text=True)
+        if ok.returncode or f"id {wid}\n" not in show.stdout:
+            raise RuntimeError(f"samplepack does not take the converter's waveform {wid}: {ok.stderr.strip()} {show.stdout[:200]}")
+        self.checked.add(wid)
+
+
+def _bank(r, sid):
+    """A wave provider's region as a key bank of its own values (the element's are element parameters in format 1)."""
+    loop = r.get("loop_mode") == "loop_continuous"
+    return (int(r.get("lokey", r.get("key", 0))), int(r.get("hikey", r.get("key", 127))), int(r.get("lovel", 1)), int(r.get("hivel", 127)),
+            int(r.get("pitch_keycenter", 60)), int(r.get("transpose", 0)), int(loop), bytes.fromhex(sid),
+            round(float(r.get("tune", 0)) * 100), round(float(r.get("volume", 0)) * 100), round(float(r.get("pan", 0)) * 100), 0, 0,
+            int(r["loop_start"]) if loop else 0, int(r["loop_end"]) + 1 if loop else 0)
+
+
+def to_v1(snd, waves, packs, library):
+    """Rewrites a sound (built and fixed as format 0) as format 1: each element plays its waveform (the provider's key
+    banks, one canonical .owf per distinct set) with its limits, coarse and fine tune as element parameters; an element
+    keeps explicit regions when its key or velocity limits are inverted (format 1 has one range) or its waveform is
+    refused. Samples become one-record packs. Returns findings: [{"param", "value", "why", "fix", "status"}]; a sample
+    the packer refuses leaves out the regions that use it."""
+    findings, wids, owf, explicit = [], [], {}, []
+    for i, src in enumerate(snd["sources"]):
+        e = snd["elements"][i]
+        if src["keys"][0] > src["keys"][1] or src["vels"][0] > src["vels"][1]:
+            findings.append({"param": "Explicit regions", "value": snd["numbers"][i], "why": "inverted key or velocity limits "
+                             "(format 1 has one range)", "fix": f"element {snd['numbers'][i]} keeps explicit regions", "status": None})
+            explicit.append(i)
+            continue
+        banks = []
+        try:
+            for r in waves.regions(*src["wave"])[0]:
+                banks.append(_bank(r, packs.record(r["sample"])[0]))
+            wid, data = waveform_file(banks)
+        except Refused as x:
+            findings.append({"param": "Waveform" if str(x).startswith("WF_") else "Sample pack", "value": snd["numbers"][i],
+                             "why": f"refused: {x}", "fix": f"element {snd['numbers'][i]} keeps explicit regions", "status": APPROXIMATED})
+            explicit.append(i)
+            continue
+        packs.check(wid, data)
+        owf[wid] = data
+        if wid not in wids:
+            wids.append(wid)
+        e.update(waveform=wids.index(wid) + 1, key_lo=src["keys"][0], key_hi=src["keys"][1], vel_lo=src["vels"][0],
+                 vel_hi=src["vels"][1], coarse=src["coarse"], fine=src["fine"])
+    refs, assets, regions = [], [], []
+
+    def asset(sid, osp):
+        ref = {"library": library, "path": f"{oscairn.SAMPLE_ASSETS}{sid}.osp", "sha256": oscairn._sha256_file(osp)}
+        if ref not in [a for a, _, _ in assets]:
+            assets.append((ref, "Assets/" + ref["path"], osp))
+
+    for w in wids:  # each waveform before the samples it names, in the order its key banks use them
+        ref = {"library": library, "path": f"{oscairn.WAVEFORM_ASSETS}{w}.owf", "sha256": hashlib.sha256(owf[w]).hexdigest()}
+        assets.append((ref, "Assets/" + ref["path"], owf[w]))
+        n = struct.unpack_from("<H", owf[w], 16)[0]
+        for k in range(n):
+            sid = owf[w][20 + 32 * k:52 + 32 * k].hex()
+            asset(sid, packs.by_id[sid])
+    for r in snd["regions"]:  # explicit regions name their samples directly, as sample:<id>
+        if r["element"] not in explicit:
+            continue
+        try:
+            sid, osp = packs.record(snd["files"][r["sample"]])
+        except Refused as x:
+            findings.append({"param": "Sample pack", "value": snd["numbers"][r["element"]], "why": f"refused: {x}",
+                             "fix": "the regions that use it left out", "status": DROPPED})
+            continue
+        if "sample:" + sid not in refs:
+            refs.append("sample:" + sid)
+        asset(sid, osp)
+        regions.append({**r, "sample": refs.index("sample:" + sid)})
+    v1 = {**snd, "regions": regions, "waveform_ids": wids}
+    sizes = [[a[0]["path"], os.path.getsize(a[2]), os.path.getsize(packs.source[a[0]["path"][len(oscairn.SAMPLE_ASSETS):-4]])]
+             for a in assets if a[1].endswith(".osp")]
+    snd.update(text=text(v1, refs), blob=blob(v1, refs), assets=assets, waveform_ids=wids, v1_sizes=sizes)
+    return findings
 
 
 def _shell(knobs, precision, ribbon=0.0):
@@ -417,12 +603,13 @@ def find_tool(explicit=None):
     return explicit or os.environ.get("PERFCONV_PCBENCH") or shutil.which("pcbench")
 
 
-def choose(mode, p, waves, offsets, portamento_master, coverage, library="user", max_mb=256):
+def choose(mode, p, waves, offsets, portamento_master, coverage, library="user", max_mb=256, packs=None):
     """(sound or None, blockers, why the Part cannot play or None) for a sample Part, `mode` "pcm" (else None, [], None).
     Best effort: the sound holds everything the engine supports; what it does not is left out or neutralised (build, fix)
     and listed in the blockers with what was done (an empty list: fully covered). Unplayable, and muted by the caller: a
     drum kit, a Part none of whose elements can play, samples that decode past `max_mb` (the sound is still returned, for
-    its size). The sound: {"blob", "text",
+    its size). `packs`: a Packs to write sound format 1 (to_v1; coverage is still decided on the equivalent format 0
+    sound, which pcbench reads), else format 0. The sound: {"blob", "text",
     "library", "path", "assets": [(asset reference, archive path, file)], "part", "decoded_mb"}. `coverage`: as Coverage.
     A sound the engine refuses is a converter bug: it raises."""
     if mode != "pcm":
@@ -447,4 +634,6 @@ def choose(mode, p, waves, offsets, portamento_master, coverage, library="user",
     snd["decoded_mb"] = round(mb, 1)
     if mb > max_mb:  # shortcut: until the engine streams (the pack milestone), a whole decode must fit in memory
         return snd, blockers, f"samples need {snd['decoded_mb']:.0f} MB decoded; the engine does not stream yet"
+    if packs:
+        snd["v1_findings"] = to_v1(snd, waves, packs, library)
     return snd, blockers, None

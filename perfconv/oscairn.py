@@ -262,7 +262,19 @@ def _item_files(root, item_path):
                 # only the user library's: another library's files are installed from its own package
                 out += ["Assets/" + a["path"] for n in json.load(f).get("nodes", []) for a in n.get("assets", [])
                         if a.get("library", "user") == "user"]
-    return sorted(set(out))
+    return _in_order(out)
+
+
+# Asset folders whose entries keep the order the nodes list them (the host copies pack records into its store in
+# archive order, so one sound's samples stay adjacent); every other file is listed sorted. Defined once here.
+SAMPLE_ASSETS, WAVEFORM_ASSETS = "samples/", "waveforms/"
+
+
+def _in_order(paths):
+    """Paths without repeats: the sorted ordinary ones, then the sample and waveform assets in their first order."""
+    ordered = ("Assets/" + SAMPLE_ASSETS, "Assets/" + WAVEFORM_ASSETS)
+    seen = list(dict.fromkeys(paths))
+    return sorted(p for p in seen if not p.startswith(ordered)) + [p for p in seen if p.startswith(ordered)]
 
 
 def _platform():
@@ -334,7 +346,7 @@ def write_archive(path, library_id, name, root, items, plugins=None, packer=None
     from {(format, ID, version)} used to (manifest `plugins`, {archive path: file}), such as
     published.Plugins.packer. `repositories`: a function from those to the manifest's
     `pluginRepositories` (written when it gives any)."""
-    rel = sorted({f for it in items for f in _item_files(root, it[3])})
+    rel = _in_order([f for it in items for f in _item_files(root, it[3])])
     used = _used(root, items)
     packed, builds = packer(used) if packer else _plugin_entries(used, plugins)
     files = {r: _sha256_file(os.path.join(root, r)) for r in rel}
