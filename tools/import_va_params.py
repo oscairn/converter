@@ -22,7 +22,7 @@ rows = [[m.group(1), m.group(2), int(m.group(3)), int(m.group(4)), int(m.group(5
         for m in re.finditer(rb'^X\((\w+), "([^"]*)", (-?\d+), (-?\d+), (-?\d+)\)$', data, re.M)]
 rows = [[r[0].decode(), r[1].decode(), *r[2:]] for r in rows]
 dest = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "perfconv", "va_params.json")
-head = {"source": "oscairn/va core/params.inc (MIT)", "commit": commit, "plugin": version,
+head = {"source": "oscairn/va core/params.inc (AGPL-3.0-or-later)", "commit": commit, "plugin": version,
         "params_sha256": hashlib.sha256(data).hexdigest()}
 with open(dest, "w") as f:
     f.write(json.dumps(head)[:-1] + ', "params": [\n' + ",\n".join(json.dumps(r) for r in rows) + "\n]}\n")
