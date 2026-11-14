@@ -100,7 +100,7 @@ def summary(reports):
     todo = defaultdict(Counter)
     errors = []
     va_blocked = Counter()
-    pcm = []  # each sample Part's blocking reasons for org.oscairn.pcm (none: covered)
+    pcm, host = [], []  # each sample Part's blocking reasons for org.oscairn.pcm (none: covered); its missing host targets
     for r in reports:
         if r.error:
             errors.append({"source": r.source, "error": r.error})
@@ -109,6 +109,7 @@ def summary(reports):
             va_blocked.update({b["param"] for b in p.get("va_blocked", [])})
             if "pcm_blocked" in p:
                 pcm.append(frozenset(pcm_reason(b) for b in p["pcm_blocked"]))
+                host.append(p.get("pcm_host_missing", ()))
             seen = set()
             for it in p["items"]:
                 k = (it["status"], it["block"].split("[")[0] + ": " + it["param"])
@@ -130,7 +131,7 @@ def summary(reports):
         "approximated": {e: c.most_common() for e, c in sorted(approximated.items())},
         "todo": {e: c.most_common() for e, c in sorted(todo.items())},
         "va_blocked": va_blocked.most_common(),
-        "pcm": pcm_summary(pcm) if pcm else None,
+        "pcm": pcm_summary(pcm, host) if pcm else None,
     }
 
 
@@ -144,9 +145,10 @@ def pcm_reason(b):
     return f"{pid}={b['value']}" if pid in _BY_VALUE else pid
 
 
-def pcm_summary(parts):
+def pcm_summary(parts, host=()):
     """Coverage of sample Parts by org.oscairn.pcm from each Part's set of reasons: parts covered, then each reason with the
-    parts it blocks and the parts it alone blocks (covered if it were built), and the commonest exact combinations."""
+    parts it blocks and the parts it alone blocks (covered if it were built), the commonest exact combinations, and the
+    host targets the converter lacks (`host`: each Part's names) with the parts they affect."""
     blocks, alone = Counter(), Counter()
     for reasons in parts:
         blocks.update(reasons)
@@ -154,16 +156,21 @@ def pcm_summary(parts):
             alone.update(reasons)
     return {"parts": len(parts), "covered": sum(not r for r in parts),
             "reasons": sorted(([k, n, alone[k]] for k, n in blocks.items()), key=lambda x: (-x[2], -x[1], x[0])),
-            "combinations": [[sorted(k), n] for k, n in Counter(r for r in parts if len(r) > 1).most_common(10)]}
+            "combinations": [[sorted(k), n] for k, n in Counter(r for r in parts if len(r) > 1).most_common(10)],
+            "host_missing": Counter(name for names in host for name in set(names)).most_common()}
 
 
 def pcm_summary_text(s, top=25):
-    lines = [f"Sample parts on org.oscairn.pcm: {s['covered']} / {s['parts']} covered; blocking reasons, parts it is the only blocker "
-             "for first (alone / blocks):"]
+    lines = [f"Sample parts on org.oscairn.pcm: {s['covered']} / {s['parts']} covered (boxes on host destinations do not count against "
+             "the engine; those without a host target yet are under 'host targets missing'); blocking reasons, parts it is the only "
+             "blocker for first (alone / blocks):"]
     lines += [f"  {a:6} / {n:6}  {k}" for k, n, a in s["reasons"][:top]]
     if s["combinations"]:
         lines.append("Commonest combinations of two or more reasons:")
         lines += [f"  {n:6}  {' + '.join(k)}" for k, n in s["combinations"]]
+    if s.get("host_missing"):
+        lines.append("Host targets missing (boxes on host destinations the converter cannot target yet), parts affected:")
+        lines += [f"  {n:6}  {k}" for k, n in s["host_missing"][:top]]
     return "\n".join(lines)
 
 

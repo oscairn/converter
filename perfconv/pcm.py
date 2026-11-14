@@ -10,8 +10,9 @@ defaults with the commit and SHA-256s of the lists; tests/test_pcm.py fails when
 What the engine covers is its own verdict: `Coverage` runs `pcbench coverage` (built from the plugin's source) on the
 sound's text form. The converter adds what the format cannot hold at all (BLOCKED_ELEMENT, BLOCKED_PART, drum kits,
 Part offsets whose step is not known, a waveform the provider lacks); anything either reports keeps the Part on
-Oscairn Sampler (sfizz). A box on the insertion effects, the sends or Part Volume (HOST) stays outside the sound and is
-converted (or reported) as on the sfizz path; every other box is the engine's, and one from a knob, the ribbon or the
+Oscairn Sampler (sfizz). A box on a host destination (HOST: the insertion and system effects, the sends, Part Volume, the
+part knobs, the non-tone-generator parameters) stays outside the sound and is converted as on the sfizz path, or, where
+the converter has no host target for it yet, reported by name (`host_missing`) without blocking the Part; every other box is the engine's, and one from a knob, the ribbon or the
 switches drives the plugin's parameter of that source (ids 3-13, the same as Oscairn VA's: va.source_param).
 
 Held outside the sound, as on the sfizz path: the Part's level and pan, its key and velocity limits, Note Shift and
@@ -38,9 +39,32 @@ POLYPHONY = 64  # the shell's default
 DESTINATIONS = 11  # parameters 14-24, the box destinations: offsets, 0 here
 MOD_WHEEL, ELFO = 1, {64: "elfo_pitch_ratio", 65: "elfo_amp_ratio"}  # the mod wheel's element LFO boxes are element ratios
 PART_VOLUME = 55  # a box on it is the part's level (controls.py), not the engine's
-# Box destinations outside the sound, the host's as on the sfizz path (controls.Part): the insertion effects' parameters
-# (1-48; their switches become effect targets), the reverb and variation sends (50, 51), Part Volume.
-HOST = frozenset(range(1, 49)) | {50, 51, PART_VOLUME}
+# Box destinations outside the sound, the host's (controls.Part takes them as on the sfizz path): the insertion effects'
+# parameters (1-48; their switches become effect targets), the sends (50, 51), Part Volume, the reverb, variation and
+# master effects' parameters (151-222), the part knobs (226-353) and the non-tone-generator parameters (354-374).
+HOST = frozenset(range(1, 49)) | {50, 51, PART_VOLUME} | frozenset(range(151, 223)) | frozenset(range(226, 375))
+_NON_TG = ("Performance Volume", "Performance Pan", "Part Pan", "Portamento Time", "Variation Return", "Reverb Return", "Tempo",
+           "Arp Gate Time", "Arp Velocity", "Arp Quantize Value", "Arp Quantize Strength", "Arp Octave Shift", "Arp Octave Range",
+           "Arp / Motion Seq Swing", "Arp Unit Multiply", "Motion Seq Amplitude", "Motion Seq Shape", "Motion Seq Smooth",
+           "Motion Seq Random", "Motion Seq Grid", "Motion Seq Length")
+
+
+def host_name(dst):
+    """A HOST destination's name."""
+    for first, what in ((1, "Insertion Effect A"), (25, "Insertion Effect B"), (151, "Reverb Effect"), (175, "Variation Effect"),
+                        (199, "Master Effect")):
+        if first <= dst < first + 24:
+            return f"{what} Parameter {dst - first + 1}"
+    if 226 <= dst <= 353:
+        return f"Part {(dst - 226) // 8 + 1} Assignable Knob {(dst - 226) % 8 + 1}"
+    return {50: "Part Reverb Send", 51: "Part Variation Send", PART_VOLUME: "Part Volume"}.get(dst) or _NON_TG[dst - 354]
+
+
+def host_missing(p, targets):
+    """[(box number, destination)] for the Part's active boxes on HOST destinations the converter has no host target for
+    (`targets`: the destinations it has one for besides Part Volume, such as effect switches)."""
+    return [(k, b["Controller Set Destination"]) for k, b in enumerate((pfm.decode(raw, "part.ctrlbox") for raw in p["ctrlbox"]), 1)
+            if b["Controller Set Switch"] and b["Controller Set Destination"] in HOST - {PART_VOLUME} - set(targets)]
 
 with open(os.path.join(os.path.dirname(__file__), "pcm_params.json")) as _f:
     TABLE = json.load(_f)

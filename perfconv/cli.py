@@ -345,9 +345,10 @@ def pcm_coverage(args):
         except Exception as e:  # reported; the count goes on
             errors.append({"source": f, "error": f"{type(e).__name__}: {e}"})
             continue
-        parts += [{"source": f, "part": p["part"], "name": p["name"], "engine": p["engine"], "blocked": p["pcm_blocked"]}
+        parts += [{"source": f, "part": p["part"], "name": p["name"], "engine": p["engine"], "blocked": p["pcm_blocked"],
+                   "host_missing": p.get("pcm_host_missing", [])}
                   for p in rep.parts if "pcm_blocked" in p]
-    s = report.pcm_summary([frozenset(map(report.pcm_reason, p["blocked"])) for p in parts])
+    s = report.pcm_summary([frozenset(map(report.pcm_reason, p["blocked"])) for p in parts], [p["host_missing"] for p in parts])
     if args.json:
         with open(args.json, "w") as fh:
             json.dump({"performances": len(files), "errors": errors, "summary": s, "parts": parts}, fh, indent=1, ensure_ascii=False)

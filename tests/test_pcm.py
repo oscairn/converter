@@ -174,7 +174,7 @@ class Choice(Base):
     def test_a_covered_part_goes_to_the_engine_with_its_samples_as_assets(self):
         rep, ns, doc, assets = self.convert(self.part())
         sec = rep.parts[0]
-        self.assertEqual((sec["target"], sec["pcm_blocked"]), ("Oscairn Sampler (pcm)", []))
+        self.assertEqual((sec["target"], sec["pcm_blocked"]), ("Oscairn Sampler (preview)", []))
         self.assertEqual(ns.plugin_id, pcm.PLUGIN_ID)
         lines = ns.state.decode().split("\n")
         self.assertEqual(lines[0], "oscairn-pcm-state 2")
@@ -214,6 +214,23 @@ class Choice(Base):
                                   sample_engine="auto", pcm_coverage=COVERED)[0]
         self.assertEqual(rep.parts[0]["pcm_blocked"][0]["param"], "Drum Part")
 
+    def test_a_box_on_a_host_destination_without_a_host_target_is_named_and_does_not_block(self):
+        p = self.part({1: {"Controller_Set_Source": 1, "Controller_Set_Destination": 356},  # Part Pan
+                       2: {"Controller_Set_Source": 1, "Controller_Set_Destination": 160}})  # Reverb Effect Parameter 10
+        seen = []
+        rep, ns, _, _ = self.convert(p, coverage=lambda t: seen.append(t) or [])
+        sec = rep.parts[0]
+        self.assertEqual((ns.plugin_id, sec["pcm_blocked"]), (pcm.PLUGIN_ID, []))
+        self.assertNotIn("box1_dst", seen[0])  # not in the sound
+        self.assertNotIn("box2_dst", seen[0])
+        self.assertEqual(sec["pcm_host_missing"], ["Part Pan", "Reverb Effect Parameter 10"])
+        notes = [i["note"] for i in sec["items"] if i["param"] == "Controller Set Destination"]
+        self.assertEqual(len(notes), 2)
+        self.assertTrue(notes[0].endswith("Part Pan (a host target the converter does not have yet)"), notes[0])
+        self.assertEqual([pcm.host_name(d) for d in (5, 30, 51, 199, 234, 374)],
+                         ["Insertion Effect A Parameter 5", "Insertion Effect B Parameter 6", "Part Variation Send",
+                          "Master Effect Parameter 1", "Part 2 Assignable Knob 1", "Motion Seq Length"])
+
     def test_a_knob_box_drives_the_plugins_knob_parameter(self):
         p = self.part({1: {"Controller_Set_Source": 9, "Controller_Set_Destination": 60, "Controller_Set_Ratio": 128 + 64}})
         _, _, doc, _ = self.convert(p)
@@ -243,6 +260,9 @@ class Summary(unittest.TestCase):
         self.assertEqual((s["parts"], s["covered"]), (6, 1))
         self.assertEqual(s["reasons"], [["boxN_dst=50", 3, 2], ["fil_type=1", 2, 1], ["keyon_delay", 1, 1]])
         self.assertEqual(s["combinations"], [[["boxN_dst=50", "fil_type=1"], 1]])
+        s = report.pcm_summary([frozenset()] * 3, [["Part Pan"], ["Part Pan", "Tempo"], []])
+        self.assertEqual((s["covered"], s["host_missing"]), (3, [("Part Pan", 2), ("Tempo", 1)]))
+        self.assertIn("Host targets missing", report.pcm_summary_text(s))
         self.assertEqual(report.pcm_reason({"param": "box12_dst", "value": 50}), "boxN_dst=50")
         self.assertEqual(report.pcm_reason({"param": "box12_ratio", "value": 5}), "boxN_ratio")
 

@@ -70,7 +70,7 @@ PLUGIN_FILES = {fmx.PLUGIN_ID: "oscairn-fm.clap", anx.PLUGIN_ID: "oscairn-analog
                 effects.DELAY: effects.PLUGIN_FILE, effects.DYNAMICS: effects.PLUGIN_FILE, effects.REVERB: effects.PLUGIN_FILE,
                 effects.TREMOLO_ROTARY: effects.PLUGIN_FILE}
 ENGINE_NAMES = {fmx.PLUGIN_ID: "Octet", anx.PLUGIN_ID: "Oscairn Analog", awm2.PLUGIN_ID: "Oscairn Sampler", va.PLUGIN_ID: "Oscairn VA",
-                pcm.PLUGIN_ID: "Oscairn Sampler (pcm)"}
+                pcm.PLUGIN_ID: "Oscairn Sampler (preview)"}
 
 
 def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True, pack_samples=False, arp_only_when_on=False,
@@ -193,6 +193,8 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
             pcm_sound, blocked = pcm.choose(sample_engine, p, waves, offsets, portamento_master, pcm_coverage,
                                             pack_samples if isinstance(pack_samples, str) else "user")
             sec["pcm_blocked"] = blocked  # empty: covered
+            if p["engine"] == 0:
+                sec["pcm_host_missing"] = sorted({pcm.host_name(d) for _, d in pcm.host_missing(p, fx_switches)})
         if p["engine"] == 2:
             values = fmx.convert(p["fmx"], pb, sec, portamento_master, offsets, perf_shift)
             boxes = controls.Part(sec, p["ctrlbox"], p2, [pfm.decode(o["sw"], "fmx.opsw") for o in p["fmx"]["op"]],
@@ -254,6 +256,9 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
             for _, src, _ in taken:
                 if va.source_param(src) is not None:
                     boxes.engine_target(src, va.source_param(src))
+            for it in sec["items"]:  # the host destinations controls.Part has no target for: by name
+                if it["param"] == "Controller Set Destination" and it.get("value") in pcm.HOST:
+                    it["note"] = it.get("note", "") + f": {pcm.host_name(it['value'])} (a host target the converter does not have yet)"
             ribbon = boxes.controls["strip:1"]["value"] if "strip:1" in boxes.controls else 0.0
             pooled = plugins.pooled(pcm.PLUGIN_ID)  # else its contexts snapshot, one sound
             ns = oscairn.NodeState(pcm.PLUGIN_ID, pcm.state(pcm_sound, ribbon) if pooled else pcm.snapshot(pcm_sound, pname, ribbon),
