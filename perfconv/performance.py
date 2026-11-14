@@ -3,7 +3,7 @@ its report."""
 import os
 import sys
 
-from . import anx, arp, awm2, controls, effects, fmx, levels, oscairn, pfm, scenes
+from . import anx, arp, awm2, controls, effects, fmx, levels, oscairn, pfm, scenes, va
 from .report import APPROXIMATED, Block, DROPPED, TODO, Report, add
 
 def ranges(lo, hi):
@@ -54,26 +54,31 @@ class Plugins:
 
 
 DEFAULT_VERSION = "0.1.0"  # for an engine whose build is not here, or not loadable on this machine
-RELEASED = {anx.PLUGIN_ID: "0.2.0", awm2.PLUGIN_ID: "0.6.0"}  # engines whose current release is past DEFAULT_VERSION
+RELEASED = {anx.PLUGIN_ID: "0.2.0", awm2.PLUGIN_ID: "0.6.0", va.PLUGIN_ID: "0.2.0"}  # engines whose current release is past DEFAULT_VERSION
 # The plugin versions whose formats the converter writes, by series (0.x: a new minor version may
 # change them): --published takes the newest published release in its plugin's series.
-SUPPORTED = {fmx.PLUGIN_ID: "0.5", anx.PLUGIN_ID: "0.4", awm2.PLUGIN_ID: "0.8", arp.PLUGIN_ID: "0.1",
+SUPPORTED = {fmx.PLUGIN_ID: "0.5", anx.PLUGIN_ID: "0.4", awm2.PLUGIN_ID: "0.8", arp.PLUGIN_ID: "0.1", va.PLUGIN_ID: "0.2.0",
              effects.EQ: "0.1", effects.DELAY: "0.2", effects.DYNAMICS: "0.2", effects.REVERB: "0.5",
              effects.TREMOLO_ROTARY: "0.2"}
 PLUGIN_FILES = {fmx.PLUGIN_ID: "oscairn-fm.clap", anx.PLUGIN_ID: "oscairn-analog.clap", arp.PLUGIN_ID: arp.PLUGIN_FILE,
+                va.PLUGIN_ID: va.PLUGIN_FILE,
                 awm2.PLUGIN_ID: awm2.PLUGIN_FILE, effects.EQ: effects.PLUGIN_FILE,
                 effects.DELAY: effects.PLUGIN_FILE, effects.DYNAMICS: effects.PLUGIN_FILE, effects.REVERB: effects.PLUGIN_FILE,
                 effects.TREMOLO_ROTARY: effects.PLUGIN_FILE}
-ENGINE_NAMES = {fmx.PLUGIN_ID: "Octet", anx.PLUGIN_ID: "Oscairn Analog", awm2.PLUGIN_ID: "Oscairn Sampler"}
+ENGINE_NAMES = {fmx.PLUGIN_ID: "Octet", anx.PLUGIN_ID: "Oscairn Analog", awm2.PLUGIN_ID: "Oscairn Sampler", va.PLUGIN_ID: "Oscairn VA"}
 
 
-def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True, pack_samples=False, arp_only_when_on=False):
+def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True, pack_samples=False, arp_only_when_on=False,
+            analog_engine="surge", va_coverage=None):
     """Returns (report, performance (doc, node states) or None, [sound (doc, node states)],
     {archive path: bytes, or the file to copy} of the assets its nodes use). `arp_only_when_on`: a part whose
     arpeggio cannot sound as stored (arp.can_sound) gets no arpeggiator node. `arps`: an
     arp.Library, or None to leave arpeggios out (reported). `with_effects` False leaves effects
     out (reported), for comparisons. `pack_samples`: sample Parts' samples become assets (of the
-    asset library it names, when a string)."""
+    asset library it names, when a string). `analog_engine`: "surge" (every AN-X Part on Oscairn Analog), "auto" (on
+    Oscairn VA when the engine covers everything the Part uses, else Oscairn Analog, the reason in the Part's `va_blocked`)
+    or "va" (an error when it does not cover it); `va_coverage`: va.Coverage, or any callable from a patch text to
+    the engine's report, for the other two."""
     perf = pfm.read(data)
     c = perf["common"]
     name = pfm.decode(c["name"], "common.name") or os.path.basename(source)
@@ -184,18 +189,31 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
             plugin_id = fmx.PLUGIN_ID
             # Octet holds these Part values itself (fmx.PART_P2/P3); the rest is Performance-level.
         elif p["engine"] == 3:
-            patch, analog = anx.build(p["anx"], pb, sec, portamento_master, pname)
-            boxes = controls.Part(sec, p["ctrlbox"], p2, [], None, None, level_of, switches=fx_switches, analog=analog)
-            state = patch.state()  # after the boxes: the sources' resting positions are in it
-            pooled = plugins.pooled(anx.PLUGIN_ID)  # else its contexts snapshot (0.2.0 on), one sound
-            ns = oscairn.NodeState(anx.PLUGIN_ID, state if pooled else anx.snapshot(state, pname), pool=pooled, name=pname)
-            plugin_id = anx.PLUGIN_ID
-            for k in ("Velocity Sensitivity Depth", "Velocity Sensitivity Offset", "AEG Attack Time", "AEG Decay Time",
-                      "AEG Sustain Level", "AEG Release Time", "FEG Depth", "Filter Cutoff Frequency",
-                      "Filter Resonance/ Width"):
-                p2.drop(k, "Part offsets are not converted for Oscairn Analog yet")
-            p3.drop("Detune", "not converted for Oscairn Analog yet")
-            pb["lfo"].finish("the Part LFO is not converted for Oscairn Analog yet")
+            va_text, blocked, vals = va.choose(analog_engine, p["anx"], p, portamento_master, va_coverage)
+            if blocked:
+                sec["va_blocked"] = blocked
+            if va_text is not None:
+                # every value is the engine's own: the Part's level, pan, zone and note limits stay here (va.HELD)
+                for _, block, key in vals.values():
+                    if block.startswith("part.") and block != "part.ctrlbox":
+                        pb[block.removeprefix("part.")].skip(key)
+                boxes = controls.Part(sec, p["ctrlbox"], p2, [], None, None, level_of, switches=fx_switches)
+                pooled = plugins.pooled(va.PLUGIN_ID)  # else its contexts snapshot, one sound
+                ns = oscairn.NodeState(va.PLUGIN_ID, va.state(va_text) if pooled else va.snapshot(va_text, pname), pool=pooled, name=pname)
+                plugin_id = va.PLUGIN_ID
+            else:
+                patch, analog = anx.build(p["anx"], pb, sec, portamento_master, pname)
+                boxes = controls.Part(sec, p["ctrlbox"], p2, [], None, None, level_of, switches=fx_switches, analog=analog)
+                state = patch.state()  # after the boxes: the sources' resting positions are in it
+                pooled = plugins.pooled(anx.PLUGIN_ID)  # else its contexts snapshot (0.2.0 on), one sound
+                ns = oscairn.NodeState(anx.PLUGIN_ID, state if pooled else anx.snapshot(state, pname), pool=pooled, name=pname)
+                plugin_id = anx.PLUGIN_ID
+                for k in ("Velocity Sensitivity Depth", "Velocity Sensitivity Offset", "AEG Attack Time", "AEG Decay Time",
+                          "AEG Sustain Level", "AEG Release Time", "FEG Depth", "Filter Cutoff Frequency",
+                          "Filter Resonance/ Width"):
+                    p2.drop(k, "Part offsets are not converted for Oscairn Analog yet")
+                p3.drop("Detune", "not converted for Oscairn Analog yet")
+                pb["lfo"].finish("the Part LFO is not converted for Oscairn Analog yet")
         else:
             plugin_id = awm2.PLUGIN_ID
             raw_boxes = [pfm.decode(b, "part.ctrlbox") for b in p["ctrlbox"]]
