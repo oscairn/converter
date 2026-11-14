@@ -291,15 +291,20 @@ class TheEngine(Base):
         for at, f in assets.items():  # the "test" library as the host would hold it
             os.makedirs(os.path.dirname(os.path.join(lib, at.removeprefix("Assets/"))), exist_ok=True)
             os.link(f, os.path.join(lib, at.removeprefix("Assets/")))
-        exe, state, snapshot = (os.path.join(tmp, n) for n in ("check", "state", "snapshot"))
-        for path, data in ((state, ns.state), (snapshot, snap.state)):
+        exe, state, snapshot, text = (os.path.join(tmp, n) for n in ("check", "state", "snapshot", "text"))
+        lines = ns.state.decode().split("\n")
+        blob = base64.b64decode(lines[1].rsplit(" ", 1)[1])
+        blob_text = self.sound(p)[2]  # the same sound in its text form, in the state in place of the blob
+        with_text = lines[0] + "\n" + lines[1].rsplit(" ", 1)[0] + " " + base64.b64encode(blob_text.encode()).decode() + "\n"
+        self.assertEqual(blob[:4], b"OPCM")
+        for path, data in ((state, ns.state), (snapshot, snap.state), (text, with_text.encode())):
             with open(path, "wb") as f:
                 f.write(data)
         here = os.path.dirname(os.path.abspath(__file__))
         subprocess.run(["c++", "-std=c++17", "-O1", "-I", os.path.join(src, "tests"), "-I", os.path.join(src, "third_party/clap/include"),
                         "-I", os.path.join(src, "third_party/oscairn-clap/include"), os.path.join(here, "pcm_state_check.cpp"), "-o", exe],
                        check=True)
-        r = subprocess.run([exe, plugin, lib, state, snapshot, "72"], capture_output=True, text=True)
+        r = subprocess.run([exe, plugin, lib, state, snapshot, "72", text], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
 
