@@ -1,0 +1,146 @@
+"""AN-X Part -> Oscairn VA (org.oscairn.va) patch, where the engine covers everything the Part uses.
+
+Oscairn VA's sound is the reference model's own parameters in their raw units (the engine's core/params.inc:
+671 values), so nothing is converted: a Part's blocks are copied by name. What the engine covers is the
+ENGINE's verdict, not a rule copied here: `Coverage` runs the engine's own report (`vcbench coverage PATCH`,
+built from the same source as the plugin) on the patch this module writes. Anything it reports, and every
+controller box the shell cannot be driven by (see `box_blockers`), keeps the Part on Oscairn Analog.
+
+perfconv/va_params.json (tools/import_va_params.py) holds the engine's parameter ids, ranges and defaults, with
+the commit and the SHA-256 of the params.inc it came from; tests/test_va.py fails when it is stale.
+
+Held at the engine's defaults because the converter carries them elsewhere, so the engine must not apply them
+too: Part Volume and Pan (the Part's level and pan), the Zone's and the Part's key and velocity limits and the
+Zone's octave shift and transpose, and Note Shift (Oscairn's zones on the wire).
+"""
+import json
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+
+from . import pfm
+
+PLUGIN_ID = "org.oscairn.va"
+PLUGIN_FILE = "oscairn-va.clap"
+CONTEXTS = 8  # the plugin's sound contexts: its snapshot has a line for each
+HEADER, SNAPSHOT = "oscairn-va-state 2", "oscairn-va-contexts/2"
+POLYPHONY = 16  # as Oscairn Analog's polyphony limit (anx.build); the shell's own limit, 1-64
+PART_VOLUME = 55  # a box on it is the Part's level (controls.py), not the engine's
+
+with open(os.path.join(os.path.dirname(__file__), "va_params.json")) as _f:
+    TABLE = json.load(_f)
+PARAMS = {name: (id_, lo, hi, df) for id_, name, lo, hi, df in TABLE["params"]}
+
+HELD = ("Part Volume", "Part Pan", "Part Velocity Limit Low", "Part Velocity Limit High", "Part Note Limit Low",
+        "Part Note Limit High", "Part Note Shift", "Zone Octave Shift", "Zone Transpose", "Zone Velocity Limit Low",
+        "Zone Velocity Limit High", "Zone Note Limit Low", "Zone Note Limit High")
+_AT = re.compile(r" Switch @(\d+)")  # the converter's name for an oscillator's controller sets 10-31
+
+
+def values(a, p, portamento_master):
+    """{engine parameter name: (value, block, key)} for every parameter of the engine the Part's blocks hold
+    (`a`: its AN-X engine data, `p`: the part record); the Part Volume boxes are switched off, as the Part's level
+    holds them."""
+    out = {"Portamento Master Switch": (portamento_master, "common.c1", "Portamento Switch")}
+
+    def take(prefix, raw, block):
+        for k, v in pfm.decode(raw, block).items():
+            out[prefix + _AT.sub(r" Switch \1", k)] = (v, block, k)
+
+    take("", a["common"], "anx.common")
+    take("", a["fold"], "anx.fold")
+    for n, o in enumerate(a["osc"], 1):
+        take(f"Osc{n} ", o["osc"], "anx.osc")
+        take(f"Osc{n} ", o["sw"], "anx.oscsw")
+    for n, f in enumerate(a["filt"], 1):
+        take(f"Filter{n} ", f["filt"], "anx.filt")
+        take(f"Filter{n} ", f["sw"], "anx.filtsw")
+    for block in ("p1", "p2", "p3", "lfo", "keyctrl"):
+        take("Part ", p[block], "part." + block)
+    take("", p["zone"], "part.zone")
+    for n, raw in enumerate(p["ctrlbox"][:16], 1):
+        take(f"Box{n} ", raw, "part.ctrlbox")
+        if out[f"Box{n} Controller Set Destination"][0] == PART_VOLUME:
+            out[f"Box{n} Controller Set Switch"] = (0, "part.ctrlbox", "Controller Set Switch")
+    return {k: v for k, v in out.items() if k in PARAMS}
+
+
+def patch_text(vals):
+    """The engine's patch text (`vcore-patch/1`): the values away from the engine's defaults, in its order, as it writes
+    one. Returns (text, [parameter names whose value is outside the engine's range])."""
+    parts, outside = ["vcore-patch/1"], []
+    for id_, name, lo, hi, df in TABLE["params"]:
+        v = df if name in HELD else vals[name][0] if name in vals else df
+        if not lo <= v <= hi:
+            outside.append(name)
+        elif v != df:
+            parts.append(f"{id_}={v}")
+    return " ".join(parts), outside
+
+
+def state(text):
+    """The plugin's CLAP state with one sound: its shell values (Level, Pan, Polyphony Limit), then the patch text."""
+    return f'{HEADER}\n 1 0 {POLYPHONY} "{text}"\n'.encode()
+
+
+def snapshot(text, name):
+    """The plugin's sound-contexts snapshot as it saves one: the patch as its one sound, every channel on it, the other
+    slots free."""
+    from .oscairn import _quoted
+    return (f'{SNAPSHOT}\n1 {_quoted(name)} 1 0 {POLYPHONY} "{text}"\n' + "0\n" * (CONTEXTS - 1) + "0 " * 16 + "\n").encode()
+
+
+def box_blockers(p):
+    """[blocker] for the Part's controller boxes the shell cannot be driven by. The shell exposes three CLAP parameters
+    (Level, Pan, Polyphony Limit) and no raw one, so a box's source (an Assignable Knob the Super Knob or a control moves)
+    cannot move the engine's destination in a Performance. The engine takes a box's knob from the patch's static
+    PartAssignableKnob1-8Value (core/laws.cpp, compiled when the sound is loaded); to be driven live the shell would need
+    to expose those 8 values (raw 0-1023) as CLAP parameters and the core to recompile the box's destination when one
+    moves. Until then these Parts stay on Oscairn Analog."""
+    out = []
+    for k, raw in enumerate(p["ctrlbox"]):
+        b = pfm.decode(raw, "part.ctrlbox")
+        if b["Controller Set Switch"] and b["Controller Set Destination"] != PART_VOLUME:
+            out.append({"param": f"controller box to destination {b['Controller Set Destination']}", "value": b["Controller Set Source"],
+                        "why": f"box {k + 1}: the shell exposes no parameter for its source (value: the source; needs the Part Assignable Knob values)"})
+    return out
+
+
+class Coverage:
+    """The engine's own coverage report: `vcbench coverage` run on a patch text. Calling it returns [{"param", "value", "why"}]."""
+
+    def __init__(self, tool):
+        self.tool = tool
+
+    def __call__(self, text):
+        with tempfile.NamedTemporaryFile("w", suffix=".patch") as f:
+            f.write(text)
+            f.flush()
+            r = subprocess.run([self.tool, "coverage", f.name], capture_output=True, text=True, timeout=60)
+        if r.returncode not in (0, 1):
+            raise RuntimeError(f"{self.tool} coverage failed ({r.returncode}): {r.stderr.strip()[:200]}")
+        return [{"param": m[1], "value": int(m[2]), "why": m[3]}
+                for m in re.finditer(r"^not covered: (\w+)=(-?\d+): (.*)$", r.stdout, re.M)]
+
+
+def find_tool(explicit=None):
+    """The engine's vcbench: the named path, $PERFCONV_VCBENCH, or `vcbench` on the PATH; None if there is none."""
+    return explicit or os.environ.get("PERFCONV_VCBENCH") or shutil.which("vcbench")
+
+
+def choose(mode, a, p, portamento_master, coverage):
+    """(patch text or None, blockers, values): the Part on Oscairn VA when `mode` allows it and nothing blocks it. `coverage`: a
+    callable as Coverage. `va` mode raises when something blocks."""
+    if mode == "surge":
+        return None, [], {}
+    vals = values(a, p, portamento_master)
+    text, outside = patch_text(vals)
+    blockers = box_blockers(p) + [{"param": PARAMS[n][0], "value": vals[n][0], "why": f"outside the engine's range {PARAMS[n][1]}-{PARAMS[n][2]}"}
+                                  for n in outside]
+    blockers += coverage(text)
+    if blockers and mode == "va":
+        raise ValueError("--analog-engine va: Oscairn VA does not cover this Part: "
+                         + "; ".join(f"{b['param']}={b['value']} ({b['why']})" for b in blockers))
+    return (None if blockers else text), blockers, vals
