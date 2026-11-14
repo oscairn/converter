@@ -158,9 +158,14 @@ def _tune(r, fine):
     return {"tune": round(float(r.get("tune", 0)) + fine, 2)} if fine else {}
 
 
-def _clip(r, lo, hi, lov, hiv):
+def _clip(r, lo, hi, lov, hiv, coarse=0, edges=(0, 127)):
+    """The region's ranges clipped to the element's. The reference picks the key bank by the key
+    plus the coarse tune, so the bank's keys move down by `coarse`; a bank at an end of `edges`
+    (the lowest and highest keys any bank holds) reaches the end of the keyboard (inferred)."""
     rlo = int(r.get("lokey", r.get("key", 0)))
     rhi = int(r.get("hikey", r.get("key", 127)))
+    rlo = 0 if rlo <= edges[0] else max(0, rlo - coarse)
+    rhi = 127 if rhi >= edges[1] else min(127, rhi - coarse)
     vlo, vhi = int(r.get("lovel", 1)), int(r.get("hivel", 127))
     a, b, c, d = max(lo, rlo), min(hi, rhi), max(lov, vlo), min(hiv, vhi)
     return (a, b, c, d) if a <= b and c <= d else None
@@ -295,10 +300,12 @@ def convert_elements(elements, section, waves, boxes=(), offsets=None, mono=Fals
         # a low limit above the high one plays what lies outside them (both ends)
         keys = [(lo, hi)] if lo <= hi else [(0, hi), (lo, 127)]
         vels = [(lov, hiv)] if lov <= hiv else [(1, hiv), (lov, 127)]
+        edges = (min((int(r.get("lokey", r.get("key", 0))) for r in regions or []), default=0),
+                 max((int(r.get("hikey", r.get("key", 127))) for r in regions or []), default=127))
         for r in regions or []:
             for (klo, khi) in keys:
                 for (vlo, vhi) in vels:
-                    clip = _clip(r, klo, khi, vlo, vhi)
+                    clip = _clip(r, klo, khi, vlo, vhi, g["transpose"], edges)
                     if clip:
                         rs.append(_region(r, *clip, {**_tune(r, fine), **_transpose(r, g["transpose"])}))
         groups.append((g, rs))

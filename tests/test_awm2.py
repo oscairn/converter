@@ -85,8 +85,8 @@ class Provider(unittest.TestCase):
         groups = awm2.convert_elements(p["elements"], self.sec(), self.waves)
         g, regions = groups[0]
         self.assertEqual(g["transpose"], 12)
-        self.assertEqual([(r["lokey"], r["hikey"]) for r in regions], [(50, 59), (60, 70)])
-        self.assertEqual(regions[0]["volume"], "-3")
+        self.assertEqual([(r["lokey"], r["hikey"]) for r in regions], [(50, 70)])  # at +12 the bank of keys 60-127 serves keys 48-115
+        self.assertEqual(regions[0]["pitch_keycenter"], "72")
 
     def test_switched_off_elements_are_left_out(self):
         p = fx.part(0, elements=2)
@@ -215,6 +215,17 @@ class Provider(unittest.TestCase):
         fx.set_values(p, ("elements", 0, "pitch"), "el.pitch", Coarse_Tune=64 + 2)
         played_ = played(awm2.sfz_text("T", awm2.convert_elements(p["elements"], self.sec(), w)))
         self.assertEqual([int(r["transpose"]) for r in played_], [2, -10])
+
+    def test_coarse_tune_picks_the_key_bank_by_key_plus_coarse(self):
+        # banks 0-59 (root 48) and 60-127 (root 72): at -12 key k reads the bank of key k-12,
+        # the ends reach the keyboard's; at +12 key k reads the bank of key k+12
+        for coarse, expect in ((-12, [(0, 71), (72, 127)]), (12, [(0, 47), (48, 127)]), (0, [(0, 59), (60, 127)])):
+            p = fx.part(0)
+            fx.set_values(p, ("elements", 0, "pitch"), "el.pitch", Coarse_Tune=64 + coarse)
+            played_ = played(awm2.sfz_text("T", awm2.convert_elements(p["elements"], self.sec(), self.waves)))
+            self.assertEqual([(int(r["lokey"]), int(r["hikey"])) for r in played_], expect)
+            self.assertEqual([int(r["transpose"]) for r in played_], [coarse, coarse])
+            self.assertEqual([int(r["pitch_keycenter"]) for r in played_], [48, 72])
 
     def test_part_and_performance_offsets_reach_every_element(self):
         from perfconv import performance, pfm
