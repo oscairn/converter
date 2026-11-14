@@ -155,6 +155,11 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
             _finish_part(sec, p, pb, boxes_read=False)
             continue
         mute = bool(p1["Mute Switch"])
+        # The host filters the pedals per part on its input; its other receive switches have no setting yet.
+        receive = {} if p1["Receive Sustain / Sostenuto"] else {"sustain": "none", "sostenuto": "none"}
+        for k in p1.values:
+            if k.startswith("Receive ") and k != "Receive Sustain / Sostenuto":
+                p1.drop(k, "the host has no per-part receive setting for this yet")
         # The Zone limits the keys played, then its Octave Shift and Transpose move them; the Part's
         # own limits act on the moved note. Oscairn limits a zone before its transpose, so the Part's
         # key limits are moved back by the Zone's transpose and met with the Zone's.
@@ -410,6 +415,8 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
         parts.append(oscairn.part(part_id, pname if plugin_id else f"{pname} (muted: not playable on the sample engine)" if unplayable
                                   else f"{pname} (sample part, not converted yet)",
                                   chain, zones[:8], source=origin))
+        if receive:
+            parts[-1]["input"]["receive"] = receive
         parts[-1].update(mute=mute, level=boxes.level, pan=pan)  # the Part Volume with its controllers at rest
         part_sends[part_id] = sends
         scene_parts.append({"id": part_id, "sec": sec, "scenes": p["scenes"], "offset": boxes.volume - p2.peek("Volume"),

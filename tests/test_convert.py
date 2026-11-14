@@ -99,6 +99,27 @@ class Zones(unittest.TestCase):
         self.assertFalse([i for p in rep.parts for i in p["items"] if i["param"].startswith("Zone ")])
 
 
+class Receive(unittest.TestCase):
+    convert = Zones.convert
+
+    def test_a_part_that_ignores_the_pedals_says_so_and_one_that_hears_them_says_nothing(self):
+        off, on = fx.part(3, "Off"), fx.part(3, "On")
+        fx.set_values(off, ("p1",), "part.p1", _={"Receive Sustain / Sostenuto": 0})
+        rep, doc = self.convert(off, on)
+        got = [p["input"].get("receive") for p in doc["parts"] if p["input"]["kind"] != "bus"]
+        self.assertEqual(got, [{"sustain": "none", "sostenuto": "none"}, None])
+        self.assertFalse([i for p in rep.parts for i in p["items"] if "Sustain" in i["param"]])
+
+    def test_another_receive_switch_that_is_off_is_reported_and_one_that_is_on_is_not(self):
+        part = fx.part(3, "Part")
+        fx.set_values(part, ("p1",), "part.p1", _={"Receive Pitch Bend": 0})
+        rep, doc = self.convert(part)
+        items = [i for i in rep.parts[0]["items"] if i["param"].startswith("Receive ")]
+        self.assertEqual([(i["status"], i["param"]) for i in items], [("dropped", "Receive Pitch Bend")])
+        self.assertIn("no per-part receive setting", items[0]["note"])
+        self.assertNotIn("receive", doc["parts"][0]["input"])
+
+
 class Plugins(unittest.TestCase):
     def test_hints_are_absolute(self):
         with tempfile.TemporaryDirectory() as d:
