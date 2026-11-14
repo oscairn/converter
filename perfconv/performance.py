@@ -74,7 +74,7 @@ ENGINE_NAMES = {fmx.PLUGIN_ID: "Octet", anx.PLUGIN_ID: "Oscairn Analog", awm2.PL
 
 
 def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True, pack_samples=False, arp_only_when_on=False,
-            analog_engine="surge", va_coverage=None, sample_engine="sfizz", pcm_coverage=None):
+            analog_engine="surge", va_coverage=None, sample_engine="sfizz", pcm_coverage=None, pcm_max_mb=256):
     """Returns (report, performance (doc, node states) or None, [sound (doc, node states)],
     {archive path: bytes, or the file to copy} of the assets its nodes use). `arp_only_when_on`: a part whose
     arpeggio cannot sound as stored (arp.can_sound) gets no arpeggiator node. `arps`: an
@@ -83,9 +83,10 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
     asset library it names, when a string). `analog_engine`: "surge" (every AN-X Part on Oscairn Analog), "auto" (on
     Oscairn VA when the engine covers everything the Part uses, else Oscairn Analog, the reason in the Part's `va_blocked`)
     or "va" (an error when it does not cover it); `va_coverage`: va.Coverage, or any callable from a patch text to
-    the engine's report, for the other two. `sample_engine`: "sfizz" (every sample Part on Oscairn Sampler), "auto" (on
-    org.oscairn.pcm when the engine covers everything the Part uses, else as with sfizz, the reason in the Part's
-    `pcm_blocked`) or "pcm" (an error when it does not); `pcm_coverage`: pcm.Coverage or a callable alike."""
+    the engine's report, for the other two. `sample_engine`: "pcm" (the CLI's default; every sample Part on org.oscairn.pcm, best effort:
+    what it does not cover is left out and reported in the Part's `pcm_blocked`; a Part it cannot play is muted, the
+    reason in `pcm_unplayable`) or "sfizz" (Oscairn Sampler); `pcm_coverage`: pcm.Coverage or a callable alike;
+    `pcm_max_mb`: the decoded sample size above which a Part is muted (pcm.choose)."""
     perf = pfm.read(data)
     c = perf["common"]
     name = pfm.decode(c["name"], "common.name") or os.path.basename(source)
@@ -188,11 +189,15 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
         part_id = len(parts) + 1
         chain, origin, node_assets = [], None, []
         fx_switches = effects.switches(p, p1) if with_effects else {}
-        pcm_sound = None
-        if p["engine"] in (0, 1) and sample_engine != "sfizz":
-            pcm_sound, blocked = pcm.choose(sample_engine, p, waves, offsets, portamento_master, pcm_coverage,
-                                            pack_samples if isinstance(pack_samples, str) else "user")
-            sec["pcm_blocked"] = blocked  # empty: covered
+        pcm_sound = unplayable = None
+        if p["engine"] in (0, 1) and sample_engine == "pcm":
+            pcm_sound, blocked, unplayable = pcm.choose(sample_engine, p, waves, offsets, portamento_master, pcm_coverage,
+                                                        pack_samples if isinstance(pack_samples, str) else "user", pcm_max_mb)
+            sec["pcm_blocked"] = blocked  # empty: fully covered
+            if pcm_sound:
+                sec["pcm_decoded_mb"] = pcm_sound["decoded_mb"]
+            if unplayable:
+                sec["pcm_unplayable"] = unplayable
             if p["engine"] == 0:
                 sec["pcm_host_missing"] = sorted({pcm.host_name(d) for _, d in pcm.host_missing(p, fx_switches)})
         if p["engine"] == 2:
@@ -246,7 +251,13 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
                     p2.drop(k, "Part offsets are not converted for Oscairn Analog yet")
                 p3.drop("Detune", "not converted for Oscairn Analog yet")
                 pb["lfo"].finish("the Part LFO is not converted for Oscairn Analog yet")
+        elif unplayable:  # muted, with the reason: never the old sampler
+            boxes = controls.Part(sec, p["ctrlbox"], p2, [], None, None, level_of, switches=fx_switches)
+            add(sec, DROPPED, "part", "(part)", f"muted: {unplayable}", 1)
+            sec["target"], mute, plugin_id = f"muted ({unplayable})", True, None
         elif pcm_sound is not None:
+            for b in blocked:  # the report is the to-do list: what was left out or approximated, and why
+                add(sec, b["status"], f"pcm.el[{b['number']}]" if "number" in b else "pcm", b["param"], f"{b['why']}; {b['fix']}", b["value"])
             for block, key in pcm.PART_READ:  # the sound holds them (or they are neutral: pcm.BLOCKED_PART)
                 pb[block].skip(key)
             awm2.part_offsets(p2, offsets, sec)  # added to the elements' values as on the sfizz path; reports them
@@ -389,7 +400,8 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
         knob_ids[index] = (part_id, knob_ids[index])
         if arp_part and plugin_id:
             zones = [oscairn.zone(k, v, zone_shift) for k in zone_keys for v in velocities] or [NO_NOTES]
-        parts.append(oscairn.part(part_id, pname if plugin_id else f"{pname} (sample part, not converted yet)",
+        parts.append(oscairn.part(part_id, pname if plugin_id else f"{pname} (muted: not playable on the sample engine)" if unplayable
+                                  else f"{pname} (sample part, not converted yet)",
                                   chain, zones[:8], source=origin))
         parts[-1].update(mute=mute, level=boxes.level, pan=pan)  # the Part Volume with its controllers at rest
         part_sends[part_id] = sends

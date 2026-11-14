@@ -135,13 +135,14 @@ def _main(argv=None):
     c.add_argument("--va-coverage", metavar="VCBENCH",
                    help="the engine's own coverage report for auto and va: its vcbench, built from the source of the pinned Oscairn VA "
                         "(default: $PERFCONV_VCBENCH, or vcbench on the PATH)")
-    c.add_argument("--sample-engine", choices=("auto", "pcm", "sfizz"), default="sfizz",
-                   help="what an AWM2 Part becomes: Oscairn Sampler (sfizz, the default until org.oscairn.pcm is released), "
-                        "org.oscairn.pcm when the engine covers everything the Part uses and sfizz otherwise (auto; the blocking "
-                        "features are in the report's pcm_blocked), or org.oscairn.pcm only (pcm: a Part it does not cover is an error)")
+    c.add_argument("--sample-engine", choices=("pcm", "sfizz"), default="pcm",
+                   help="what an AWM2 or drum Part becomes: org.oscairn.pcm (pcm, the default), best effort: what the engine does not "
+                        "cover is left out and listed in the report (pcm_blocked), a Part it cannot play is muted (pcm_unplayable); "
+                        "or Oscairn Sampler (sfizz)")
     c.add_argument("--pcm-coverage", metavar="PCBENCH",
-                   help="the engine's own coverage report for auto and pcm: its pcbench, built from the source of the pinned "
-                        "org.oscairn.pcm (default: $PERFCONV_PCBENCH, or pcbench on the PATH)")
+                   help="the engine's own coverage report: its pcbench, built from the source of the pinned org.oscairn.pcm "
+                        "(default: $PERFCONV_PCBENCH, or pcbench on the PATH)")
+    c.add_argument("--pcm-max-decoded-mb", type=float, default=256, metavar="MB", help=MAX_MB_HELP)
     c.add_argument("--no-effects", action="store_true", help="leave effects out (reported), as for comparisons")
     c.add_argument("--pack-plugins", action="store_true",
                    help="testing only: carry local builds (from --plugin-dir or the standard CLAP folders) in the archive")
@@ -167,6 +168,7 @@ def _main(argv=None):
     pc.add_argument("--waves", help="preset wave provider, as for convert")
     pc.add_argument("--user-waves", help="user wave provider, as for convert")
     pc.add_argument("--wave-index", action="append", default=[], help="a wave index JSON, as for convert")
+    pc.add_argument("--pcm-max-decoded-mb", type=float, default=256, metavar="MB", help=MAX_MB_HELP)
     pc.add_argument("--json", metavar="FILE", help="also write the summary and every sample Part's reasons as JSON")
     ls = sub.add_parser("liveset", help="print a Live Set file as JSON")
     ls.add_argument("file", help="a liveset/BBPPPP-LiveSet.lst file")
@@ -189,7 +191,7 @@ def _main(argv=None):
         if not tool:
             raise SystemExit("--analog-engine auto/va needs the engine's vcbench (--va-coverage, $PERFCONV_VCBENCH or the PATH)")
         coverage = va.Coverage(tool)
-    sample_coverage = _pcm_tool(args) if args.sample_engine != "sfizz" else None
+    sample_coverage = _pcm_tool(args) if args.sample_engine == "pcm" else None
     files = inputs(args.inputs)[:args.limit]
     lives = []  # (resolved Live Set, source file)
     for path in args.liveset:
@@ -238,7 +240,8 @@ def _main(argv=None):
                                                                      with_effects=not args.no_effects, arp_only_when_on=args.arp_only_when_on,
                                                                      pack_samples=args.sample_library or args.pack_samples,
                                                                      analog_engine=args.analog_engine, va_coverage=coverage,
-                                                                     sample_engine=args.sample_engine, pcm_coverage=sample_coverage)
+                                                                     sample_engine=args.sample_engine, pcm_coverage=sample_coverage,
+                                                                     pcm_max_mb=args.pcm_max_decoded_mb)
             for path, blob in assets.items():
                 sample = isinstance(blob, str)
                 target = (os.path.join(out, "sample-library", path.removeprefix("Assets/")) if sample and args.sample_library
@@ -322,10 +325,16 @@ def _main(argv=None):
     return 1 if s["errors"] else 0
 
 
+# shortcut: temporary, until the engine streams its samples (the pack milestone)
+MAX_MB_HELP = ("mute a sample Part whose samples decode (whole, 16-bit, as the engine loads them) to more than this many MB "
+               "(default 256; a safety for test hosts only: the engine does not go on the device before it streams; temporary, "
+               "until it streams)")
+
+
 def _pcm_tool(args):
     tool = pcm.find_tool(args.pcm_coverage)
     if not tool:
-        raise SystemExit("--sample-engine auto/pcm and pcm-coverage need the engine's pcbench (--pcm-coverage, $PERFCONV_PCBENCH or the PATH)")
+        raise SystemExit("--sample-engine pcm (the default) and pcm-coverage need the engine's pcbench (--pcm-coverage, $PERFCONV_PCBENCH or the PATH)")
     return pcm.Coverage(tool)
 
 
@@ -341,14 +350,16 @@ def pcm_coverage(args):
         try:
             with open(f, "rb") as fh:
                 rep = performance.convert(fh.read(), f, waves, performance.Plugins(), None, None, with_effects=False,
-                                          sample_engine="auto", pcm_coverage=coverage)[0]
+                                          sample_engine="pcm", pcm_coverage=coverage, pcm_max_mb=args.pcm_max_decoded_mb)[0]
         except Exception as e:  # reported; the count goes on
             errors.append({"source": f, "error": f"{type(e).__name__}: {e}"})
             continue
         parts += [{"source": f, "part": p["part"], "name": p["name"], "engine": p["engine"], "blocked": p["pcm_blocked"],
-                   "host_missing": p.get("pcm_host_missing", [])}
+                   "host_missing": p.get("pcm_host_missing", []), "unplayable": p.get("pcm_unplayable"),
+                   "decoded_mb": p.get("pcm_decoded_mb")}
                   for p in rep.parts if "pcm_blocked" in p]
-    s = report.pcm_summary([frozenset(map(report.pcm_reason, p["blocked"])) for p in parts], [p["host_missing"] for p in parts])
+    s = report.pcm_summary([frozenset(map(report.pcm_reason, p["blocked"])) for p in parts], [p["host_missing"] for p in parts],
+                           [p["unplayable"] for p in parts])
     if args.json:
         with open(args.json, "w") as fh:
             json.dump({"performances": len(files), "errors": errors, "summary": s, "parts": parts}, fh, indent=1, ensure_ascii=False)

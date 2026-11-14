@@ -8,9 +8,10 @@ raw and the knob values. perfconv/pcm_params.json (tools/import_pcm_params.py) h
 defaults with the commit and SHA-256s of the lists; tests/test_pcm.py fails when it is stale.
 
 What the engine covers is its own verdict: `Coverage` runs `pcbench coverage` (built from the plugin's source) on the
-sound's text form. The converter adds what the format cannot hold at all (BLOCKED_ELEMENT, BLOCKED_PART, drum kits,
-Part offsets whose step is not known, a waveform the provider lacks); anything either reports keeps the Part on
-Oscairn Sampler (sfizz). A box on a host destination (HOST: the insertion and system effects, the sends, Part Volume, the
+sound's text form. The converter adds what the format cannot hold (BLOCKED_ELEMENT, BLOCKED_PART, Part offsets whose
+step is not known, boxes 17-32, ...). Best effort: what either reports is left out or neutralised (build, fix) and
+listed per Part; a Part that cannot play at all (a drum kit, no element left, samples too large to decode whole) is
+muted. Nothing goes to Oscairn Sampler (sfizz) unless `--sample-engine sfizz` asks for it. A box on a host destination (HOST: the insertion and system effects, the sends, Part Volume, the
 part knobs, the non-tone-generator parameters) stays outside the sound and is converted as on the sfizz path, or, where
 the converter has no host target for it yet, reported by name (`host_missing`) without blocking the Part; every other box is the engine's, and one from a knob, the ribbon or the
 switches drives the plugin's parameter of that source (ids 3-13, the same as Oscairn VA's: va.source_param).
@@ -111,25 +112,35 @@ def references(files, library):
     return library, "", [ref["path"] for ref, _, _ in used], used
 
 
+DROPPED, APPROXIMATED = "dropped", "approximated"  # report.py's statuses
+LIMITS = {"elements": 32, "regions": 1024, "samples": 1024}  # the format's (docs/sound-format.md)
+LOW_PASS = {1, 2, 3, 13, 17}  # LPF24A, LPF18, LPF18s, DualLPF, LPF12+BPF6: played as type 0, the engine's two low-pass sections
+
+
 def build(p, waves, offsets, portamento_master):
-    """The sound's tables from an AWM2 Part: ({"part": {id: value}, "elements": [{id: value}], "regions": [...],
-    "files": [sample file]}, blockers the converter finds itself). `offsets`: the Performance's, {Part offset key:
-    value - 64}."""
+    """The sound's tables from an AWM2 Part, with what the format cannot hold left out, clamped or neutralised:
+    ({"part": {id: value}, "elements": [{id: value}], "numbers": [the element's number in the Part], "regions": [...],
+    "files": [sample file]}, blockers: [{"param", "value", "why", "fix", "status"}]). `offsets`: the Performance's,
+    {Part offset key: value - 64}."""
     blockers = []
 
-    def block(param, value, why):
-        if {"param": param, "value": value, "why": why} not in blockers:
-            blockers.append({"param": param, "value": value, "why": why})
+    def block(param, value, why, fix="left out", status=DROPPED):
+        b = {"param": param, "value": value, "why": why, "fix": fix, "status": status}
+        if b not in blockers:
+            blockers.append(b)
 
     p1, p2, p3, lfo = (pfm.decode(p[k], "part." + k) for k in ("p1", "p2", "p3", "lfo"))
     by = {"p1": p1, "p2": p2, "p3": p3, "lfo": lfo}
     for b, key, neutral in BLOCKED_PART:
         if by[b][key] != neutral:
-            block(key, by[b][key], "not in the engine's sound format")
+            if key == "Element Pan Switch":
+                block(key, by[b][key], "not in the engine's sound format", "the element pans centred, as the switch does", APPROXIMATED)
+            else:
+                block(key, by[b][key], "not in the engine's sound format")
     steps = {k: p2[k] - 64 + offsets.get(k, 0) for k in (*awm2.PART_OFFSETS, *awm2.UNKNOWN_STEP)}
     for k in awm2.UNKNOWN_STEP:
         if steps[k]:
-            block("Part " + k, steps[k], "a Part offset whose step on sample Parts is not known")
+            block("Part " + k, steps[k], "a Part offset whose step on sample Parts is not known", "left out (not guessed)")
     boxes = [pfm.decode(b, "part.ctrlbox") for b in p["ctrlbox"]]
     part = {"bend_up": p3["Pitch Bend Range Upper"] - 64, "bend_down": p3["Pitch Bend Range Lower"] - 64,
             "mono": int(p1["Mono/Poly Mode"] == 0),
@@ -151,13 +162,19 @@ def build(p, waves, offsets, portamento_master):
         part[f"knob{n}"] = p2[f"Assignable Knob {n} Value"]
     keyctrl = pfm.decode(p["keyctrl"], "part.keyctrl")
 
-    elements, regions, files = [], [], []
+    snd = {"part": part, "elements": [], "numbers": [], "regions": [], "files": []}
+    elements, regions, files = snd["elements"], snd["regions"], snd["files"]
     for number, e in enumerate(p["elements"], 1):
         el = {k: pfm.decode(e[k], "el." + k) for k in ("e1", "osc", "amp", "pitch", "filter")}
         if not el["e1"]["Element Switch"]:
             continue
-        if number > 8:  # left out, so that the engine still judges the rest
-            block("Elements 9-128", 1, "the engine plays a part's elements 1-8")
+        osc, pitch = el["osc"], el["pitch"]
+        bank, why = waves.regions(osc["Wave Select"], osc["Wave Number"])
+        if bank is None:
+            block("Wave Number", osc["Wave Number"], why, f"element {number} left out")
+            continue
+        if len(elements) == LIMITS["elements"]:
+            block("Elements past 32", number, "the format holds 32 elements", f"element {number} left out")
             continue
         for (b, key), neutral in BLOCKED_ELEMENT.items():
             if el[b][key] != neutral:
@@ -166,6 +183,8 @@ def build(p, waves, offsets, portamento_master):
             if keyctrl[f"Key Controller Set {n} Switch"] and el["e1"][f"Key Controller Set {n} Switch"]:
                 block(f"Key Controller Set {n}", 1, "not in the engine's sound format")
         v = {pid: el[b][key] - off for b, key, pid, off in ELEMENT_KEYS}
+        if not p1["Element Pan Switch"]:
+            v["amp_pan"] = 64
         for key, n in steps.items():
             for op, step, lo, hi in awm2.PART_OFFSETS.get(key, ()) if n else ():
                 pid = op.removeprefix("oscairn_")
@@ -174,18 +193,17 @@ def build(p, waves, offsets, portamento_master):
             v["keyon_delay_note"] = el["osc"]["Key On Delay Note Length"]
         else:
             v["keyon_delay"] = el["osc"]["Key On Delay Time Length"]
-        v["element_number"] = number
+        v["element_number"] = min(number, 8)
+        if number > 8:
+            block("Elements 9-128", 1, "the engine numbers a part's elements 1-8",
+                  "numbered 8 (the level offset elements 2-8 take with the filter thru)", APPROXIMATED)
         for k, b in enumerate(boxes[:16], 1):
             if b["Controller Set Switch"] and b["Controller Set Source"] == MOD_WHEEL and b["Controller Set Destination"] in ELFO \
                     and el["e1"][f"Controller Set {k} Switch"]:
                 v[ELFO[b["Controller Set Destination"]]] = b["Controller Set Ratio"] - 128
         index = len(elements)
         elements.append(v)
-        osc, pitch = el["osc"], el["pitch"]
-        bank, why = waves.regions(osc["Wave Select"], osc["Wave Number"])
-        if bank is None:
-            block("Wave Number", osc["Wave Number"], why)
-            continue
+        snd["numbers"].append(number)
         coarse = pitch["Coarse Tune"] - 64
         fine = int((pitch["Fine Tune"] - 64) * 100 / 64)  # cents, truncated toward zero (the engine's docs, measured)
         lo, hi, lov, hiv = osc["Note Limit Low"], osc["Note Limit High"], osc["Velocity Limit Low"], osc["Velocity Limit High"]
@@ -206,14 +224,98 @@ def build(p, waves, offsets, portamento_master):
                                     "tune": round((float(r.get("tune", 0)) + fine) * 100), "level": round(float(r.get("volume", 0)) * 100),
                                     "pan": round(float(r.get("pan", 0)) * 100), "element": index, "sample": files.index(r["sample"]),
                                     "loop": (int(r["loop_start"]), int(r["loop_end"]) + 1) if loop else None})
-    if not regions and not blockers:
-        block("Element Switch", 0, "no element plays a region (the engine's sound needs one)")
+    while len(regions) > LIMITS["regions"] or len(files) > LIMITS["samples"]:
+        block("Regions or samples past 1024", snd["numbers"][-1], "the format holds 1024 regions and 1024 samples",
+              f"element {snd['numbers'][-1]} left out")
+        drop(snd, {len(elements) - 1})
     for values, table in (([part], PART), (elements, ELEMENT)):
         for vals in values:
             for pid, x in vals.items():
-                if not table[pid][1] <= x <= table[pid][2]:
-                    block(pid, x, f"outside the engine's range {table[pid][1]}-{table[pid][2]}")
-    return {"part": part, "elements": elements, "regions": regions, "files": files}, blockers
+                lo, hi = table[pid][1:3]
+                if not lo <= x <= hi:
+                    vals[pid] = min(hi, max(lo, x))
+                    block(pid, x, f"outside the engine's range {lo}-{hi}", f"clamped to {vals[pid]}", APPROXIMATED)
+    return snd, blockers
+
+
+def drop(snd, indices):
+    """Leaves the elements at these indices out of the sound's tables, with their regions and the samples only they use."""
+    keep = [i for i in range(len(snd["elements"])) if i not in indices]
+    new = {old: k for k, old in enumerate(keep)}
+    snd["elements"][:] = [snd["elements"][i] for i in keep]
+    snd["numbers"][:] = [snd["numbers"][i] for i in keep]
+    regions = [{**r, "element": new[r["element"]]} for r in snd["regions"] if r["element"] in new]
+    files = list(dict.fromkeys(snd["files"][r["sample"]] for r in regions))
+    snd["regions"][:] = [{**r, "sample": files.index(snd["files"][r["sample"]])} for r in regions]
+    snd["files"][:] = files
+
+
+def fix(snd, gaps):
+    """Neutralises what the engine reports as not covered, nearest sound first, and notes on each gap what was done
+    ("fix", "status"): a filter type it does not build plays as type 0 when it is a low-pass type (LOW_PASS), else thru;
+    a box is left out; Legato elements play as Normal, of Cycle and Random elements the first of each element group
+    plays, A.SW Off elements play as Normal and A.SW 1/2 On elements are left out (the switches rest off); a region is left
+    out; any other value goes to the engine's default."""
+    gone, chosen = set(), set()
+    for g in gaps:
+        e, pid, value = g.get("element"), g["param"], g["value"]
+        if e is not None:
+            g["number"] = snd["numbers"][e]  # the element's number in the Part, for the report
+        box = re.match(r"box(\d+)_", pid)
+        if pid == "fil_type":
+            snd["elements"][e]["fil_type"] = 0 if value in LOW_PASS else 18
+            g["fix"], g["status"] = ("played as type 0 (low-pass)", APPROXIMATED) if value in LOW_PASS else ("played through (type 18)", DROPPED)
+        elif box:
+            for k in [k for k in snd["part"] if k.startswith(box[0])]:
+                del snd["part"][k]
+            g["fix"], g["status"] = f"box {box[1]} left out", DROPPED
+        elif pid == "xa_control":
+            el = snd["elements"][e]
+            if value in (3, 4) and (value, el["element_group"]) in chosen or value in (6, 7):
+                gone.add(e)
+                g["fix"], g["status"] = f"element {snd['numbers'][e]} left out", DROPPED
+            else:
+                chosen.add((value, el["element_group"]))
+                el["xa_control"] = 0
+                g["fix"], g["status"] = f"element {snd['numbers'][e]} plays as Normal", APPROXIMATED
+        elif pid == "region":
+            snd["regions"][value] = None
+            g["fix"], g["status"] = "region left out", DROPPED
+        else:
+            table, vals = (ELEMENT, snd["elements"][e]) if e is not None else (PART, snd["part"])
+            vals[pid] = table[pid][3]
+            g["fix"], g["status"] = f"set to the engine's default {table[pid][3]}", DROPPED
+    if None in snd["regions"]:
+        snd["regions"][:] = [r for r in snd["regions"] if r]
+    drop(snd, gone)
+
+
+def decoded_mb(files):
+    """What the engine decodes the samples to (16-bit, whole): frames x channels x 2 bytes, in MB (2^20), read from the
+    WAV or FLAC headers."""
+    total = 0
+    for path in files:
+        with open(path, "rb") as f:
+            head = f.read(4096)
+        if head[:4] == b"fLaC":  # STREAMINFO: channels - 1 in 3 bits, total samples in 36 bits
+            x = int.from_bytes(head[18:26], "big")
+            total += (x & ((1 << 36) - 1)) * (((x >> 41) & 7) + 1) * 2
+        else:  # RIFF: the fmt chunk's channels, the data chunk's size over the block alignment
+            at, channels, align, size = 12, 1, 2, 0
+            with open(path, "rb") as f:
+                while True:
+                    f.seek(at)
+                    h = f.read(8)
+                    if len(h) < 8:
+                        break
+                    cid, n = h[:4], struct.unpack("<I", h[4:])[0]
+                    if cid == b"fmt ":
+                        _, channels, _, _, align = struct.unpack("<HHIIH", f.read(14))
+                    elif cid == b"data":
+                        size = n
+                    at += 8 + n + (n & 1)
+            total += size // max(align, 1) * channels * 2
+    return total / 2 ** 20
 
 
 def _c2(x):
@@ -294,8 +396,10 @@ class Coverage:
         if r.returncode not in (0, 1):
             raise RuntimeError(f"{self.tool} coverage failed ({r.returncode}): {r.stderr.strip()[:200]}")
         out = []
-        for m in re.finditer(r"^not covered: (?:(?:element \d+|part) (\w+)=(-?\d+)|(region) \d+): (.*)$", r.stdout, re.M):
-            gap = {"param": m[1] or m[3], "value": int(m[2]) if m[2] else None, "why": m[4]}
+        for m in re.finditer(r"^not covered: (?:(?:element (\d+)|part) (\w+)=(-?\d+)|region (\d+)): (.*)$", r.stdout, re.M):
+            gap = {"param": m[2], "value": int(m[3]), "why": m[5]} if m[2] else {"param": "region", "value": int(m[4]), "why": m[5]}
+            if m[1]:
+                gap["element"] = int(m[1])
             if gap not in out:
                 out.append(gap)
         return out
@@ -313,22 +417,34 @@ def find_tool(explicit=None):
     return explicit or os.environ.get("PERFCONV_PCBENCH") or shutil.which("pcbench")
 
 
-def choose(mode, p, waves, offsets, portamento_master, coverage, library="user"):
-    """(sound or None, blockers): the sample Part on the engine when `mode` ("auto", "pcm", "sfizz") allows it and nothing
-    blocks it. The sound: {"blob", "text", "library", "path", "assets": [(asset reference, archive path, file)], "part"}.
-    `coverage`: a callable as Coverage. "pcm" raises when something blocks."""
-    if mode == "sfizz":
-        return None, []
+def choose(mode, p, waves, offsets, portamento_master, coverage, library="user", max_mb=256):
+    """(sound or None, blockers, why the Part cannot play or None) for a sample Part, `mode` "pcm" (else None, [], None).
+    Best effort: the sound holds everything the engine supports; what it does not is left out or neutralised (build, fix)
+    and listed in the blockers with what was done (an empty list: fully covered). Unplayable, and muted by the caller: a
+    drum kit, a Part none of whose elements can play, samples that decode past `max_mb` (the sound is still returned, for
+    its size). The sound: {"blob", "text",
+    "library", "path", "assets": [(asset reference, archive path, file)], "part", "decoded_mb"}. `coverage`: as Coverage.
+    A sound the engine refuses is a converter bug: it raises."""
+    if mode != "pcm":
+        return None, [], None
     if p["engine"] != 0:
-        blockers = [{"param": "Drum Part", "value": p["engine"], "why": "the converter writes no drum kit for the engine"}]
-        snd = None
-    else:
-        snd, blockers = build(p, waves, offsets, portamento_master)
-        if snd["regions"]:
-            base, path, refs, used = references(snd["files"], library)
-            snd.update(text=text(snd, refs), blob=blob(snd, refs), library=base, path=path, assets=used)
-            blockers += coverage(snd["text"])
-    if blockers and mode == "pcm":
-        raise ValueError("--sample-engine pcm: the engine does not cover this Part: "
-                         + "; ".join(f"{b['param']}={b['value']} ({b['why']})" for b in blockers))
-    return (None if blockers else snd), blockers
+        return None, [{"param": "Drum Part", "value": p["engine"], "why": "the converter writes no drum kit for the engine",
+                       "fix": "the part is muted", "status": DROPPED}], "a drum kit (no drum-kit form in the engine's sound format)"
+    snd, blockers = build(p, waves, offsets, portamento_master)
+    for attempt in range(3):
+        if not snd["regions"]:
+            return None, blockers, "no element can play"
+        base, path, refs, used = references(snd["files"], library)
+        snd.update(text=text(snd, refs), blob=blob(snd, refs), library=base, path=path, assets=used)
+        gaps = coverage(snd["text"])
+        if not gaps:
+            break
+        if any(g["param"] == "sound" for g in gaps) or attempt == 2:
+            raise RuntimeError("the engine does not take the converter's sound: " + "; ".join(f"{g['param']}={g['value']} ({g['why']})" for g in gaps))
+        fix(snd, gaps)
+        blockers += gaps
+    mb = decoded_mb(snd["files"])
+    snd["decoded_mb"] = round(mb, 1)
+    if mb > max_mb:  # shortcut: until the engine streams (the pack milestone), a whole decode must fit in memory
+        return snd, blockers, f"samples need {snd['decoded_mb']:.0f} MB decoded; the engine does not stream yet"
+    return snd, blockers, None

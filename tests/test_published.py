@@ -125,7 +125,7 @@ class Published(unittest.TestCase):
             f.write(pfm.write(fx.performance(*parts)))
         out = os.path.join(self.tmp.name, "out")
         with contextlib.redirect_stdout(io.StringIO()):
-            code = cli.main(["convert", self.src, "--out", out, "--no-arps", "--repository", REPOSITORY,
+            code = cli.main(["convert", "--sample-engine", "sfizz", "--analog-engine", "surge", self.src, "--out", out, "--no-arps", "--repository", REPOSITORY,
                              "--repository-key", ROOT_KEY, "--package-cache", os.path.join(self.tmp.name, "cache"), *args])
         self.assertEqual(code, 0)
         return out
@@ -371,7 +371,7 @@ class Published(unittest.TestCase):
             f.write(pfm.write(fx.performance(fx.part(2, "FM"))))
         err = io.StringIO()
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
-            cli.main(["convert", self.src, "--out", os.path.join(self.tmp.name, "out"), "--plugin-dir", self.tmp.name])
+            cli.main(["convert", "--sample-engine", "sfizz", "--analog-engine", "surge", self.src, "--out", os.path.join(self.tmp.name, "out"), "--plugin-dir", self.tmp.name])
         self.assertIn("local, self-signed plugin builds and is for testing only", err.getvalue())
 
 

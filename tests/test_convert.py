@@ -32,7 +32,7 @@ class Cli(unittest.TestCase):
     def run_cli(self, *args):
         out = os.path.join(self.tmp.name, "out")
         with redirect_stdout(io.StringIO()):
-            code = cli.main(["convert", self.src, "--out", out, "--plugin-dir", self.tmp.name, *args])
+            code = cli.main(["convert", "--sample-engine", "sfizz", "--analog-engine", "surge", self.src, "--out", out, "--plugin-dir", self.tmp.name, *args])
         return code, out
 
 
