@@ -260,19 +260,30 @@ def _item_files(root, item_path):
         if os.path.isfile(path):
             with open(path, encoding="utf-8") as f:
                 # only the user library's: another library's files are installed from its own package
-                out += ["Assets/" + a["path"] for n in json.load(f).get("nodes", []) for a in n.get("assets", [])
+                out += [archive_path(a["path"]) for n in json.load(f).get("nodes", []) for a in n.get("assets", [])
                         if a.get("library", "user") == "user"]
     return _in_order(out)
 
 
-# Asset folders whose entries keep the order the nodes list them (the host copies pack records into its store in
-# archive order, so one sound's samples stay adjacent); every other file is listed sorted. Defined once here.
+# Samples (one-record packs) and waveforms: the prefix of their asset references, and where an archive holds them
+# (the host's layout, which may still change: defined once here). Their entries keep the order the nodes list them (the
+# host copies pack records into its store in archive order, so one sound's samples stay adjacent); every other file is
+# listed sorted.
 SAMPLE_ASSETS, WAVEFORM_ASSETS = "samples/", "waveforms/"
+ARCHIVE_FOLDERS = {SAMPLE_ASSETS: "Samples/", WAVEFORM_ASSETS: "Waveforms/"}
+
+
+def archive_path(ref_path):
+    """Where an archive holds the asset an asset reference names: Samples/ and Waveforms/ for those, else Assets/."""
+    for prefix, folder in ARCHIVE_FOLDERS.items():
+        if ref_path.startswith(prefix):
+            return folder + ref_path[len(prefix):]
+    return "Assets/" + ref_path
 
 
 def _in_order(paths):
     """Paths without repeats: the sorted ordinary ones, then the sample and waveform assets in their first order."""
-    ordered = ("Assets/" + SAMPLE_ASSETS, "Assets/" + WAVEFORM_ASSETS)
+    ordered = tuple(ARCHIVE_FOLDERS.values())
     seen = list(dict.fromkeys(paths))
     return sorted(p for p in seen if not p.startswith(ordered)) + [p for p in seen if p.startswith(ordered)]
 

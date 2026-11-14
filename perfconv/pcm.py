@@ -531,11 +531,11 @@ def to_v1(snd, waves, packs, library):
     def asset(sid, osp):
         ref = {"library": library, "path": f"{oscairn.SAMPLE_ASSETS}{sid}.osp", "sha256": oscairn._sha256_file(osp)}
         if ref not in [a for a, _, _ in assets]:
-            assets.append((ref, "Assets/" + ref["path"], osp))
+            assets.append((ref, oscairn.archive_path(ref["path"]), osp))
 
     for w in wids:  # each waveform before the samples it names, in the order its key banks use them
         ref = {"library": library, "path": f"{oscairn.WAVEFORM_ASSETS}{w}.owf", "sha256": hashlib.sha256(owf[w]).hexdigest()}
-        assets.append((ref, "Assets/" + ref["path"], owf[w]))
+        assets.append((ref, oscairn.archive_path(ref["path"]), owf[w]))
         n = struct.unpack_from("<H", owf[w], 16)[0]
         for k in range(n):
             sid = owf[w][20 + 32 * k:52 + 32 * k].hex()

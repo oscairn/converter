@@ -338,8 +338,8 @@ MAX_MB_HELP = ("mute a sample Part whose samples decode (whole, 16-bit, as the e
 def _v1_options(p):
     p.add_argument("--pcm-sound-format", type=int, choices=(0, 1), default=0,
                    help="the sample engine's sound format: 0 (the default, what the engine loads today and pcbench checks) or 1 "
-                        "(samples as one-record packs, Assets/samples/<id>.osp, and multisamples as waveforms, "
-                        "Assets/waveforms/<id>.owf; for the engine's coming loader; coverage is decided on the format 0 sound)")
+                        "(samples as one-record packs, Samples/<id>.osp in an archive, and multisamples as waveforms, "
+                        "Waveforms/<id>.owf; for the engine's coming loader; coverage is decided on the format 0 sound)")
     p.add_argument("--samplepack", metavar="TOOL", help="samplepack's command-line tool, for format 1 (default: $PERFCONV_SAMPLEPACK, or "
                    "samplepack on the PATH)")
     p.add_argument("--pcm-verify", action="store_true", help="check every waveform written with samplepack waveform check and show")

@@ -14,7 +14,7 @@ import wave
 import zlib
 from contextlib import redirect_stderr, redirect_stdout
 
-from perfconv import cli, pcm, performance, pfm, report
+from perfconv import cli, oscairn, pcm, performance, pfm, report
 from perfconv.waves import Waves
 from tests import fixtures as fx
 
@@ -389,7 +389,8 @@ class FormatOne(Base):
         node = doc["nodes"][0]
         paths = [a["path"] for a in node["assets"]]
         self.assertEqual([p.split("/")[0] for p in paths], ["waveforms", "samples", "samples"])  # the waveform before its samples
-        wf = assets["Assets/" + paths[0]]
+        self.assertEqual(sorted(a.split("/")[0] for a in assets), ["Samples", "Samples", "Waveforms"])  # the host's archive layout
+        wf = assets[oscairn.archive_path(paths[0])]
         wid = paths[0][len("waveforms/"):-4]
         self.assertEqual(hashlib.sha256(b"oscairn-waveform-1\0" + wf[16:]).hexdigest(), wid)
         with tempfile.NamedTemporaryFile(suffix=".owf") as f:
@@ -399,7 +400,7 @@ class FormatOne(Base):
             shown = subprocess.run([os.environ["SAMPLEPACK"], "waveform", "show", f.name], capture_output=True, text=True).stdout
         self.assertIn(f"id {wid}\n", shown)
         for p in paths[1:]:  # each a one-record pack named by its sample id
-            listed = subprocess.run([os.environ["SAMPLEPACK"], "list", assets["Assets/" + p]], capture_output=True, text=True).stdout
+            listed = subprocess.run([os.environ["SAMPLEPACK"], "list", assets[oscairn.archive_path(p)]], capture_output=True, text=True).stdout
             self.assertIn(p[len("samples/"):-4], listed)
             self.assertIn("# 1 records", listed)
             self.assertIn(p[len("samples/"):-4], shown)
