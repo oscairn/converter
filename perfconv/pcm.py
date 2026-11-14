@@ -10,12 +10,13 @@ defaults with the commit and SHA-256s of the lists; tests/test_pcm.py fails when
 What the engine covers is its own verdict: `Coverage` runs `pcbench coverage` (built from the plugin's source) on the
 sound's text form. The converter adds what the format cannot hold at all (BLOCKED_ELEMENT, BLOCKED_PART, drum kits,
 Part offsets whose step is not known, a waveform the provider lacks); anything either reports keeps the Part on
-Oscairn Sampler (sfizz). A box from a knob, the ribbon or the switches drives the plugin's parameter of that source
-(ids 3-13, the same as Oscairn VA's: va.source_param).
+Oscairn Sampler (sfizz). A box on the insertion effects, the sends or Part Volume (HOST) stays outside the sound and is
+converted (or reported) as on the sfizz path; every other box is the engine's, and one from a knob, the ribbon or the
+switches drives the plugin's parameter of that source (ids 3-13, the same as Oscairn VA's: va.source_param).
 
 Held outside the sound, as on the sfizz path: the Part's level and pan, its key and velocity limits, Note Shift and
-the Zone's shift (Oscairn's zones on the wire), a box on Part Volume (the part's level), insertion effects (the
-chain; elements play on the main output, `split_outputs` 0).
+the Zone's shift (Oscairn's zones on the wire), the HOST boxes, insertion effects (the chain; elements play on the
+main output, `split_outputs` 0).
 """
 import base64
 import json
@@ -37,6 +38,9 @@ POLYPHONY = 64  # the shell's default
 DESTINATIONS = 11  # parameters 14-24, the box destinations: offsets, 0 here
 MOD_WHEEL, ELFO = 1, {64: "elfo_pitch_ratio", 65: "elfo_amp_ratio"}  # the mod wheel's element LFO boxes are element ratios
 PART_VOLUME = 55  # a box on it is the part's level (controls.py), not the engine's
+# Box destinations outside the sound, the host's as on the sfizz path (controls.Part): the insertion effects' parameters
+# (1-48; their switches become effect targets), the reverb and variation sends (50, 51), Part Volume.
+HOST = frozenset(range(1, 49)) | {50, 51, PART_VOLUME}
 
 with open(os.path.join(os.path.dirname(__file__), "pcm_params.json")) as _f:
     TABLE = json.load(_f)
@@ -108,10 +112,10 @@ def build(p, waves, offsets, portamento_master):
             "portamento": p3["Portamento Time"] if p1["Portamento Switch"] and portamento_master else 0,
             "vel_depth": p2["Velocity Sensitivity Depth"], "vel_offset": p2["Velocity Sensitivity Offset"]}
     for n, b in enumerate(boxes[16:], 17):
-        if b["Controller Set Switch"] and b["Controller Set Destination"] != PART_VOLUME:
+        if b["Controller Set Switch"] and b["Controller Set Destination"] not in HOST:
             block("Controller Set 17-32", n, "the engine's sound holds controller boxes 1-16")
     for n, b in enumerate(boxes[:16], 1):
-        on = b["Controller Set Switch"] and b["Controller Set Destination"] != PART_VOLUME and not \
+        on = b["Controller Set Switch"] and b["Controller Set Destination"] not in HOST and not \
             (b["Controller Set Source"] == MOD_WHEEL and b["Controller Set Destination"] in ELFO)
         if not on:
             continue  # the engine's defaults: no destination
@@ -271,6 +275,13 @@ class Coverage:
             if gap not in out:
                 out.append(gap)
         return out
+
+
+def engine_boxes(p):
+    """[(box number, source, destination)] for the Part's active boxes 1-16 the engine takes (all but HOST's)."""
+    return [(k, b["Controller Set Source"], b["Controller Set Destination"]) for k, b in
+            enumerate((pfm.decode(raw, "part.ctrlbox") for raw in p["ctrlbox"][:16]), 1)
+            if b["Controller Set Switch"] and b["Controller Set Destination"] not in HOST]
 
 
 def find_tool(explicit=None):

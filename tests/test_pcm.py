@@ -141,13 +141,14 @@ class Mapping(Base):
 
     def test_controller_boxes(self):
         p = self.part({1: {"Controller_Set_Source": 1, "Controller_Set_Destination": 64, "Controller_Set_Ratio": 128 + 20},  # wheel -> element LFO pitch
-                       2: {"Controller_Set_Source": 8, "Controller_Set_Destination": 33, "Controller_Set_Ratio": 128 - 30, "Controller_Set_Polarity": 1},
-                       3: {"Controller_Set_Source": 1, "Controller_Set_Destination": 55}},  # Part Volume: the part's level
+                       2: {"Controller_Set_Source": 8, "Controller_Set_Destination": 60, "Controller_Set_Ratio": 128 - 30, "Controller_Set_Polarity": 1},
+                       3: {"Controller_Set_Source": 1, "Controller_Set_Destination": 55},  # Part Volume: the part's level
+                       4: {"Controller_Set_Source": 1, "Controller_Set_Destination": 50}},  # the reverb send: the host's
                       e1={"Controller Set 2 Switch": 0})
         snd, blockers, text = self.sound(p)
         part = dict(t.split("=") for t in text.splitlines()[1].split()[1:])
         self.assertEqual({k: v for k, v in part.items() if k.startswith("box")},
-                         {"box2_src": "8", "box2_dst": "33", "box2_ratio": "-30", "box2_pol": "1"})  # boxes 1 and 3 are not the engine's
+                         {"box2_src": "8", "box2_dst": "60", "box2_ratio": "-30", "box2_pol": "1"})  # boxes 1, 3 and 4 are not the engine's
         e = dict(t.split("=") for t in text.splitlines()[4].split()[1:])
         self.assertEqual((e["elfo_pitch_ratio"], e["box_sw2"]), ("20", "0"))
 
@@ -156,7 +157,8 @@ class Mapping(Base):
         fx.set_values(p, ("p3",), "part.p3", Detune=130)
         fx.set_values(p, ("p2",), "part.p2", Filter_Cutoff_Frequency=70)  # a Part offset whose step is not known
         p["ctrlbox"] += [fx.D("part.ctrlbox") for _ in range(16)]  # the reference stores 32
-        fx.set_values(p, ("ctrlbox", 20), "part.ctrlbox", Controller_Set_Switch=1, Controller_Set_Destination=33)
+        fx.set_values(p, ("ctrlbox", 20), "part.ctrlbox", Controller_Set_Switch=1, Controller_Set_Destination=64)
+        fx.set_values(p, ("ctrlbox", 21), "part.ctrlbox", Controller_Set_Switch=1, Controller_Set_Destination=50)  # the host's: no block
         _, blockers, _ = self.sound(p)
         self.assertEqual([(b["param"], b["value"]) for b in blockers],
                          [("Detune", 130), ("Part Filter Cutoff Frequency", 6), ("Controller Set 17-32", 21), ("Velocity Cross Fade", 10)])
@@ -213,7 +215,7 @@ class Choice(Base):
         self.assertEqual(rep.parts[0]["pcm_blocked"][0]["param"], "Drum Part")
 
     def test_a_knob_box_drives_the_plugins_knob_parameter(self):
-        p = self.part({1: {"Controller_Set_Source": 9, "Controller_Set_Destination": 33, "Controller_Set_Ratio": 128 + 64}})
+        p = self.part({1: {"Controller_Set_Source": 9, "Controller_Set_Destination": 60, "Controller_Set_Ratio": 128 + 64}})
         _, _, doc, _ = self.convert(p)
         t = [(t["kind"], t["param"]) for c in doc["controls"] for t in c["targets"]]
         self.assertEqual(t, [("parameter", 4)])  # knob 2 is id 4 (the engine's docs/parameters.md)

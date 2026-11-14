@@ -248,7 +248,7 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
             for block, key in pcm.PART_READ:  # the sound holds them (or they are neutral: pcm.BLOCKED_PART)
                 pb[block].skip(key)
             awm2.part_offsets(p2, offsets, sec)  # added to the elements' values as on the sfizz path; reports them
-            taken = va.engine_boxes(p)  # every box but Part Volume is the engine's; parameter sources are its parameters
+            taken = pcm.engine_boxes(p)  # the boxes in the sound; their parameter sources are the plugin's parameters
             boxes = controls.Part(sec, p["ctrlbox"], p2, [], None, None, level_of, switches=fx_switches,
                                   handled={(src, dst) for _, src, dst in taken})
             for _, src, _ in taken:
