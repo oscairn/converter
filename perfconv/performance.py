@@ -203,7 +203,15 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
                 for _, block, key in vals.values():
                     if block.startswith("part.") and block != "part.ctrlbox":
                         pb[block.removeprefix("part.")].skip(key)
-                boxes = controls.Part(sec, p["ctrlbox"], p2, [], None, None, level_of, switches=fx_switches)
+                taken = va.engine_boxes(p)  # the engine's boxes: their knobs are its parameters
+                boxes = controls.Part(sec, p["ctrlbox"], p2, [], None, None, level_of, switches=fx_switches,
+                                      handled={(7 + n, dst) for _, n, dst in taken})
+                for _, n, _ in taken:
+                    boxes.knob_target(n, va.KNOB_PARAM + n - 1)
+                for k, n, dst in taken:  # coverage was judged at the knobs' stored values
+                    add(sec, APPROXIMATED, f"part.ctrlbox[{k}]", "Controller Set Destination",
+                        "the engine's coverage is judged at the knob's stored value; moving the knob can take the destination outside "
+                        "what it measured (a decay box under 64 units releases the hold, a depth box leaves 256-288)", dst)
                 pooled = plugins.pooled(va.PLUGIN_ID)  # else its contexts snapshot, one sound
                 ns = oscairn.NodeState(va.PLUGIN_ID, va.state(va_text) if pooled else va.snapshot(va_text, pname), pool=pooled, name=pname)
                 plugin_id = va.PLUGIN_ID
