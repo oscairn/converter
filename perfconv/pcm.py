@@ -271,7 +271,7 @@ def fix(snd, gaps):
     ("fix", "status"): a filter type it does not build plays as type 0 when it is a low-pass type (LOW_PASS), else thru;
     a box is left out; Legato elements play as Normal, of Cycle and Random elements the first of each element group
     plays, A.SW Off elements play as Normal and A.SW 1/2 On elements are left out (the switches rest off); a region is left
-    out; a part LFO destination slot it does not move gets depth 0; any other value goes to the engine's default."""
+    out; a part LFO destination slot it does not move gets depth 0 and loses the boxes on its depth; any other value goes to the engine's default."""
     gone, chosen = set(), set()
     for g in gaps:
         e, pid, value = g.get("element"), g["param"], g["value"]
@@ -295,8 +295,11 @@ def fix(snd, gaps):
                 el["xa_control"] = 0
                 g["fix"], g["status"] = f"element {snd['numbers'][e]} plays as Normal", APPROXIMATED
         elif re.match(r"plfo_dst\d$", pid):  # a destination slot it does not move: the slot's depth to 0
-            snd["part"]["plfo_depth" + pid[-1]], snd["part"][pid] = 0, PART[pid][3]  # the engine reports the destination itself
-            g["fix"], g["status"] = f"part LFO slot {pid[-1]} left out (depth 0)", DROPPED
+            snd["part"]["plfo_depth" + pid[-1]] = 0  # and the boxes on that slot's depth (destinations 57-59), which raise it
+            for n in [k[3:-4] for k, v in snd["part"].items() if re.fullmatch(r"box\d+_dst", k) and v == 56 + int(pid[-1])]:
+                for k in [k for k in snd["part"] if k.startswith(f"box{n}_")]:
+                    del snd["part"][k]
+            g["fix"], g["status"] = f"part LFO slot {pid[-1]} left out (depth 0, its depth boxes too)", DROPPED
         elif pid == "region":
             snd["regions"][value] = None
             g["fix"], g["status"] = "region left out", DROPPED

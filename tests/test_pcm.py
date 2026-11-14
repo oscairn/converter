@@ -460,9 +460,10 @@ class TheEngine(Base):
         p = self.part(filter={"Filter Type": 0}, pitch={"Random Pitch Depth": 9})  # 0.5.0: the part LFO, offsets, random pitch
         fx.set_values(p, ("p2",), "part.p2", Filter_Cutoff_Frequency=70)
         self.assertEqual(self.convert(p, coverage=cov)[0].parts[0]["pcm_blocked"], [])
-        fx.set_values(p, ("lfo",), "part.lfo", LFO_Depth_1=20, LFO_Destination_1=67)  # a destination 0.5.0 does not move yet
+        fx.set_values(p, ("lfo",), "part.lfo", LFO_Destination_1=67)  # a destination 0.5.0 does not move yet, its depth from a box
+        fx.set_values(p, ("ctrlbox", 0), "part.ctrlbox", Controller_Set_Switch=1, Controller_Set_Source=1, Controller_Set_Destination=57)
         self.assertEqual([(b["param"], b["fix"]) for b in self.convert(p, coverage=cov)[0].parts[0]["pcm_blocked"]],
-                         [("plfo_dst1", "part LFO slot 1 left out (depth 0)")])
+                         [("plfo_dst1", "part LFO slot 1 left out (depth 0, its depth boxes too)")])
         rep, ns, _, _ = self.convert(self.part(filter={"Filter Type": 1}), coverage=cov)
         self.assertEqual([(b["param"], b["value"], b["fix"]) for b in rep.parts[0]["pcm_blocked"]], [("fil_type", 1, "played as type 0 (low-pass)")])
         self.assertEqual(ns.plugin_id, pcm.PLUGIN_ID)
