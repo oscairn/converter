@@ -1,0 +1,273 @@
+"""Sample Parts on org.oscairn.pcm (perfconv/pcm.py): the sound's tables, its text and binary forms, the states, the choice."""
+import base64
+import hashlib
+import math
+import os
+import struct
+import subprocess
+import tempfile
+import unittest
+import wave
+import zlib
+
+from perfconv import cli, pcm, performance, pfm
+from perfconv.waves import Waves
+from tests import fixtures as fx
+
+COVERED = lambda text: []  # noqa: E731
+SFZ = """<control>
+default_path=../samples/
+<group>
+ampeg_release=0.3
+<region> sample=low.wav lokey=0 hikey=59 pitch_keycenter=48 lovel=1 hivel=127 volume=-3.5 pan=-20
+<region> sample=high.wav lokey=60 hikey=127 pitch_keycenter=72 lovel=1 hivel=127 tune=9.38 loop_mode=loop_continuous loop_start=10 loop_end=99
+"""
+
+
+def blocks(param="fil_type", value=1, why="filter types other than 0"):
+    return lambda text: [{"param": param, "value": value, "why": why}]
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        for d in ("sfz", "samples"):
+            os.makedirs(os.path.join(self.tmp.name, d))
+        with open(os.path.join(self.tmp.name, "sfz", "0006 Test Wave.sfz"), "w") as f:
+            f.write(SFZ)
+        for name, hz in (("low.wav", 130.81), ("high.wav", 523.25)):  # a short sine each, written here
+            with wave.open(os.path.join(self.tmp.name, "samples", name), "wb") as w:
+                w.setnchannels(1), w.setsampwidth(2), w.setframerate(44100)
+                w.writeframes(b"".join(struct.pack("<h", int(8000 * math.sin(2 * math.pi * hz * i / 44100))) for i in range(4410)))
+        self.waves = Waves(preset=os.path.join(self.tmp.name, "sfz"))
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def part(self, boxes=(), **element):
+        """An AWM2 Part, its element 1 with these values ({block: {key: value}}), these boxes (1-based number: {values})."""
+        p = fx.part(0, "Keys")
+        for block, values in element.items():
+            fx.set_values(p, ("elements", 0, block), "el." + block, _=values)
+        for n, v in dict(boxes).items():
+            fx.set_values(p, ("ctrlbox", n - 1), "part.ctrlbox", Controller_Set_Switch=1, **v)
+        return p
+
+    def convert(self, part, mode="auto", coverage=COVERED, contexts=False, library="test"):
+        """(report, the Part's NodeState, the Performance doc, assets)"""
+        plugins = performance.Plugins(contexts={pcm.PLUGIN_ID: contexts})
+        rep, (doc, states), _, assets = performance.convert(pfm.write(fx.performance(part)), "t.pfm", self.waves, plugins, None, None,
+                                                            pack_samples=library, sample_engine=mode, pcm_coverage=coverage)
+        node = next(n for n in doc["nodes"] if n["plugin"]["id"] in (pcm.PLUGIN_ID, "org.oscairn.sampler"))
+        return rep, states[node["key"]], doc, assets
+
+    def sound(self, part):
+        snd, blockers = pcm.build(part, self.waves, {}, 0)  # the Performance's portamento switch off
+        refs = pcm.references(snd["files"], "test")[2]
+        return snd, blockers, pcm.text(snd, refs)
+
+
+class Table(unittest.TestCase):
+    def test_the_table_matches_the_engine_source(self):
+        root = os.environ.get("PCM_SOURCE")
+        if not root:
+            self.skipTest("PCM_SOURCE (a checkout or export of the engine) is not set")
+        for key, name in (("element", "params.inc"), ("part", "partparams.inc")):
+            data = open(os.path.join(root, "core", name), "rb").read()
+            self.assertEqual(hashlib.sha256(data).hexdigest(), pcm.TABLE[key + "_sha256"],
+                             "pcm_params.json is stale: run tools/import_pcm_params.py against the engine")
+
+    def test_every_element_id_is_the_engines(self):
+        ids = [k[2] for k in pcm.ELEMENT_KEYS]
+        self.assertEqual(len(ids), len(set(ids)))
+        self.assertEqual(set(ids) - set(pcm.ELEMENT), set())
+        # the rest are written by build() itself
+        self.assertEqual(set(pcm.ELEMENT) - set(ids), {"element_number", "elfo_mode", "elfo_pitch_ratio", "elfo_amp_ratio",
+                                                       "keyon_delay", "keyon_delay_note"})
+
+
+class Mapping(Base):
+    def test_elements_and_regions(self):
+        p = self.part(pitch={"Coarse Tune": 64 - 12, "Fine Tune": 63},  # fine -1: -1.5625 cents, truncated toward zero to -1
+                      osc={"Note Limit Low": 30, "Element Pan": 70},
+                      amp={"AEG Attack Time": 30, "Element Level": 100},
+                      filter={"Filter Type": 0, "Filter Cutoff Frequency": 244, "FEG Depth": 64 + 52, "Filter Cutoff Scaling Offset 2": 120})
+        fx.set_values(p, ("p3",), "part.p3", Pitch_Bend_Range_Upper=64 + 12)
+        fx.set_values(p, ("p2",), "part.p2", Velocity_Sensitivity_Depth=80, Assignable_Knob_2_Value=1000)
+        snd, blockers, text = self.sound(p)
+        self.assertEqual(blockers, [])
+        lines = text.splitlines()
+        self.assertEqual(lines[0], "oscairn-pcm-sound/0")
+        self.assertEqual(lines[1], "part bend_up=12 vel_depth=80 knob2=1000")
+        self.assertRegex(lines[2], r"^sample [0-9a-f]{16}/low\.wav$")
+        self.assertRegex(lines[3], r"^sample [0-9a-f]{16}/high\.wav$")
+        e = dict(t.split("=") for t in lines[4].split()[1:])
+        self.assertEqual({k: e.get(k) for k in ("ampeg_attack", "amp_level", "amp_pan", "fil_type", "fil_cutoff", "fileg_depth",
+                                                "fil_scaling_offset2", "element_number", "pitch_keyfollow")},
+                         {"ampeg_attack": "30", "amp_level": "100", "amp_pan": "70", "fil_type": "0", "fil_cutoff": "244",
+                          "fileg_depth": "52", "fil_scaling_offset2": "-8", "element_number": None, "pitch_keyfollow": None})
+        self.assertEqual(lines[5:], [  # the key map moves up by 12 (coarse -12): the low bank still reaches key 0, so the limit 30 clips it
+            "region key=30-71 vel=1-127 root=48 transpose=-12 tune=-1 level=-3.5 pan=-20 element=0 sample=0",
+            "region key=72-127 vel=1-127 root=72 transpose=-12 tune=8.38 element=0 sample=1 loop=10-100"])
+
+    def test_the_blob_is_the_text_in_binary(self):
+        p = self.part(amp={"AEG Attack Time": 30})
+        snd, _, _ = self.sound(p)
+        refs = pcm.references(snd["files"], "test")[2]
+        b = pcm.blob(snd, refs)
+        self.assertEqual(b[:4], b"OPCM")
+        version, flags, size, crc = struct.unpack_from("<HHII", b, 4)
+        self.assertEqual((version, flags, size, crc), (0, 0, len(b), zlib.crc32(b[16:])))
+        samples, elements, regions, nparts = struct.unpack_from("<4H", b, 16)
+        self.assertEqual((samples, elements, regions, nparts), (2, 1, 2, len(pcm.PART)))
+        part = struct.unpack_from(f"<{nparts}h", b, 24)
+        self.assertEqual(part[pcm.PART["knob1"][0]], 512)
+        at = 24 + 2 * nparts
+        for r in refs:
+            self.assertEqual(b[at], len(r))
+            self.assertEqual(b[at + 1:at + 1 + len(r)].decode(), r)
+            at += 1 + len(r)
+        n, = struct.unpack_from("<H", b, at)
+        values = dict(struct.unpack_from("<Hh", b, at + 2 + 4 * i) for i in range(n))
+        self.assertEqual(values[pcm.ELEMENT["ampeg_attack"][0]], 30)
+        self.assertNotIn(pcm.ELEMENT["ampeg_decay1"][0], values)  # only what differs from the engine's default
+        at += 2 + 4 * n
+        self.assertEqual(len(b) - at, 32 * regions)
+        r = struct.unpack_from("<5BbBBHHiihHII", b, at + 32)
+        self.assertEqual(r, (60, 127, 1, 127, 72, 0, 1, 0, 0, 1, 938, 0, 0, 0, 10, 100))
+
+    def test_controller_boxes(self):
+        p = self.part({1: {"Controller_Set_Source": 1, "Controller_Set_Destination": 64, "Controller_Set_Ratio": 128 + 20},  # wheel -> element LFO pitch
+                       2: {"Controller_Set_Source": 8, "Controller_Set_Destination": 33, "Controller_Set_Ratio": 128 - 30, "Controller_Set_Polarity": 1},
+                       3: {"Controller_Set_Source": 1, "Controller_Set_Destination": 55}},  # Part Volume: the part's level
+                      e1={"Controller Set 2 Switch": 0})
+        snd, blockers, text = self.sound(p)
+        part = dict(t.split("=") for t in text.splitlines()[1].split()[1:])
+        self.assertEqual({k: v for k, v in part.items() if k.startswith("box")},
+                         {"box2_src": "8", "box2_dst": "33", "box2_ratio": "-30", "box2_pol": "1"})  # boxes 1 and 3 are not the engine's
+        e = dict(t.split("=") for t in text.splitlines()[4].split()[1:])
+        self.assertEqual((e["elfo_pitch_ratio"], e["box_sw2"]), ("20", "0"))
+
+    def test_what_the_format_cannot_hold_blocks(self):
+        p = self.part(osc={"Velocity Cross Fade": 10})
+        fx.set_values(p, ("p3",), "part.p3", Detune=130)
+        fx.set_values(p, ("p2",), "part.p2", Filter_Cutoff_Frequency=70)  # a Part offset whose step is not known
+        p["ctrlbox"] += [fx.D("part.ctrlbox") for _ in range(16)]  # the reference stores 32
+        fx.set_values(p, ("ctrlbox", 20), "part.ctrlbox", Controller_Set_Switch=1, Controller_Set_Destination=33)
+        _, blockers, _ = self.sound(p)
+        self.assertEqual([(b["param"], b["value"]) for b in blockers],
+                         [("Detune", 130), ("Part Filter Cutoff Frequency", 6), ("Controller Set 17-32", 21), ("Velocity Cross Fade", 10)])
+
+    def test_the_known_part_offsets_are_added(self):
+        p = self.part(amp={"AEG Release Time": 50})
+        fx.set_values(p, ("p2",), "part.p2", AEG_Release_Time=64 + 10)
+        snd, _ = pcm.build(p, self.waves, {"AEG Release Time": 2}, 1)
+        self.assertEqual(snd["elements"][0]["ampeg_release"], 62)
+
+
+class Choice(Base):
+    def test_a_covered_part_goes_to_the_engine_with_its_samples_as_assets(self):
+        rep, ns, doc, assets = self.convert(self.part())
+        sec = rep.parts[0]
+        self.assertEqual((sec["target"], sec["pcm_blocked"]), ("Oscairn Sampler (pcm)", []))
+        self.assertEqual(ns.plugin_id, pcm.PLUGIN_ID)
+        lines = ns.state.decode().split("\n")
+        self.assertEqual(lines[0], "oscairn-pcm-state 2")
+        shell = lines[1].split(" ")
+        self.assertEqual(shell[1:15], ["1", "0", "64"] + ["0.500488758"] * 8 + ["0", "0", "0"])
+        self.assertEqual(shell[15:26], ["0"] * 11)
+        self.assertEqual(shell[26:28], ['"test"', '""'])
+        self.assertEqual(base64.b64decode(shell[28])[:4], b"OPCM")
+        node = doc["nodes"][0]
+        self.assertEqual([a["library"] for a in node["assets"]], ["test", "test"])
+        self.assertEqual(sorted(os.path.basename(f) for f in assets.values()), ["high.wav", "low.wav"])
+        self.assertEqual(node["plugin"]["version"], "0.4.0")
+
+    def test_a_build_with_its_own_contexts_gets_the_contexts_snapshot(self):
+        _, ns, _, _ = self.convert(self.part(), contexts=True)
+        lines = ns.state.decode().split("\n")
+        self.assertEqual(lines[0], "oscairn-pcm-contexts/2")
+        self.assertTrue(lines[1].startswith('1 "Keys" 1 0 64 0.5004887580871582 '))
+        self.assertEqual(lines[2:], ["0"] * 7 + ["0 " * 16, ""])
+
+    def test_an_uncovered_part_falls_back_unchanged_and_says_why(self):
+        rep, ns, _, _ = self.convert(self.part(), coverage=blocks())
+        _, plain, _, _ = self.convert(self.part(), mode="sfizz")
+        self.assertEqual(ns.plugin_id, "org.oscairn.sampler")
+        self.assertEqual(ns.state, plain.state)
+        self.assertEqual(rep.parts[0]["pcm_blocked"], [{"param": "fil_type", "value": 1, "why": "filter types other than 0"}])
+
+    def test_sfizz_never_asks_and_pcm_refuses(self):
+        def never(text):
+            raise AssertionError("asked")
+        self.assertEqual(self.convert(self.part(), mode="sfizz", coverage=never)[1].plugin_id, "org.oscairn.sampler")
+        with self.assertRaisesRegex(ValueError, r"fil_type=1 \(filter types other than 0\)"):
+            self.convert(self.part(), mode="pcm", coverage=blocks())
+
+    def test_a_drum_part_stays_on_sfizz(self):
+        rep = performance.convert(pfm.write(fx.performance(fx.part(1, "Kit"))), "t.pfm", self.waves, performance.Plugins(), None, None,
+                                  sample_engine="auto", pcm_coverage=COVERED)[0]
+        self.assertEqual(rep.parts[0]["pcm_blocked"][0]["param"], "Drum Part")
+
+    def test_a_knob_box_drives_the_plugins_knob_parameter(self):
+        p = self.part({1: {"Controller_Set_Source": 9, "Controller_Set_Destination": 33, "Controller_Set_Ratio": 128 + 64}})
+        _, _, doc, _ = self.convert(p)
+        t = [(t["kind"], t["param"]) for c in doc["controls"] for t in c["targets"]]
+        self.assertEqual(t, [("parameter", 4)])  # knob 2 is id 4 (the engine's docs/parameters.md)
+
+    def test_auto_and_pcm_need_the_engines_coverage_tool(self):
+        src = os.path.join(self.tmp.name, "400001-Performance.pfm")
+        with open(src, "wb") as f:
+            f.write(pfm.write(fx.performance(self.part())))
+        old = {k: os.environ.get(k) for k in ("PERFCONV_PCBENCH", "PATH")}
+        os.environ.update(PERFCONV_PCBENCH="", PATH=self.tmp.name)
+        try:
+            for mode in ("auto", "pcm"):
+                with self.assertRaises(SystemExit) as e:
+                    cli.main(["convert", src, "--out", os.path.join(self.tmp.name, "out"), "--plugin-dir", self.tmp.name, "--sample-engine", mode])
+                self.assertIn("pcbench", str(e.exception))
+        finally:
+            for k, v in old.items():
+                os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+
+
+@unittest.skipUnless(os.environ.get("PCBENCH"), "PCBENCH (the engine's pcbench) is not set")
+class TheEngine(Base):
+    """The engine's own report, from the pcbench built with the plugin."""
+
+    def test_its_verdict_decides(self):
+        cov = pcm.Coverage(os.environ["PCBENCH"])
+        p = self.part(filter={"Filter Type": 0})
+        rep, ns, _, _ = self.convert(p, coverage=cov)
+        self.assertEqual(rep.parts[0]["pcm_blocked"], [])
+        self.assertEqual(ns.plugin_id, pcm.PLUGIN_ID)
+        rep, ns, _, _ = self.convert(self.part(filter={"Filter Type": 1}), coverage=cov)
+        self.assertEqual([(b["param"], b["value"]) for b in rep.parts[0]["pcm_blocked"]], [("fil_type", 1)])
+        self.assertEqual(ns.plugin_id, "org.oscairn.sampler")
+
+    def test_the_plugin_loads_the_state_and_the_snapshot(self):
+        src, plugin = os.environ.get("PCM_SOURCE"), os.environ.get("PCM_PLUGIN")
+        if not (src and plugin):
+            self.skipTest("PCM_SOURCE and PCM_PLUGIN (the built plugin) are not set")
+        p = self.part(filter={"Filter Type": 0})
+        _, ns, _, assets = self.convert(p, coverage=pcm.Coverage(os.environ["PCBENCH"]))
+        _, snap, _, _ = self.convert(p, coverage=pcm.Coverage(os.environ["PCBENCH"]), contexts=True)
+        tmp = self.tmp.name
+        lib = os.path.join(tmp, "library")
+        for at, f in assets.items():  # the "test" library as the host would hold it
+            os.makedirs(os.path.dirname(os.path.join(lib, at.removeprefix("Assets/"))), exist_ok=True)
+            os.link(f, os.path.join(lib, at.removeprefix("Assets/")))
+        exe, state, snapshot = (os.path.join(tmp, n) for n in ("check", "state", "snapshot"))
+        for path, data in ((state, ns.state), (snapshot, snap.state)):
+            with open(path, "wb") as f:
+                f.write(data)
+        here = os.path.dirname(os.path.abspath(__file__))
+        subprocess.run(["c++", "-std=c++17", "-O1", "-I", os.path.join(src, "tests"), "-I", os.path.join(src, "third_party/clap/include"),
+                        "-I", os.path.join(src, "third_party/oscairn-clap/include"), os.path.join(here, "pcm_state_check.cpp"), "-o", exe],
+                       check=True)
+        r = subprocess.run([exe, plugin, lib, state, snapshot, "72"], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

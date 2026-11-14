@@ -3,7 +3,7 @@ its report."""
 import os
 import sys
 
-from . import anx, arp, awm2, controls, effects, fmx, levels, oscairn, pfm, scenes, va
+from . import anx, arp, awm2, controls, effects, fmx, levels, oscairn, pcm, pfm, scenes, va
 from .report import APPROXIMATED, Block, DROPPED, TODO, Report, add
 
 # Performance offsets (common.c2) -> the Part offset they add to, those Oscairn Analog applies (anx.build).
@@ -57,22 +57,24 @@ class Plugins:
 
 
 DEFAULT_VERSION = "0.1.0"  # for an engine whose build is not here, or not loadable on this machine
-RELEASED = {anx.PLUGIN_ID: "0.2.0", awm2.PLUGIN_ID: "0.6.0", va.PLUGIN_ID: "0.6.0"}  # engines whose current release is past DEFAULT_VERSION
+RELEASED = {anx.PLUGIN_ID: "0.2.0", awm2.PLUGIN_ID: "0.6.0", va.PLUGIN_ID: "0.6.0", pcm.PLUGIN_ID: "0.4.0"}  # engines whose current release is past DEFAULT_VERSION
 # The plugin versions whose formats the converter writes, by series (0.x: a new minor version may
 # change them): --published takes the newest published release in its plugin's series.
 SUPPORTED = {fmx.PLUGIN_ID: "0.5", anx.PLUGIN_ID: "0.4", awm2.PLUGIN_ID: "0.8", arp.PLUGIN_ID: "0.1", va.PLUGIN_ID: "0.6.0",
+             pcm.PLUGIN_ID: "0.4.0",
              effects.EQ: "0.1", effects.DELAY: "0.2", effects.DYNAMICS: "0.2", effects.REVERB: "0.5",
              effects.TREMOLO_ROTARY: "0.2"}
 PLUGIN_FILES = {fmx.PLUGIN_ID: "oscairn-fm.clap", anx.PLUGIN_ID: "oscairn-analog.clap", arp.PLUGIN_ID: arp.PLUGIN_FILE,
-                va.PLUGIN_ID: va.PLUGIN_FILE,
+                va.PLUGIN_ID: va.PLUGIN_FILE, pcm.PLUGIN_ID: pcm.PLUGIN_FILE,
                 awm2.PLUGIN_ID: awm2.PLUGIN_FILE, effects.EQ: effects.PLUGIN_FILE,
                 effects.DELAY: effects.PLUGIN_FILE, effects.DYNAMICS: effects.PLUGIN_FILE, effects.REVERB: effects.PLUGIN_FILE,
                 effects.TREMOLO_ROTARY: effects.PLUGIN_FILE}
-ENGINE_NAMES = {fmx.PLUGIN_ID: "Octet", anx.PLUGIN_ID: "Oscairn Analog", awm2.PLUGIN_ID: "Oscairn Sampler", va.PLUGIN_ID: "Oscairn VA"}
+ENGINE_NAMES = {fmx.PLUGIN_ID: "Octet", anx.PLUGIN_ID: "Oscairn Analog", awm2.PLUGIN_ID: "Oscairn Sampler", va.PLUGIN_ID: "Oscairn VA",
+                pcm.PLUGIN_ID: "Oscairn Sampler (pcm)"}
 
 
 def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True, pack_samples=False, arp_only_when_on=False,
-            analog_engine="surge", va_coverage=None):
+            analog_engine="surge", va_coverage=None, sample_engine="sfizz", pcm_coverage=None):
     """Returns (report, performance (doc, node states) or None, [sound (doc, node states)],
     {archive path: bytes, or the file to copy} of the assets its nodes use). `arp_only_when_on`: a part whose
     arpeggio cannot sound as stored (arp.can_sound) gets no arpeggiator node. `arps`: an
@@ -81,7 +83,9 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
     asset library it names, when a string). `analog_engine`: "surge" (every AN-X Part on Oscairn Analog), "auto" (on
     Oscairn VA when the engine covers everything the Part uses, else Oscairn Analog, the reason in the Part's `va_blocked`)
     or "va" (an error when it does not cover it); `va_coverage`: va.Coverage, or any callable from a patch text to
-    the engine's report, for the other two."""
+    the engine's report, for the other two. `sample_engine`: "sfizz" (every sample Part on Oscairn Sampler), "auto" (on
+    org.oscairn.pcm when the engine covers everything the Part uses, else as with sfizz, the reason in the Part's
+    `pcm_blocked`) or "pcm" (an error when it does not); `pcm_coverage`: pcm.Coverage or a callable alike."""
     perf = pfm.read(data)
     c = perf["common"]
     name = pfm.decode(c["name"], "common.name") or os.path.basename(source)
@@ -184,6 +188,11 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
         part_id = len(parts) + 1
         chain, origin, node_assets = [], None, []
         fx_switches = effects.switches(p, p1) if with_effects else {}
+        pcm_sound = None
+        if p["engine"] in (0, 1) and sample_engine != "sfizz":
+            pcm_sound, blocked = pcm.choose(sample_engine, p, waves, offsets, portamento_master, pcm_coverage,
+                                            pack_samples if isinstance(pack_samples, str) else "user")
+            sec["pcm_blocked"] = blocked  # empty: covered
         if p["engine"] == 2:
             values = fmx.convert(p["fmx"], pb, sec, portamento_master, offsets, perf_shift)
             boxes = controls.Part(sec, p["ctrlbox"], p2, [pfm.decode(o["sw"], "fmx.opsw") for o in p["fmx"]["op"]],
@@ -235,6 +244,24 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
                     p2.drop(k, "Part offsets are not converted for Oscairn Analog yet")
                 p3.drop("Detune", "not converted for Oscairn Analog yet")
                 pb["lfo"].finish("the Part LFO is not converted for Oscairn Analog yet")
+        elif pcm_sound is not None:
+            for block, key in pcm.PART_READ:  # the sound holds them (or they are neutral: pcm.BLOCKED_PART)
+                pb[block].skip(key)
+            awm2.part_offsets(p2, offsets, sec)  # added to the elements' values as on the sfizz path; reports them
+            taken = va.engine_boxes(p)  # every box but Part Volume is the engine's; parameter sources are its parameters
+            boxes = controls.Part(sec, p["ctrlbox"], p2, [], None, None, level_of, switches=fx_switches,
+                                  handled={(src, dst) for _, src, dst in taken})
+            for _, src, _ in taken:
+                if va.source_param(src) is not None:
+                    boxes.engine_target(src, va.source_param(src))
+            ribbon = boxes.controls["strip:1"]["value"] if "strip:1" in boxes.controls else 0.0
+            pooled = plugins.pooled(pcm.PLUGIN_ID)  # else its contexts snapshot, one sound
+            ns = oscairn.NodeState(pcm.PLUGIN_ID, pcm.state(pcm_sound, ribbon) if pooled else pcm.snapshot(pcm_sound, pname, ribbon),
+                                   pool=pooled, name=pname)
+            for ref, at, file in pcm_sound["assets"]:  # the samples are always assets: the shell resolves them through the host
+                assets[at] = file
+                node_assets.append(ref)
+            plugin_id = pcm.PLUGIN_ID
         else:
             plugin_id = awm2.PLUGIN_ID
             raw_boxes = [pfm.decode(b, "part.ctrlbox") for b in p["ctrlbox"]]

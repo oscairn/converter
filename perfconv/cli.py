@@ -11,7 +11,7 @@ import shutil
 import sys
 import traceback
 
-from . import anx, arp, clapinfo, fmx, oscairn, performance, published, report, va
+from . import anx, arp, clapinfo, fmx, oscairn, pcm, performance, published, report, va
 from . import liveset, setlist, userwaves
 from .waves import Waves
 
@@ -135,6 +135,13 @@ def _main(argv=None):
     c.add_argument("--va-coverage", metavar="VCBENCH",
                    help="the engine's own coverage report for auto and va: its vcbench, built from the source of the pinned Oscairn VA "
                         "(default: $PERFCONV_VCBENCH, or vcbench on the PATH)")
+    c.add_argument("--sample-engine", choices=("auto", "pcm", "sfizz"), default="sfizz",
+                   help="what an AWM2 Part becomes: Oscairn Sampler (sfizz, the default until org.oscairn.pcm is released), "
+                        "org.oscairn.pcm when the engine covers everything the Part uses and sfizz otherwise (auto; the blocking "
+                        "features are in the report's pcm_blocked), or org.oscairn.pcm only (pcm: a Part it does not cover is an error)")
+    c.add_argument("--pcm-coverage", metavar="PCBENCH",
+                   help="the engine's own coverage report for auto and pcm: its pcbench, built from the source of the pinned "
+                        "org.oscairn.pcm (default: $PERFCONV_PCBENCH, or pcbench on the PATH)")
     c.add_argument("--no-effects", action="store_true", help="leave effects out (reported), as for comparisons")
     c.add_argument("--pack-plugins", action="store_true",
                    help="testing only: carry local builds (from --plugin-dir or the standard CLAP folders) in the archive")
@@ -172,6 +179,7 @@ def _main(argv=None):
         if not tool:
             raise SystemExit("--analog-engine auto/va needs the engine's vcbench (--va-coverage, $PERFCONV_VCBENCH or the PATH)")
         coverage = va.Coverage(tool)
+    sample_coverage = _pcm_tool(args) if args.sample_engine != "sfizz" else None
     files = inputs(args.inputs)[:args.limit]
     lives = []  # (resolved Live Set, source file)
     for path in args.liveset:
@@ -219,7 +227,8 @@ def _main(argv=None):
             rep, (doc, states), sounds, assets = performance.convert(data, f, waves, plugins, os.path.join(out, "sfz"), arps,
                                                                      with_effects=not args.no_effects, arp_only_when_on=args.arp_only_when_on,
                                                                      pack_samples=args.sample_library or args.pack_samples,
-                                                                     analog_engine=args.analog_engine, va_coverage=coverage)
+                                                                     analog_engine=args.analog_engine, va_coverage=coverage,
+                                                                     sample_engine=args.sample_engine, pcm_coverage=sample_coverage)
             for path, blob in assets.items():
                 sample = isinstance(blob, str)
                 target = (os.path.join(out, "sample-library", path.removeprefix("Assets/")) if sample and args.sample_library
@@ -301,6 +310,13 @@ def _main(argv=None):
         f.write(text + "\n")
     print(text)
     return 1 if s["errors"] else 0
+
+
+def _pcm_tool(args):
+    tool = pcm.find_tool(args.pcm_coverage)
+    if not tool:
+        raise SystemExit("--sample-engine auto/pcm needs the engine's pcbench (--pcm-coverage, $PERFCONV_PCBENCH or the PATH)")
+    return pcm.Coverage(tool)
 
 
 if __name__ == "__main__":

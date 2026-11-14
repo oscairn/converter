@@ -1,0 +1,39 @@
+// Built by tests/test_pcm.py against an export of the engine (PCM_SOURCE) and run on its plugin (PCM_PLUGIN):
+//   pcm_state_check PLUGIN ASSET_DIR STATE_FILE SNAPSHOT_FILE KEY
+// Loads the converter's CLAP state and its sound-contexts snapshot through the CLAP ABI (samples resolved as the host's
+// asset library "test" = ASSET_DIR), checks that what the plugin saves is byte-identical to each, and that KEY sounds.
+#include "host.h"
+#include <fstream>
+#include <sstream>
+std::vector<TestCase>& testCases() { static std::vector<TestCase> v; return v; }
+int g_failures = 0;
+const char* g_pluginPath = nullptr;
+std::string g_assetDir;
+bool allocGuardAvailable() { return false; }
+const char* allocGuardName() { return "none"; }
+void allocGuardEnable(bool) {}
+long allocGuardCount() { return 0; }
+
+static std::string slurp(const char* path) { std::ifstream f(path, std::ios::binary); std::stringstream ss; ss << f.rdbuf(); return ss.str(); }
+
+int main(int argc, char** argv) {
+    if (argc < 6) return 2;
+    g_pluginPath = argv[1];
+    g_assetDir = argv[2];
+    const std::string state = slurp(argv[3]), snapshot = slurp(argv[4]);
+    Inst a;
+    if (!a.load(state)) { std::printf("state did not load\n"); return 1; }
+    if (a.save() != state) { std::printf("state does not read back byte-identical\n--- wrote\n%s--- read back\n%s", state.c_str(), a.save().c_str()); return 1; }
+    a.block(128, {on(0, 1, 0, int16_t(std::atoi(argv[5])), 0.8)});
+    a.run(9600);
+    std::printf("peak %.4f\n", peak(a.L));
+    Inst c;
+    Stream in; in.data = snapshot;
+    if (!c.contexts->state->load(c.p, &in.in)) { std::printf("snapshot did not load\n"); return 1; }
+    Stream out;
+    if (!c.contexts->state->save(c.p, &out.out) || out.data != snapshot) {
+        std::printf("snapshot does not read back byte-identical\n--- wrote\n%s--- read back\n%s", snapshot.c_str(), out.data.c_str());
+        return 1;
+    }
+    return peak(a.L) > 1e-3f && peak(a.L) < 4.f ? 0 : 1;  // (the host's own default sound, sine.wav, is not in ASSET_DIR)
+}
