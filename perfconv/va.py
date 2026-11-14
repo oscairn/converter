@@ -44,10 +44,11 @@ HELD = ("Part Volume", "Part Pan", "Part Velocity Limit Low", "Part Velocity Lim
 _AT = re.compile(r" Switch @(\d+)")  # the converter's name for an oscillator's controller sets 10-31
 
 
-def values(a, p, portamento_master):
+def values(a, p, portamento_master, offsets=None):
     """{engine parameter name: (value, block, key)} for every parameter of the engine the Part's blocks hold
     (`a`: its AN-X engine data, `p`: the part record); the Part Volume boxes are switched off, as the Part's level
-    holds them."""
+    holds them. `offsets`: {Part offset key: the Performance's offset, value - 64}, folded into the Part's own offset
+    unit for unit and clamped to the parameter's range, as the engine expects (it has them as Part parameters)."""
     out = {"Portamento Master Switch": (portamento_master, "common.c1", "Portamento Switch")}
 
     def take(prefix, raw, block):
@@ -69,6 +70,11 @@ def values(a, p, portamento_master):
         take(f"Box{n} ", raw, "part.ctrlbox")
         if out[f"Box{n} Controller Set Destination"][0] == PART_VOLUME:
             out[f"Box{n} Controller Set Switch"] = (0, "part.ctrlbox", "Controller Set Switch")
+    for key, n in (offsets or {}).items():
+        name = "Part " + key
+        if n and name in out and name in PARAMS:
+            v, block, k = out[name]
+            out[name] = (min(PARAMS[name][2], max(PARAMS[name][1], v + n)), block, k)
     return {k: v for k, v in out.items() if k in PARAMS}
 
 
@@ -139,12 +145,12 @@ def find_tool(explicit=None):
     return explicit or os.environ.get("PERFCONV_VCBENCH") or shutil.which("vcbench")
 
 
-def choose(mode, a, p, portamento_master, coverage):
+def choose(mode, a, p, portamento_master, coverage, offsets=None):
     """(patch text or None, blockers, values): the Part on Oscairn VA when `mode` allows it and nothing blocks it. `coverage`: a
     callable as Coverage. `va` mode raises when something blocks."""
     if mode == "surge":
         return None, [], {}
-    vals = values(a, p, portamento_master)
+    vals = values(a, p, portamento_master, offsets)
     text, outside = patch_text(vals)
     blockers = [{"param": PARAMS[n][0], "value": vals[n][0], "why": f"outside the engine's range {PARAMS[n][1]}-{PARAMS[n][2]}"}
                                   for n in outside]

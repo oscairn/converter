@@ -177,6 +177,27 @@ class Controls(unittest.TestCase):
         self.assertEqual([i["value"] for i in warned], [143, 140])  # judged at the stored values: a warning, not a block
         self.assertEqual([i["status"] for i in warned], ["approximated"] * 2)
 
+    def convert_with_common(self, part, **c2):
+        perf = fx.performance(part)
+        fx.set_values(perf["common"], ("c2",), "common.c2", **c2)
+        rep, (doc, states), _, _ = performance.convert(pfm.write(perf), "t.pfm", Waves(None, None, []),
+                                                       performance.Plugins(contexts={va.PLUGIN_ID: False}), None, None,
+                                                       analog_engine="auto", va_coverage=COVERED)
+        return rep, states[next(n for n in doc["nodes"] if n["plugin"]["id"] == va.PLUGIN_ID)["key"]]
+
+    def test_the_performances_filter_offsets_are_folded_into_the_parts_unit_for_unit(self):
+        p = analog(Voltage_Drift=0)
+        fx.set_values(p, ("p2",), "part.p2", FEG_Depth=70, Filter_Cutoff_Frequency=64)
+        _, ns = self.convert_with_common(p, FEG_Depth=65, Cutoff_Frequency=63)  # the performance's +1 and -1
+        v = patch_of(ns.state)
+        self.assertEqual((v["PartFEGDepth"], v["PartFilterCutoffFrequency"]), ("71", "63"))
+        _, ns = self.convert_with_common(p, FEG_Depth=64, Cutoff_Frequency=64)  # neutral: the part's own
+        v = patch_of(ns.state)
+        self.assertEqual((v["PartFEGDepth"], "PartFilterCutoffFrequency" in v), ("70", False))
+        fx.set_values(p, ("p2",), "part.p2", FEG_Depth=127)
+        _, ns = self.convert_with_common(p, FEG_Depth=127)  # clamped to the parameter's range
+        self.assertEqual(patch_of(ns.state)["PartFEGDepth"], "127")
+
     def test_the_super_knob_chain_ends_on_the_knob_parameter(self):
         p = analog({1: self.BOX}, Voltage_Drift=0)
         perf = fx.performance(p)

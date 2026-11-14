@@ -189,7 +189,8 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
             plugin_id = fmx.PLUGIN_ID
             # Octet holds these Part values itself (fmx.PART_P2/P3); the rest is Performance-level.
         elif p["engine"] == 3:
-            va_text, blocked, vals = va.choose(analog_engine, p["anx"], p, portamento_master, va_coverage)
+            va_text, blocked, vals = va.choose(analog_engine, p["anx"], p, portamento_master, va_coverage,
+                                                {k: offsets[k] for k in fmx.COMMON_OFFSETS.values()})
             if blocked:
                 sec["va_blocked"] = blocked
             if va_text is not None:
