@@ -79,9 +79,10 @@ class Table(unittest.TestCase):
 class Forms(unittest.TestCase):
     def test_the_states_are_the_shells_own_text(self):
         # as the shell saves them (src/plugin.cpp saveState; the SDK's saveSnapshot): shell values, then the patch text quoted
-        self.assertEqual(va.state("vcore-patch/1 Ageing=90"), b'oscairn-va-state 3\n 1 0 16 ' + b"0.500488758 " * 8 + b'"vcore-patch/1 Ageing=90"\n')
+        self.assertEqual(va.state("vcore-patch/1 Ageing=90"), b'oscairn-va-state 4\n 1 0 16 ' + b"0.500488758 " * 8 + b'0 0 0 "vcore-patch/1 Ageing=90"\n')
+        self.assertEqual(va.state("vcore-patch/1", ribbon=0.5), b'oscairn-va-state 4\n 1 0 16 ' + b"0.500488758 " * 8 + b'0.5 0 0 "vcore-patch/1"\n')
         self.assertEqual(va.snapshot("vcore-patch/1", 'He said "hi"'),
-                         b'oscairn-va-contexts/3\n1 "He said \\"hi\\"" 1 0 16 ' + b"0.5004887580871582 " * 8 + b'"vcore-patch/1"\n' + b"0\n" * 7 + b"0 " * 16 + b"\n")
+                         b'oscairn-va-contexts/4\n1 "He said \\"hi\\"" 1 0 16 ' + b"0.5004887580871582 " * 8 + b'0 0 0 "vcore-patch/1"\n' + b"0\n" * 7 + b"0 " * 16 + b"\n")
 
 
 class Choice(unittest.TestCase):
@@ -95,7 +96,7 @@ class Choice(unittest.TestCase):
         self.assertEqual(ns.plugin_id, va.PLUGIN_ID)
         self.assertTrue(ns.pool)  # the build says it does not host its own contexts
         state = ns.state.decode() if isinstance(ns.state, bytes) else ns.state
-        self.assertTrue(state.startswith('oscairn-va-state 3\n 1 0 16 0.500488758 '))
+        self.assertTrue(state.startswith('oscairn-va-state 4\n 1 0 16 0.500488758 '))
         self.assertTrue(state.endswith('"\n'))
         v = patch_of(ns.state)
         self.assertEqual((v["AmplitudeLevel"], v["VoltageDrift"]), ("300", "0"))
@@ -108,7 +109,7 @@ class Choice(unittest.TestCase):
         _, ns, _ = convert(analog(Voltage_Drift=0), contexts=True)
         self.assertFalse(ns.pool)
         lines = ns.state.decode().split("\n")
-        self.assertEqual(lines[0], "oscairn-va-contexts/3")
+        self.assertEqual(lines[0], "oscairn-va-contexts/4")
         self.assertTrue(lines[1].startswith('1 "Lead" 1 0 16 0.5004887580871582 '))
         self.assertEqual(lines[2:], ["0"] * 7 + ["0 " * 16, ""])  # eight sounds
         _, plain, _ = convert(analog(Voltage_Drift=0))
