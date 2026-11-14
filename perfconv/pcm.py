@@ -446,8 +446,9 @@ class Packs:
                     return self.record(path)
                 sid = r.stdout.split()[0]
                 os.replace(tmp, os.path.join(self.cache, src + ".osp"))
-                with open(done, "w") as f:
+                with open(tmp, "w") as f:  # written whole, then renamed: other processes may share the cache
                     f.write(sid)
+                os.replace(tmp, done)
             with open(done) as f:
                 self.ids[path] = (f.read().strip(), os.path.join(self.cache, src + ".osp"))
             self.by_id[self.ids[path][0]] = self.ids[path][1]
