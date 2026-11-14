@@ -103,7 +103,7 @@ class Choice(unittest.TestCase):
         for held in ("PartVolume", "PartPan", "PartNoteLimitLow"):  # the Part's level, pan and limits are Oscairn's, not the engine's
             self.assertNotIn(held, v)
         self.assertEqual(doc["parts"][0]["level"], performance.levels.part_level(90, pfm.defaults("part.p2")["Dry Level"], 20)[0])
-        self.assertEqual(doc["nodes"][0]["plugin"]["version"], "0.5.0")
+        self.assertEqual(doc["nodes"][0]["plugin"]["version"], "0.6.0")
 
     def test_a_build_with_its_own_contexts_gets_the_contexts_snapshot(self):
         _, ns, _ = convert(analog(Voltage_Drift=0), contexts=True)
@@ -177,13 +177,13 @@ class Controls(unittest.TestCase):
         self.assertEqual([i["value"] for i in warned], [143, 140])  # judged at the stored values: a warning, not a block
         self.assertEqual([i["status"] for i in warned], ["approximated"] * 2)
 
-    def convert_with_common(self, part, **c2):
+    def convert_with_common(self, part, mode="auto", **c2):
         perf = fx.performance(part)
         fx.set_values(perf["common"], ("c2",), "common.c2", **c2)
         rep, (doc, states), _, _ = performance.convert(pfm.write(perf), "t.pfm", Waves(None, None, []),
                                                        performance.Plugins(contexts={va.PLUGIN_ID: False}), None, None,
-                                                       analog_engine="auto", va_coverage=COVERED)
-        return rep, states[next(n for n in doc["nodes"] if n["plugin"]["id"] == va.PLUGIN_ID)["key"]]
+                                                       analog_engine=mode, va_coverage=COVERED)
+        return rep, states[next(n for n in doc["nodes"] if n["plugin"]["id"] in (va.PLUGIN_ID, "org.oscairn.analog"))["key"]]
 
     def test_the_performances_filter_offsets_are_folded_into_the_parts_unit_for_unit(self):
         p = analog(Voltage_Drift=0)
@@ -197,6 +197,19 @@ class Controls(unittest.TestCase):
         fx.set_values(p, ("p2",), "part.p2", FEG_Depth=127)
         _, ns = self.convert_with_common(p, FEG_Depth=127)  # clamped to the parameter's range
         self.assertEqual(patch_of(ns.state)["PartFEGDepth"], "127")
+
+    def test_each_part_gets_the_offsets_once_on_whichever_engine_it_lands(self):
+        p = analog(Voltage_Drift=0)
+        fx.set_values(p, ("p2",), "part.p2", FEG_Depth=70, Filter_Cutoff_Frequency=64)
+        for mode in ("va", "surge"):
+            rep, ns = self.convert_with_common(p, mode, FEG_Depth=65, Cutoff_Frequency=63)
+            _, plain = self.convert_with_common(p, mode)
+            self.assertNotEqual(ns.state, plain.state, mode)  # the Performance's offsets reach the node
+            items = [(i["block"], i["param"], i["status"]) for i in rep.parts[0]["items"] if i["block"] == "part.p2"]
+            self.assertNotIn(("part.p2", "FEG Depth", "dropped"), items, mode)  # and neither engine drops them
+            self.assertNotIn(("part.p2", "Filter Cutoff Frequency", "dropped"), items, mode)
+        _, a = self.convert_with_common(p, "va", FEG_Depth=65, Cutoff_Frequency=63)
+        self.assertEqual(patch_of(a.state)["PartFEGDepth"], "71")  # the Part's 70 plus 1, once
 
     def test_the_super_knob_chain_ends_on_the_knob_parameter(self):
         p = analog({1: self.BOX}, Voltage_Drift=0)
@@ -249,12 +262,12 @@ class Controls(unittest.TestCase):
 
 class Switch(unittest.TestCase):
     def test_the_version_is_pinned_to_the_one_tested(self):
-        self.assertEqual(performance.SUPPORTED[va.PLUGIN_ID], "0.5.0")
-        self.assertTrue(published.supported(va.PLUGIN_ID, "0.5.0"))
+        self.assertEqual(performance.SUPPORTED[va.PLUGIN_ID], "0.6.0")
+        self.assertTrue(published.supported(va.PLUGIN_ID, "0.6.0"))
         self.assertFalse(published.supported(va.PLUGIN_ID, "0.2.1"))
-        self.assertFalse(published.supported(va.PLUGIN_ID, "0.6.0"))
-        self.assertEqual(cli.pins(["org.oscairn.va=0.5.0"]), {va.PLUGIN_ID: "0.5.0"})
-        self.assertEqual(va.TABLE["plugin"], "0.5.0")
+        self.assertFalse(published.supported(va.PLUGIN_ID, "0.7.0"))
+        self.assertEqual(cli.pins(["org.oscairn.va=0.6.0"]), {va.PLUGIN_ID: "0.6.0"})
+        self.assertEqual(va.TABLE["plugin"], "0.6.0")
 
     def test_auto_and_va_need_the_engines_coverage_tool(self):
         with tempfile.TemporaryDirectory() as tmp:
