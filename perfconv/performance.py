@@ -198,17 +198,20 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
                 for _, block, key in vals.values():
                     if block.startswith("part.") and block != "part.ctrlbox":
                         pb[block.removeprefix("part.")].skip(key)
-                taken = va.engine_boxes(p)  # the engine's boxes: their knobs are its parameters
+                taken = va.engine_boxes(p)  # the engine's boxes: their parameter sources are its own parameters
                 boxes = controls.Part(sec, p["ctrlbox"], p2, [], None, None, level_of, switches=fx_switches,
-                                      handled={(7 + n, dst) for _, n, dst in taken})
-                for _, n, _ in taken:
-                    boxes.knob_target(n, va.KNOB_PARAM + n - 1)
-                for k, n, dst in taken:  # coverage was judged at the knobs' stored values
-                    add(sec, APPROXIMATED, f"part.ctrlbox[{k}]", "Controller Set Destination",
-                        "the engine's coverage is judged at the knob's stored value; moving the knob can take the destination outside "
-                        "what it measured (a decay box under 64 units releases the hold, a depth box leaves 256-288)", dst)
+                                      handled={(src, dst) for _, src, dst in taken})
+                for _, src, _ in taken:
+                    if va.source_param(src) is not None:
+                        boxes.engine_target(src, va.source_param(src))
+                for k, src, dst in taken:  # coverage was judged at the knobs' stored values
+                    if 8 <= src <= 15:
+                        add(sec, APPROXIMATED, f"part.ctrlbox[{k}]", "Controller Set Destination",
+                            "the engine's coverage is judged at the knob's stored value; moving the knob can take the destination outside "
+                            "what it measured (a decay box under 64 units releases the hold, a depth box leaves 256-288)", dst)
+                ribbon = boxes.controls["strip:1"]["value"] if "strip:1" in boxes.controls else 0.0  # the ribbon rests where its control does
                 pooled = plugins.pooled(va.PLUGIN_ID)  # else its contexts snapshot, one sound
-                ns = oscairn.NodeState(va.PLUGIN_ID, va.state(va_text) if pooled else va.snapshot(va_text, pname), pool=pooled, name=pname)
+                ns = oscairn.NodeState(va.PLUGIN_ID, va.state(va_text, ribbon) if pooled else va.snapshot(va_text, pname, ribbon), pool=pooled, name=pname)
                 plugin_id = va.PLUGIN_ID
             else:
                 patch, analog = anx.build(p["anx"], pb, sec, portamento_master, pname)

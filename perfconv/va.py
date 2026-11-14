@@ -113,14 +113,23 @@ def snapshot(text, name, ribbon=0.0):
 
 
 def engine_boxes(p):
-    """[(box number, knob number 1-8, destination)] for the Part's active boxes the engine takes: knob sources, any destination
-    but Part Volume (Oscairn's part level). Whether it covers them is its own report."""
+    """[(box number, source, destination)] for the Part's active boxes: every one but a Part Volume box (Oscairn's part level) is
+    the engine's, whatever its source (the knobs, the ribbon and the switches are plugin parameters; the mod wheel, breath, foot
+    controller 1, pitch bend and aftertouch reach it as MIDI). Whether it covers them is its own report."""
     out = []
     for k, raw in enumerate(p["ctrlbox"]):
         b = pfm.decode(raw, "part.ctrlbox")
-        if b["Controller Set Switch"] and b["Controller Set Destination"] != PART_VOLUME and 8 <= b["Controller Set Source"] <= 15:
-            out.append((k + 1, b["Controller Set Source"] - 7, b["Controller Set Destination"]))
+        if b["Controller Set Switch"] and b["Controller Set Destination"] != PART_VOLUME:
+            out.append((k + 1, b["Controller Set Source"], b["Controller Set Destination"]))
     return out
+
+
+def source_param(src):
+    """The plugin parameter a box source is, or None for a source that reaches it as MIDI: knobs 1-8 (sources 8-15) are ids 3-10,
+    the ribbon (6) id 11, Assign Switches 1-2 (16, 17) ids 12-13."""
+    if 8 <= src <= 15:
+        return KNOB_PARAM + src - 8
+    return {6: RIBBON_PARAM, 16: SWITCH_PARAM, 17: SWITCH_PARAM + 1}.get(src)
 
 
 class Coverage:

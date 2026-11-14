@@ -213,11 +213,30 @@ class Controls(unittest.TestCase):
         part_knob = by_id[common["targets"][0]["control"]]
         self.assertEqual((part_knob["name"], part_knob["targets"][0]["param"], part_knob["targets"][0]["node"]), ("Assign 1", 3, "node-1"))
 
-    def test_a_box_from_another_source_is_the_engines_to_refuse(self):
+    def test_a_box_the_engine_refuses_keeps_the_part_on_analog(self):
         p = analog({1: {**self.BOX, "Controller_Set_Source": 1}}, Voltage_Drift=0)  # the mod wheel
         rep, _, _ = convert(p, coverage=blocks("controller box source: only the assignable knobs (static) are built", "Box1ControllerSetSource", 1))
         self.assertEqual(rep.parts[0]["target"], "Oscairn Analog")
-        self.assertEqual(va.engine_boxes(p), [])
+        self.assertEqual(va.engine_boxes(p), [(1, 1, 143)])  # the box is the engine's; its own report refused it
+
+    def test_a_midi_source_box_is_the_engines_and_makes_no_control(self):
+        p = analog({1: {**self.BOX, "Controller_Set_Source": 3}}, Voltage_Drift=0)  # foot controller 1 reaches the plugin as MIDI
+        rep, ns, doc = convert(p)
+        self.assertEqual(rep.parts[0]["target"], "Oscairn VA")
+        self.assertEqual(doc["controls"], [])
+        self.assertEqual(patch_of(ns.state)["Box1ControllerSetSource"], "3")
+        self.assertEqual([i for i in rep.parts[0]["items"] if i["block"] == "part.ctrlbox[1]" and i["status"] == "dropped"], [])
+
+    def test_the_ribbon_and_the_switches_are_the_plugins_parameters_11_to_13(self):
+        p = analog({1: {**self.BOX, "Controller_Set_Source": 6}, 2: {**self.BOX, "Controller_Set_Source": 16, "Controller_Set_Destination": 140},
+                    3: {**self.BOX, "Controller_Set_Source": 17, "Controller_Set_Destination": 141}}, Voltage_Drift=0)
+        rep, ns, doc = convert(p)
+        self.assertEqual(rep.parts[0]["target"], "Oscairn VA")
+        node = next(n["key"] for n in doc["nodes"] if n["plugin"]["id"] == va.PLUGIN_ID)
+        got = {c["name"]: [(t["node"], t["param"], t["start"], t["end"]) for t in c["targets"]] for c in doc["controls"]}
+        self.assertEqual(got, {"Ribbon": [(node, 11, 0.0, 1.0)], "Assign Switch 1": [(node, 12, 0.0, 1.0)], "Assign Switch 2": [(node, 13, 0.0, 1.0)]})
+        shell = ns.state.decode().split("\n")[1].split()
+        self.assertEqual(shell[11:14], ["0.5", "0", "0"])  # the ribbon rests where its control does, the switches off
 
     def test_a_box_on_the_part_volume_is_the_parts_level_and_does_not_block(self):
         p = analog({1: {"Controller_Set_Source": 8, "Controller_Set_Destination": 55, "Controller_Set_Ratio": 128 + 20}}, Voltage_Drift=0)
@@ -294,7 +313,7 @@ class TheEngine(unittest.TestCase):
         p = self.covered({1: {"Controller_Set_Source": 8, "Controller_Set_Destination": 143, "Controller_Set_Ratio": 128 + 64}})
         vals = va.values(p["anx"], p, 0)
         self.assertEqual(va.Coverage(os.environ["VCBENCH"])(va.patch_text(vals)[0]), [])
-        self.assertEqual(va.engine_boxes(p), [(1, 1, 143)])
+        self.assertEqual(va.engine_boxes(p), [(1, 8, 143)])
 
     def test_moving_the_knob_parameter_through_the_abi_changes_the_sound(self):
         src, plugin = os.environ.get("VA_SOURCE"), os.environ.get("VA_PLUGIN")

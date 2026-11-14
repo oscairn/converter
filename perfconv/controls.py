@@ -240,11 +240,16 @@ class Part:
             return self.controls[physical], rest
         return None, None
 
-    def knob_target(self, n, param):
-        """Assignable Knob n (1-8) of the Part driving the engine's own knob parameter `param` (0..1 is the knob's whole travel)."""
-        control, _ = self._source(KNOB_FIRST + n - 1, None)
+    def engine_target(self, src, param):
+        """The source (an Assignable Knob, the ribbon or an Assign Switch) driving the engine's own parameter `param`, 0..1 its whole
+        travel."""
+        control, _ = self._source(src, None)
         if ("switch", param) not in control["targets"]:
             control["targets"].append(("switch", param))
+
+    def knob_target(self, n, param):
+        """Assignable Knob n (1-8) of the Part driving the engine's own knob parameter `param` (0..1 is the knob's whole travel)."""
+        self.engine_target(KNOB_FIRST + n - 1, param)
 
     def switch_target(self, n, param):
         """Assign Switch n (1 or 2) setting an engine's own switch parameter `param` (0 off, 1 on)."""
