@@ -258,6 +258,7 @@ class TheEngine(unittest.TestCase):
         fx.set_values(p, ("anx", "filt", 0, "filt"), "anx.filt", Filter_Cutoff=500)
         fx.set_values(p, ("anx", "filt", 1, "filt"), "anx.filt", Filter_Type=0)  # the engine does not build a controller box that moves an active filter 2
         return p
+
     def test_its_verdict_decides(self):
         cov = va.Coverage(os.environ["VCBENCH"])
         rep, _, _ = convert(self.covered(), coverage=cov)
