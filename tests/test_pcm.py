@@ -18,7 +18,7 @@ from perfconv import cli, oscairn, pcm, performance, pfm, report
 from perfconv.waves import Waves
 from tests import fixtures as fx
 
-COVERED = lambda text: []  # noqa: E731
+COVERED = lambda text, store: []  # noqa: E731
 SFZ = """<control>
 default_path=../samples/
 <group>
@@ -30,7 +30,21 @@ ampeg_release=0.3
 
 def blocks(param="fil_type", value=1, why="filter types other than 0", element=0):
     """A stand-in for the engine's report: the gap while the sound still has the value."""
-    return lambda text: [{"param": param, "value": value, "why": why, "element": element}] if f"{param}={value}" in text else []
+    return lambda text, store: [{"param": param, "value": value, "why": why, "element": element}] if f"{param}={value}" in text else []
+
+
+class FakePacks(pcm.Packs):
+    """Packs without samplepack's tool: a sample's id is its file's SHA-256 and its pack the file itself."""
+
+    def __init__(self):
+        self.ids, self.by_id, self.source, self.checked, self.seconds, self.verify = {}, {}, {}, set(), 0.0, False
+
+    def record(self, path):
+        if path not in self.ids:
+            sid = oscairn._sha256_file(path)
+            self.ids[path] = (sid, path)
+            self.by_id[sid] = self.source[sid] = path
+        return self.ids[path]
 
 
 class Base(unittest.TestCase):
@@ -45,6 +59,7 @@ class Base(unittest.TestCase):
                 w.setnchannels(1), w.setsampwidth(2), w.setframerate(44100)
                 w.writeframes(b"".join(struct.pack("<h", int(8000 * math.sin(2 * math.pi * hz * i / 44100))) for i in range(4410)))
         self.waves = Waves(preset=os.path.join(self.tmp.name, "sfz"))
+        self.packs = FakePacks()
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -58,17 +73,17 @@ class Base(unittest.TestCase):
             fx.set_values(p, ("ctrlbox", n - 1), "part.ctrlbox", Controller_Set_Switch=1, **v)
         return p
 
-    def convert(self, part, mode="pcm", coverage=COVERED, contexts=False, library="test", max_mb=256):
+    def convert(self, part, mode="pcm", coverage=COVERED, contexts=False, library="test"):
         """(report, the Part's NodeState or None, the Performance doc, assets)"""
         plugins = performance.Plugins(contexts={pcm.PLUGIN_ID: contexts})
         rep, (doc, states), _, assets = performance.convert(pfm.write(fx.performance(part)), "t.pfm", self.waves, plugins, None, None,
-                                                            pack_samples=library, sample_engine=mode, pcm_coverage=coverage, pcm_max_mb=max_mb)
+                                                            pack_samples=library, sample_engine=mode, pcm_coverage=coverage, pcm_packs=self.packs)
         node = next((n for n in doc["nodes"] if n["plugin"]["id"] in (pcm.PLUGIN_ID, "org.oscairn.sampler")), None)
         return rep, node and states[node["key"]], doc, assets
 
     def sound(self, part):
         snd, blockers = pcm.build(part, self.waves, {}, 0)  # the Performance's portamento switch off
-        refs = pcm.references(snd["files"], "test")[2]
+        refs = ["sample:" + self.packs.record(f)[0] for f in snd["files"]]
         return snd, blockers, pcm.text(snd, refs)
 
 
@@ -88,7 +103,8 @@ class Table(unittest.TestCase):
         self.assertEqual(set(ids) - set(pcm.ELEMENT), set())
         # the rest are written by build() itself
         self.assertEqual(set(pcm.ELEMENT) - set(ids), {"element_number", "elfo_mode", "elfo_pitch_ratio", "elfo_amp_ratio",
-                                                       "keyon_delay", "keyon_delay_note"})
+                                                       "keyon_delay", "keyon_delay_note", "waveform", "key_lo", "key_hi", "vel_lo", "vel_hi",
+                                                       "coarse", "fine"})  # the last seven: to_v1 writes them
 
 
 class Mapping(Base):
@@ -102,10 +118,10 @@ class Mapping(Base):
         snd, blockers, text = self.sound(p)
         self.assertEqual(blockers, [])
         lines = text.splitlines()
-        self.assertEqual(lines[0], "oscairn-pcm-sound/0")
+        self.assertEqual(lines[0], "oscairn-pcm-sound/1")
         self.assertEqual(lines[1], "part bend_up=12 vel_depth=80 knob2=1000")
-        self.assertRegex(lines[2], r"^sample [0-9a-f]{16}/low\.wav$")
-        self.assertRegex(lines[3], r"^sample [0-9a-f]{16}/high\.wav$")
+        self.assertRegex(lines[2], r"^sample sample:[0-9a-f]{64}$")
+        self.assertRegex(lines[3], r"^sample sample:[0-9a-f]{64}$")
         e = dict(t.split("=") for t in lines[4].split()[1:])
         self.assertEqual({k: e.get(k) for k in ("ampeg_attack", "amp_level", "amp_pan", "fil_type", "fil_cutoff", "fileg_depth",
                                                 "fil_scaling_offset2", "element_number", "pitch_keyfollow")},
@@ -118,11 +134,11 @@ class Mapping(Base):
     def test_the_blob_is_the_text_in_binary(self):
         p = self.part(amp={"AEG Attack Time": 30})
         snd, _, _ = self.sound(p)
-        refs = pcm.references(snd["files"], "test")[2]
+        refs = ["sample:" + self.packs.record(f)[0] for f in snd["files"]]
         b = pcm.blob(snd, refs)
         self.assertEqual(b[:4], b"OPCM")
         version, flags, size, crc = struct.unpack_from("<HHII", b, 4)
-        self.assertEqual((version, flags, size, crc), (0, 0, len(b), zlib.crc32(b[16:])))
+        self.assertEqual((version, flags, size, crc), (1, 0, len(b), zlib.crc32(b[16:])))
         samples, elements, regions, nparts = struct.unpack_from("<4H", b, 16)
         self.assertEqual((samples, elements, regions, nparts), (2, 1, 2, len(pcm.PART)))
         part = struct.unpack_from(f"<{nparts}h", b, 24)
@@ -137,7 +153,7 @@ class Mapping(Base):
         self.assertEqual(values[pcm.ELEMENT["ampeg_attack"][0]], 30)
         self.assertNotIn(pcm.ELEMENT["ampeg_decay1"][0], values)  # only what differs from the engine's default
         at += 2 + 4 * n
-        self.assertEqual(len(b) - at, 32 * regions)
+        self.assertEqual(len(b) - at, 32 * regions + 2)  # then the waveform count, 0
         r = struct.unpack_from("<5BbBBHHiihHII", b, at + 32)
         self.assertEqual(r, (60, 127, 1, 127, 72, 0, 1, 0, 0, 1, 938, 0, 0, 0, 10, 100))
 
@@ -198,8 +214,14 @@ class Mapping(Base):
         self.assertNotIn("box3_dst", snd["part"])
         self.assertEqual(snd["part"]["mono"], 0)
 
-    def test_the_decoded_size_is_read_from_the_headers(self):
-        self.assertEqual(pcm.decoded_mb([os.path.join(self.tmp.name, "samples", "low.wav")]) * 2 ** 20, 4410 * 2)
+    def test_elements_keep_their_numbers_up_to_32(self):
+        p = fx.part(0, "Keys", elements=12)
+        for i in range(12):
+            fx.set_values(p, ("elements", i, "osc"), "el.osc", Wave_Select=0, Wave_Number=6)
+            fx.set_values(p, ("elements", i, "e1"), "el.e1", Element_Switch=1)
+        snd, blockers = pcm.build(p, self.waves, {}, 0)
+        self.assertEqual(blockers, [])
+        self.assertEqual([e["element_number"] for e in snd["elements"]], list(range(1, 13)))
 
     def test_the_known_part_offsets_are_added(self):
         p = self.part(amp={"AEG Release Time": 50})
@@ -209,7 +231,7 @@ class Mapping(Base):
 
 
 class Choice(Base):
-    def test_a_covered_part_goes_to_the_engine_with_its_samples_as_assets(self):
+    def test_a_covered_part_goes_to_the_engine_with_its_samples_as_packs_and_its_multisample_as_a_waveform(self):
         rep, ns, doc, assets = self.convert(self.part())
         sec = rep.parts[0]
         self.assertEqual((sec["target"], sec["pcm_blocked"]), ("Oscairn Sampler (preview)", []))
@@ -219,12 +241,14 @@ class Choice(Base):
         shell = lines[1].split(" ")
         self.assertEqual(shell[1:15], ["1", "0", "64"] + ["0.500488758"] * 8 + ["0", "0", "0"])
         self.assertEqual(shell[15:26], ["0"] * 11)
-        self.assertEqual(shell[26:28], ['"test"', '""'])
-        self.assertEqual(base64.b64decode(shell[28])[:4], b"OPCM")
+        self.assertEqual(shell[26:28], ['""', '""'])  # every reference is an id: no base asset
+        blob = base64.b64decode(shell[28])
+        self.assertEqual((blob[:4], struct.unpack_from("<H", blob, 4)[0]), (b"OPCM", 1))  # sound format 1 is the only one
         node = doc["nodes"][0]
-        self.assertEqual([a["library"] for a in node["assets"]], ["test", "test"])
-        self.assertEqual(sorted(os.path.basename(f) for f in assets.values()), ["high.wav", "low.wav"])
-        self.assertEqual(node["plugin"]["version"], "0.5.0")
+        self.assertEqual(node["assets"], [])  # the plugin reports its dependencies, sample:<id> and waveform:<id>
+        self.assertEqual([re.fullmatch(r"(Samples/[0-9a-f]{64}\.osp|Waveforms/[0-9a-f]{64}\.owf)", a) is not None for a in assets], [True] * 3)
+        self.assertEqual([a.split("/")[0] for a in assets], ["Samples", "Samples", "Waveforms"])
+        self.assertEqual(node["plugin"]["version"], "0.6.0")
 
     def test_a_build_with_its_own_contexts_gets_the_contexts_snapshot(self):
         _, ns, _, _ = self.convert(self.part(), contexts=True)
@@ -236,7 +260,7 @@ class Choice(Base):
     def test_a_part_with_an_unsupported_feature_still_converts_and_the_report_lists_it(self):
         p = self.part(filter={"Filter Type": 1}, osc={"Velocity Cross Fade": 10})
         seen = []
-        rep, ns, _, _ = self.convert(p, coverage=lambda t: seen.append(t) or blocks()(t))
+        rep, ns, _, _ = self.convert(p, coverage=lambda t, st: seen.append(t) or blocks()(t, st))
         sec = rep.parts[0]
         self.assertEqual(ns.plugin_id, pcm.PLUGIN_ID)
         self.assertEqual(sec["target"], "Oscairn Sampler (preview)")
@@ -249,10 +273,10 @@ class Choice(Base):
 
     def test_a_sound_the_engine_refuses_is_a_converter_bug(self):
         with self.assertRaisesRegex(RuntimeError, "does not take the converter's sound"):
-            self.convert(self.part(), coverage=lambda t: [{"param": "sound", "value": None, "why": "line 2: bad value"}])
+            self.convert(self.part(), coverage=lambda t, st: [{"param": "sound", "value": None, "why": "line 2: bad value"}])
 
     def test_sfizz_stays_selectable_and_never_asks(self):
-        def never(text):
+        def never(text, store):
             raise AssertionError("asked")
         rep, ns, _, _ = self.convert(self.part(), mode="sfizz", coverage=never)
         self.assertEqual(ns.plugin_id, "org.oscairn.sampler")
@@ -266,20 +290,11 @@ class Choice(Base):
         self.assertTrue(doc["parts"][0]["mute"])
         self.assertIn("muted: a drum kit", [i.get("note", "") for i in sec["items"] if i["param"] == "(part)"][0])
 
-    def test_a_part_whose_samples_decode_past_the_limit_is_muted(self):
-        rep, ns, doc, _ = self.convert(self.part(), max_mb=0.01)
-        sec = rep.parts[0]
-        self.assertIsNone(ns)
-        self.assertEqual(sec["pcm_decoded_mb"], 0.0)  # 17,640 bytes, to one decimal
-        self.assertEqual(sec["pcm_unplayable"], "samples need 0 MB decoded; the engine does not stream yet")
-        self.assertTrue(doc["parts"][0]["mute"])
-        self.assertEqual(self.convert(self.part())[0].parts[0]["pcm_decoded_mb"], 0.0)
-
     def test_a_box_on_a_host_destination_without_a_host_target_is_named_and_does_not_block(self):
         p = self.part({1: {"Controller_Set_Source": 1, "Controller_Set_Destination": 356},  # Part Pan
                        2: {"Controller_Set_Source": 1, "Controller_Set_Destination": 160}})  # Reverb Effect Parameter 10
         seen = []
-        rep, ns, _, _ = self.convert(p, coverage=lambda t: seen.append(t) or [])
+        rep, ns, _, _ = self.convert(p, coverage=lambda t, st: seen.append(t) or [])
         sec = rep.parts[0]
         self.assertEqual((ns.plugin_id, sec["pcm_blocked"]), (pcm.PLUGIN_ID, []))
         self.assertNotIn("box1_dst", seen[0])  # not in the sound
@@ -331,16 +346,20 @@ class Summary(unittest.TestCase):
 
 class Command(Base):
     def test_pcm_coverage_counts_the_inputs_sample_parts(self):
-        tool, src, out = (os.path.join(self.tmp.name, n) for n in ("pcbench", "400001-Performance.pfm", "cov.json"))
+        tool, packer, src, out = (os.path.join(self.tmp.name, n) for n in ("pcbench", "samplepack", "400001-Performance.pfm", "cov.json"))
         with open(tool, "w") as f:  # a stand-in: one gap in every sound
             f.write("#!/bin/sh\ngrep -q 'fil_type=1' \"$2\" || exit 0\necho 'not covered: element 0 fil_type=1: filter types'\nexit 1\n")
+        with open(packer, "w") as f:  # a stand-in: `pack -o OUT FILE` copies the file and prints its SHA-256 as the id
+            f.write("#!/bin/sh\ncp \"$4\" \"$3\"\nshasum -a 256 \"$4\"\n")
         os.chmod(tool, 0o755)
+        os.chmod(packer, 0o755)
         with open(src, "wb") as f:
             f.write(pfm.write(fx.performance(self.part(filter={"Filter Type": 1}), fx.part(1, "Kit"))))
         with open(src + ".list", "w") as f:
             f.write(src + "\n")
         with redirect_stdout(io.StringIO()) as printed:
-            self.assertEqual(cli.main(["pcm-coverage", "@" + src + ".list", "--pcm-coverage", tool, "--waves", os.path.join(self.tmp.name, "sfz"),
+            self.assertEqual(cli.main(["pcm-coverage", "@" + src + ".list", "--pcm-coverage", tool, "--samplepack", packer,
+                                       "--package-cache", os.path.join(self.tmp.name, "cache"), "--waves", os.path.join(self.tmp.name, "sfz"),
                                        "--json", out]), 0)
         with open(out) as f:
             s = json.load(f)["summary"]
@@ -374,24 +393,26 @@ class Waveforms(unittest.TestCase):
 
 
 @unittest.skipUnless(os.environ.get("SAMPLEPACK"), "SAMPLEPACK (samplepack's tool) is not set")
-class FormatOne(Base):
-    """Sound format 1 through samplepack's own packer and checker."""
+class Packed(Base):
+    """The sound through samplepack's own packer and checker."""
 
-    def convert1(self, *parts, verify=True):
-        packs = pcm.Packs(os.environ["SAMPLEPACK"], os.path.join(self.tmp.name, "cache"), verify)
+    def setUp(self):
+        super().setUp()
+        self.packs = pcm.Packs(os.environ["SAMPLEPACK"], os.path.join(self.tmp.name, "cache"), True)
+
+    def convert1(self, *parts):
         rep, (doc, states), _, assets = performance.convert(pfm.write(fx.performance(*parts)), "t.pfm", self.waves,
                                                             performance.Plugins(contexts={pcm.PLUGIN_ID: False}), None, None,
-                                                            pack_samples="test", sample_engine="pcm", pcm_coverage=COVERED, pcm_packs=packs)
-        return rep, doc, states, assets, packs
+                                                            pack_samples="test", sample_engine="pcm", pcm_coverage=COVERED, pcm_packs=self.packs)
+        return rep, doc, states, assets
 
     def test_samples_become_packs_and_the_multisample_a_waveform_the_tool_accepts(self):
-        rep, doc, states, assets, packs = self.convert1(self.part(pitch={"Coarse Tune": 64 - 12, "Fine Tune": 63}, osc={"Note Limit Low": 30}))
+        rep, doc, states, assets = self.convert1(self.part(pitch={"Coarse Tune": 64 - 12, "Fine Tune": 63}, osc={"Note Limit Low": 30}))
         node = doc["nodes"][0]
-        paths = [a["path"] for a in node["assets"]]
-        self.assertEqual([p.split("/")[0] for p in paths], ["waveforms", "samples", "samples"])  # the waveform before its samples
-        self.assertEqual(sorted(a.split("/")[0] for a in assets), ["Samples", "Samples", "Waveforms"])  # the host's archive layout
-        wf = assets[oscairn.archive_path(paths[0])]
-        wid = paths[0][len("waveforms/"):-4]
+        self.assertEqual(node["assets"], [])
+        self.assertEqual([a.split("/")[0] for a in assets], ["Samples", "Samples", "Waveforms"])  # the host's archive layout
+        path = next(a for a in assets if a.startswith("Waveforms/"))
+        wf, wid = assets[path], path[len("Waveforms/"):-4]
         self.assertEqual(hashlib.sha256(b"oscairn-waveform-1\0" + wf[16:]).hexdigest(), wid)
         with tempfile.NamedTemporaryFile(suffix=".owf") as f:
             f.write(wf)
@@ -399,11 +420,11 @@ class FormatOne(Base):
             self.assertEqual(subprocess.run([os.environ["SAMPLEPACK"], "waveform", "check", f.name]).returncode, 0)
             shown = subprocess.run([os.environ["SAMPLEPACK"], "waveform", "show", f.name], capture_output=True, text=True).stdout
         self.assertIn(f"id {wid}\n", shown)
-        for p in paths[1:]:  # each a one-record pack named by its sample id
-            listed = subprocess.run([os.environ["SAMPLEPACK"], "list", assets[oscairn.archive_path(p)]], capture_output=True, text=True).stdout
-            self.assertIn(p[len("samples/"):-4], listed)
+        for p in [a for a in assets if a.startswith("Samples/")]:  # each a one-record pack named by its sample id
+            listed = subprocess.run([os.environ["SAMPLEPACK"], "list", assets[p]], capture_output=True, text=True).stdout
+            self.assertIn(p[len("Samples/"):-4], listed)
             self.assertIn("# 1 records", listed)
-            self.assertIn(p[len("samples/"):-4], shown)
+            self.assertIn(p[len("Samples/"):-4], shown)
         blob = base64.b64decode(states[node["key"]].state.decode().split("\n")[1].rsplit(" ", 1)[1])
         self.assertEqual(struct.unpack_from("<H", blob, 4)[0], 1)  # version 1
         self.assertEqual(struct.unpack_from("<3H", blob, 16), (0, 1, 0))  # no samples, one element, no regions
@@ -413,8 +434,7 @@ class FormatOne(Base):
 
     def test_the_element_takes_its_limits_and_tuning_the_waveform_its_banks_own_values(self):
         snd, _ = pcm.build(self.part(pitch={"Coarse Tune": 64 - 12, "Fine Tune": 63}, osc={"Note Limit Low": 30}), self.waves, {}, 0)
-        packs = pcm.Packs(os.environ["SAMPLEPACK"], os.path.join(self.tmp.name, "cache"), True)
-        pcm.to_v1(snd, self.waves, packs, "test")
+        pcm.to_v1(snd, self.waves, self.packs)
         lines = snd["text"].splitlines()
         self.assertEqual(lines[0], "oscairn-pcm-sound/1")
         self.assertRegex(lines[1], r"^waveform [0-9a-f]{64}$")
@@ -422,35 +442,93 @@ class FormatOne(Base):
         self.assertEqual({k: e.get(k) for k in ("waveform", "key_lo", "key_hi", "coarse", "fine")},
                          {"waveform": "1", "key_lo": "30", "key_hi": None, "coarse": "-12", "fine": "-1"})
         self.assertFalse(any(x.startswith(("region", "sample")) for x in lines))
-        wf = next(a[2] for a in snd["assets"] if a[1].endswith(".owf"))
+        wf = next(f for at, f in snd["assets"] if at.startswith("Waveforms/"))
         banks = [struct.unpack_from("<5BbBB", wf, 20 + 32 * 2 + 40 * k) for k in range(2)]
         self.assertEqual([b[:6] for b in banks], [(0, 59, 1, 127, 48, 0), (60, 127, 1, 127, 72, 0)])  # the provider's own banks
         self.assertEqual(struct.unpack_from("<i", wf, 20 + 64 + 40 + 12)[0], 938)  # its tune, without the element's fine tune
 
     def test_two_sounds_sharing_a_multisample_emit_one_waveform(self):
-        rep, doc, _, assets, _ = self.convert1(self.part(amp={"AEG Attack Time": 10}), self.part(amp={"AEG Attack Time": 90}))
-        self.assertEqual(len([a for a in assets if a.endswith(".owf")]), 1)
-        self.assertEqual(len([a for a in assets if a.endswith(".osp")]), 2)
+        rep, doc, _, assets = self.convert1(self.part(amp={"AEG Attack Time": 10}), self.part(amp={"AEG Attack Time": 90}))
+        self.assertEqual(len([a for a in assets if a.startswith("Waveforms/")]), 1)
+        self.assertEqual(len([a for a in assets if a.startswith("Samples/")]), 2)
         self.assertEqual(report.summary([rep])["pcm_v1"]["shared"][0][1], 2)
 
     def test_inverted_limits_keep_explicit_regions_naming_their_samples(self):
         snd, _ = pcm.build(self.part(osc={"Note Limit Low": 90, "Note Limit High": 40}), self.waves, {}, 0)
-        findings = pcm.to_v1(snd, self.waves, pcm.Packs(os.environ["SAMPLEPACK"], os.path.join(self.tmp.name, "cache")), "test")
+        findings = pcm.to_v1(snd, self.waves, self.packs)
         self.assertEqual(findings[0]["param"], "Explicit regions")
         lines = snd["text"].splitlines()
         self.assertTrue(all(re.match(r"sample sample:[0-9a-f]{64}$", x) for x in lines if x.startswith("sample")))
         self.assertTrue(any(x.startswith("region") for x in lines))
         self.assertNotIn("waveform", snd["text"].split("element", 1)[0].replace("oscairn-pcm-sound/1", ""))
-
-    def test_format_0_stays_the_default(self):
-        _, ns, _, _ = self.convert(self.part())
-        blob = base64.b64decode(ns.state.decode().split("\n")[1].rsplit(" ", 1)[1])
-        self.assertEqual(struct.unpack_from("<H", blob, 4)[0], 0)
+        self.assertEqual([a.split("/")[0] for a, _ in snd["assets"]], ["Samples", "Samples"])
 
 
-@unittest.skipUnless(os.environ.get("PCBENCH"), "PCBENCH (the engine's pcbench) is not set")
+class Archive(Base):
+    def test_the_host_layout_and_entry_order(self):
+        # two sounds: the first uses samples a, b (waveform W1), the second a, c (W2); then an ordinary file
+        root = os.path.join(self.tmp.name, "lib")
+        item = os.path.join(root, "Performances", "P.oscairn")
+        os.makedirs(item)
+        with open(os.path.join(item, "performance.json"), "w") as f:
+            json.dump({"nodes": []}, f)
+        ids = {n: hashlib.sha256(n.encode()).hexdigest() for n in "abcdw"}
+        packs = [f"Samples/{ids[n]}.osp" for n in "abc"] + [f"Waveforms/{ids[n]}.owf" for n in "wd"]
+        packs.insert(1, f"Waveforms/{ids['w']}.owf")  # a waveform listed among the samples still goes after them
+        for r in packs:
+            os.makedirs(os.path.join(root, os.path.dirname(r)), exist_ok=True)
+            with open(os.path.join(root, r), "wb") as f:
+                f.write(bytes(40000) + r.encode())  # mostly zero, as a pack's pages are
+        path = os.path.join(self.tmp.name, "x.olib")
+        manifest = oscairn.write_archive(path, "lib-id", "Lib", root, [("performance", "0123456789abcdef", "Lead", "Performances/P.oscairn")],
+                                         packs={"Performances/P.oscairn": packs})
+        import zipfile
+        with zipfile.ZipFile(path) as z:
+            infos = z.infolist()
+            names = [i.filename for i in infos]
+            self.assertEqual(names[0], "library.json")
+            self.assertEqual(names[1:], [f"Samples/{ids[n]}.osp" for n in "abc"] + [f"Waveforms/{ids[n]}.owf" for n in "wd"] +
+                             ["Performances/P.oscairn/performance.json"])
+            self.assertTrue(all(i.compress_type == zipfile.ZIP_DEFLATED for i in infos))
+            self.assertLess(next(i for i in infos if i.filename.startswith("Samples/")).compress_size, 1000)
+            for n, sha in manifest["files"].items():  # each listed with its SHA-256 like any file
+                self.assertEqual(hashlib.sha256(z.read(n)).hexdigest(), sha)
+            self.assertEqual(sorted(manifest["files"]), sorted(names[1:]))
+        self.assertNotIn("assets", manifest)
+        self.assertFalse(any(n.startswith("Assets/") for n in names))
+        self.assertTrue(all(re.fullmatch(r"(Samples|Waveforms)/[0-9a-f]{64}\.(osp|owf)", n) for n in names if n.startswith(("Samples/", "Waveforms/"))))
+
+    def test_the_command_writes_the_packs_first_without_node_assets(self):
+        tool, packer, src = (os.path.join(self.tmp.name, n) for n in ("pcbench", "samplepack", "400001-Performance.pfm"))
+        with open(tool, "w") as f:
+            f.write("#!/bin/sh\nexit 0\n")
+        with open(packer, "w") as f:
+            f.write("#!/bin/sh\ncp \"$4\" \"$3\"\nshasum -a 256 \"$4\"\n")
+        os.chmod(tool, 0o755)
+        os.chmod(packer, 0o755)
+        with open(src, "wb") as f:
+            f.write(pfm.write(fx.performance(self.part())))
+        out = os.path.join(self.tmp.name, "out")
+        with redirect_stdout(io.StringIO()):
+            cli.main(["convert", src, "--out", out, "--name", "T", "--pcm-coverage", tool, "--samplepack", packer, "--package-cache", os.path.join(self.tmp.name, "cache"),
+                      "--waves", os.path.join(self.tmp.name, "sfz"), "--plugin-dir", self.tmp.name, "--analog-engine", "surge",
+                      "--sample-library", "test"])  # a sample library does not take the packs: they stay in the archive
+        import zipfile
+        with zipfile.ZipFile(os.path.join(out, "T.olib")) as z:
+            names = z.namelist()
+            self.assertEqual([n.split("/")[0] for n in names[1:4]], ["Samples", "Samples", "Waveforms"])
+            self.assertEqual(json.loads(z.read("library.json"))["files"].keys(), set(names[1:]))
+            doc = json.loads(next(z.read(n) for n in names if n.endswith("performance.json")))
+        self.assertEqual([n["assets"] for n in doc["nodes"] if n["plugin"]["id"] == pcm.PLUGIN_ID], [[]])
+
+
+@unittest.skipUnless(os.environ.get("PCBENCH") and os.environ.get("SAMPLEPACK"), "PCBENCH (the engine's pcbench) and SAMPLEPACK are not set")
 class TheEngine(Base):
-    """The engine's own report, from the pcbench built with the plugin."""
+    """The engine's own report, from the pcbench built with the plugin, on real packs and waveforms."""
+
+    def setUp(self):
+        super().setUp()
+        self.packs = pcm.Packs(os.environ["SAMPLEPACK"], os.path.join(self.tmp.name, "cache"), True)
 
     def test_its_verdict_decides(self):
         cov = pcm.Coverage(os.environ["PCBENCH"])
@@ -469,32 +547,54 @@ class TheEngine(Base):
         self.assertEqual([(b["param"], b["value"], b["fix"]) for b in rep.parts[0]["pcm_blocked"]], [("fil_type", 1, "played as type 0 (low-pass)")])
         self.assertEqual(ns.plugin_id, pcm.PLUGIN_ID)
 
+    def twelve(self):
+        p = fx.part(0, "Keys", elements=12)
+        for i in range(12):
+            fx.set_values(p, ("elements", i, "osc"), "el.osc", Wave_Select=0, Wave_Number=6)
+            fx.set_values(p, ("elements", i, "e1"), "el.e1", Element_Switch=1)
+        return p
+
+    def test_element_number_12_is_covered(self):
+        snd, blockers, why = pcm.choose("pcm", self.twelve(), self.waves, {}, 0, pcm.Coverage(os.environ["PCBENCH"]), self.packs)
+        self.assertEqual((blockers, why), ([], None))
+        self.assertIn("element_number=12", snd["text"])
+        self.assertEqual(len([a for a, _ in snd["assets"] if a.startswith("Waveforms/")]), 1)  # the twelve share one waveform
+
     def test_the_plugin_loads_the_state_and_the_snapshot(self):
         src, plugin = os.environ.get("PCM_SOURCE"), os.environ.get("PCM_PLUGIN")
         if not (src and plugin):
             self.skipTest("PCM_SOURCE and PCM_PLUGIN (the built plugin) are not set")
-        p = self.part(filter={"Filter Type": 6}, osc={"Random Pan Depth": 20})  # best effort: thru, the random pan left out
-        _, ns, _, assets = self.convert(p, coverage=pcm.Coverage(os.environ["PCBENCH"]))
-        _, snap, _, _ = self.convert(p, coverage=pcm.Coverage(os.environ["PCBENCH"]), contexts=True)
+        cov = pcm.Coverage(os.environ["PCBENCH"])
+        p = self.twelve()  # element 12 among them; best effort: thru, the random pan left out
+        fx.set_values(p, ("elements", 0, "filter"), "el.filter", Filter_Type=6)
+        fx.set_values(p, ("elements", 0, "osc"), "el.osc", Random_Pan_Depth=20)
+        _, ns, _, assets = self.convert(p, coverage=cov)
+        _, snap, _, _ = self.convert(p, coverage=cov, contexts=True)
         tmp = self.tmp.name
-        lib = os.path.join(tmp, "library")
-        for at, f in assets.items():  # the "test" library as the host would hold it
-            os.makedirs(os.path.dirname(os.path.join(lib, at.removeprefix("Assets/"))), exist_ok=True)
-            os.link(f, os.path.join(lib, at.removeprefix("Assets/")))
-        exe, state, snapshot, text = (os.path.join(tmp, n) for n in ("check", "state", "snapshot", "text"))
+        lib = os.path.join(tmp, "library")  # the host's store: waveforms as <id>.owf, the packs listed by `samplepack list`
+        os.makedirs(lib)
+        index = []
+        for at, f in assets.items():
+            if at.startswith("Waveforms/"):
+                with open(os.path.join(lib, os.path.basename(at)), "wb") as fh:
+                    fh.write(f)
+            else:
+                listed = subprocess.run([os.environ["SAMPLEPACK"], "list", f], capture_output=True, text=True).stdout
+                index += [f"{ln.split()[0]} {f} {' '.join(ln.split()[1:4])}" for ln in listed.splitlines() if not ln.startswith("#")]
+        exe, state, snapshot, text, store = (os.path.join(tmp, n) for n in ("check", "state", "snapshot", "text", "store"))
         lines = ns.state.decode().split("\n")
         blob = base64.b64decode(lines[1].rsplit(" ", 1)[1])
-        blob_text = pcm.choose("pcm", p, self.waves, {}, 0, pcm.Coverage(os.environ["PCBENCH"]), "test")[0]["text"]  # the same sound as text
+        blob_text = pcm.choose("pcm", p, self.waves, {}, 0, cov, self.packs)[0]["text"]  # the same sound as text
         with_text = lines[0] + "\n" + lines[1].rsplit(" ", 1)[0] + " " + base64.b64encode(blob_text.encode()).decode() + "\n"
         self.assertEqual(blob[:4], b"OPCM")
-        for path, data in ((state, ns.state), (snapshot, snap.state), (text, with_text.encode())):
+        for path, data in ((state, ns.state), (snapshot, snap.state), (text, with_text.encode()), (store, "\n".join(index).encode())):
             with open(path, "wb") as f:
                 f.write(data)
         here = os.path.dirname(os.path.abspath(__file__))
         subprocess.run(["c++", "-std=c++17", "-O1", "-I", os.path.join(src, "tests"), "-I", os.path.join(src, "third_party/clap/include"),
                         "-I", os.path.join(src, "third_party/oscairn-clap/include"), os.path.join(here, "pcm_state_check.cpp"), "-o", exe],
                        check=True)
-        r = subprocess.run([exe, plugin, lib, state, snapshot, "72", text], capture_output=True, text=True)
+        r = subprocess.run([exe, plugin, lib, state, snapshot, "72", text, store], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
 

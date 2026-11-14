@@ -1,16 +1,17 @@
 """AWM2 Part -> the sample engine's sound (org.oscairn.pcm), where the engine covers everything the Part uses.
 
-The sound (the engine's docs/sound-format.md, v0) is the Part's elements in their raw units, a region table built from
-the wave provider's key banks, and the samples as references. Element parameters take the ids of the engine's
+The sound (the engine's docs/sound-format.md, v1) is the Part's elements in their raw units, each playing the wave
+provider's key banks as a waveform (or, where that cannot be, explicit regions), and the samples as references to
+one-record Oscairn Sample Packs. Element parameters take the ids of the engine's
 core/params.inc (the sfizz fork's `oscairn_*` opcode stems, so awm2.ELEMENT_OPCODES names most of them), part
 parameters those of core/partparams.inc: bend range, mono, portamento, velocity sensitivity, the controller boxes
 raw and the knob values. perfconv/pcm_params.json (tools/import_pcm_params.py) holds the ids, their order, ranges and
 defaults with the commit and SHA-256s of the lists; tests/test_pcm.py fails when it is stale.
 
 What the engine covers is its own verdict: `Coverage` runs `pcbench coverage` (built from the plugin's source) on the
-sound's text form. The converter adds what the format cannot hold (BLOCKED_ELEMENT, BLOCKED_PART, Part offsets whose
+sound's text form, against a store folder holding the packs and waveforms the sound names. The converter adds what the format cannot hold (BLOCKED_ELEMENT, BLOCKED_PART, Part offsets whose
 step is not known, boxes 17-32, ...). Best effort: what either reports is left out or neutralised (build, fix) and
-listed per Part; a Part that cannot play at all (a drum kit, no element left, samples too large to decode whole) is
+listed per Part; a Part that cannot play at all (a drum kit, no element left) is
 muted. Nothing goes to Oscairn Sampler (sfizz) unless `--sample-engine sfizz` asks for it. A box on a host destination (HOST: the insertion and system effects, the sends, Part Volume, the
 part knobs, the non-tone-generator parameters) stays outside the sound and is converted as on the sfizz path, or, where
 the converter has no host target for it yet, reported by name (`host_missing`) without blocking the Part; every other box is the engine's, and one from a knob, the ribbon or the
@@ -117,16 +118,6 @@ PART_READ = [("p1", "Mono/Poly Mode"), ("p1", "Portamento Switch"), ("p3", "Pitc
     [(b, k) for b, k, _ in BLOCKED_PART] + [(b, k) for b, k, _, _ in PART_LFO] + [("p2", k) for k in PART_OFFSET_IDS]
 
 
-def references(files, library):
-    """How the sound names its samples, the one place that decides it: (base library, base path, [reference per file],
-    [(asset reference, archive path, file)]). Today each sample is a loose file, an asset of `library`
-    (oscairn.file_asset: `<hash>/<name>`), and the base is that library's root; the shell resolves `base/reference`
-    through the host's oscairn.assets.
-    shortcut: loose files only; when samples move into packs (.osp) this returns the pack's base and in-pack names."""
-    used = [(*oscairn.file_asset(f, library), f) for f in files]
-    return library, "", [ref["path"] for ref, _, _ in used], used
-
-
 DROPPED, APPROXIMATED = "dropped", "approximated"  # report.py's statuses
 LIMITS = {"elements": 32, "regions": 1024, "samples": 1024}  # the format's (docs/sound-format.md)
 LOW_PASS = {1, 2, 3, 13, 17}  # LPF24A, LPF18, LPF18s, DualLPF, LPF12+BPF6: played as type 0, the engine's two low-pass sections
@@ -206,10 +197,7 @@ def build(p, waves, offsets, portamento_master):
             v["keyon_delay_note"] = el["osc"]["Key On Delay Note Length"]
         else:
             v["keyon_delay"] = el["osc"]["Key On Delay Time Length"]
-        v["element_number"] = min(number, 8)
-        if number > 8:
-            block("Elements 9-128", 1, "the engine numbers a part's elements 1-8",
-                  "numbered 8 (the level offset elements 2-8 take with the filter thru)", APPROXIMATED)
+        v["element_number"] = number
         for k, b in enumerate(boxes[:16], 1):
             if b["Controller Set Switch"] and b["Controller Set Source"] == MOD_WHEEL and b["Controller Set Destination"] in ELFO \
                     and el["e1"][f"Controller Set {k} Switch"]:
@@ -270,8 +258,8 @@ def fix(snd, gaps):
     """Neutralises what the engine reports as not covered, nearest sound first, and notes on each gap what was done
     ("fix", "status"): a filter type it does not build plays as type 0 when it is a low-pass type (LOW_PASS), else thru;
     a box is left out; Legato elements play as Normal, of Cycle and Random elements the first of each element group
-    plays, A.SW Off elements play as Normal and A.SW 1/2 On elements are left out (the switches rest off); a region is left
-    out; a part LFO destination slot it does not move gets depth 0 and loses the boxes on its depth; any other value goes to the engine's default."""
+    plays, A.SW Off elements play as Normal and A.SW 1/2 On elements are left out (the switches rest off); a part LFO destination slot it does not move gets depth 0 and loses the boxes on its depth; a region gap (a note
+    starting more regions than the engine allows) leaves out the last element; any other value goes to the engine's default."""
     gone, chosen = set(), set()
     for g in gaps:
         e, pid, value = g.get("element"), g["param"], g["value"]
@@ -300,44 +288,14 @@ def fix(snd, gaps):
                 for k in [k for k in snd["part"] if k.startswith(f"box{n}_")]:
                     del snd["part"][k]
             g["fix"], g["status"] = f"part LFO slot {pid[-1]} left out (depth 0, its depth boxes too)", DROPPED
-        elif pid == "region":
-            snd["regions"][value] = None
-            g["fix"], g["status"] = "region left out", DROPPED
+        elif pid == "region":  # the gap names the sound's expanded region table, not an element: the last element goes
+            gone.add(len(snd["elements"]) - 1)
+            g["fix"], g["status"] = f"element {snd['numbers'][-1]} left out", DROPPED
         else:
             table, vals = (ELEMENT, snd["elements"][e]) if e is not None else (PART, snd["part"])
             vals[pid] = table[pid][3]
             g["fix"], g["status"] = f"set to the engine's default {table[pid][3]}", DROPPED
-    if None in snd["regions"]:
-        snd["regions"][:] = [r for r in snd["regions"] if r]
     drop(snd, gone)
-
-
-def decoded_mb(files):
-    """What the engine decodes the samples to (16-bit, whole): frames x channels x 2 bytes, in MB (2^20), read from the
-    WAV or FLAC headers."""
-    total = 0
-    for path in files:
-        with open(path, "rb") as f:
-            head = f.read(4096)
-        if head[:4] == b"fLaC":  # STREAMINFO: channels - 1 in 3 bits, total samples in 36 bits
-            x = int.from_bytes(head[18:26], "big")
-            total += (x & ((1 << 36) - 1)) * (((x >> 41) & 7) + 1) * 2
-        else:  # RIFF: the fmt chunk's channels, the data chunk's size over the block alignment
-            at, channels, align, size = 12, 1, 2, 0
-            with open(path, "rb") as f:
-                while True:
-                    f.seek(at)
-                    h = f.read(8)
-                    if len(h) < 8:
-                        break
-                    cid, n = h[:4], struct.unpack("<I", h[4:])[0]
-                    if cid == b"fmt ":
-                        _, channels, _, _, align = struct.unpack("<HHIIH", f.read(14))
-                    elif cid == b"data":
-                        size = n
-                    at += 8 + n + (n & 1)
-            total += size // max(align, 1) * channels * 2
-    return total / 2 ** 20
 
 
 def _c2(x):
@@ -346,17 +304,16 @@ def _c2(x):
 
 
 def text(sound, refs):
-    """The sound's text form (`oscairn-pcm-sound/0`, or /1 with waveforms): the values away from the engine's defaults,
-    the samples by `refs`, then the waveform ids (format 1)."""
+    """The sound's text form (`oscairn-pcm-sound/1`): the values away from the engine's defaults, the samples by `refs`,
+    then the waveform ids (`sound["waveform_ids"]`)."""
     def named(vals, table):
         return " ".join(f"{pid}={vals[pid]}" for pid in table if pid in vals and vals[pid] != table[pid][3])
-    wids, elements = sound.get("waveform_ids"), ELEMENT_V1 if "waveform_ids" in sound else ELEMENT
-    out = [f"oscairn-pcm-sound/{1 if wids is not None else 0}"]
+    out = ["oscairn-pcm-sound/1"]
     if named(sound["part"], PART):
         out.append("part " + named(sound["part"], PART))
     out += ["sample " + r for r in refs]
-    out += ["waveform " + w for w in wids or ()]
-    out += [("element " + named(e, elements)).rstrip() for e in sound["elements"]]
+    out += ["waveform " + w for w in sound.get("waveform_ids", ())]
+    out += [("element " + named(e, ELEMENT)).rstrip() for e in sound["elements"]]
     for r in sound["regions"]:
         t = [f"key={r['key'][0]}-{r['key'][1]}", f"vel={r['vel'][0]}-{r['vel'][1]}", f"root={r['root']}"]
         t += [f"{k}={_c2(r[k]) if k != 'transpose' else r[k]}" for k in ("transpose", "tune", "level", "pan") if r[k]]
@@ -366,29 +323,23 @@ def text(sound, refs):
 
 
 def blob(sound, refs):
-    """The sound's binary form (the engine's docs/sound-format.md: "OPCM", version 0, size, CRC-32, the tables)."""
-    wids, elements = sound.get("waveform_ids"), ELEMENT_V1 if "waveform_ids" in sound else ELEMENT
+    """The sound's binary form (the engine's docs/sound-format.md: "OPCM", version 1, size, CRC-32, the tables)."""
     part = [sound["part"].get(pid, row[3]) for pid, row in PART.items()]
     body = struct.pack("<4H", len(refs), len(sound["elements"]), len(sound["regions"]), len(part)) + struct.pack(f"<{len(part)}h", *part)
     for r in refs:
         body += bytes([len(r.encode())]) + r.encode()
     for e in sound["elements"]:
-        values = sorted((elements[pid][0], x) for pid, x in e.items() if x != elements[pid][3])
+        values = sorted((ELEMENT[pid][0], x) for pid, x in e.items() if x != ELEMENT[pid][3])
         body += struct.pack("<H", len(values)) + b"".join(struct.pack("<Hh", i, x) for i, x in values)
     for r in sound["regions"]:
         start, end = r["loop"] or (0, 0)
         body += struct.pack("<5BbBBHHiihHII", *r["key"], *r["vel"], r["root"], r["transpose"], int(bool(r["loop"])), 0,
                             r["element"], r["sample"], r["tune"], r["level"], r["pan"], 0, start, end)
-    if wids is not None:  # format 1: the waveform ids after the regions
-        body += struct.pack("<H", len(wids)) + b"".join(bytes.fromhex(w) for w in wids)
-    return b"OPCM" + struct.pack("<HHII", 0 if wids is None else 1, 0, 16 + len(body), zlib.crc32(body)) + body
+    wids = sound.get("waveform_ids", ())
+    body += struct.pack("<H", len(wids)) + b"".join(bytes.fromhex(w) for w in wids)
+    return b"OPCM" + struct.pack("<HHII", 1, 0, 16 + len(body), zlib.crc32(body)) + body
 
 
-# Sound format 1 (the engine's coming loader; the waveform spec's section 3): element parameters appended to
-# core/params.inc in this order, and samples and waveforms as content-addressed assets.
-V1_ELEMENT = [("waveform", 0, 32, 0), ("key_lo", 0, 127, 0), ("key_hi", 0, 127, 127), ("vel_lo", 1, 127, 1), ("vel_hi", 1, 127, 127),
-              ("coarse", -48, 48, 0), ("fine", -64, 63, 0)]
-ELEMENT_V1 = {**ELEMENT, **{n: (len(ELEMENT) + i, lo, hi, d) for i, (n, lo, hi, d) in enumerate(V1_ELEMENT)}}
 _CRC32C = [0] * 256
 for _i in range(256):
     _c = _i
@@ -496,67 +447,57 @@ def _bank(r, sid):
             int(r["loop_start"]) if loop else 0, int(r["loop_end"]) + 1 if loop else 0)
 
 
-def to_v1(snd, waves, packs, library):
-    """Rewrites a sound (built and fixed as format 0) as format 1: each element plays its waveform (the provider's key
-    banks, one canonical .owf per distinct set) with its limits, coarse and fine tune as element parameters; an element
-    keeps explicit regions when its key or velocity limits are inverted (format 1 has one range) or its waveform is
-    refused. Samples become one-record packs. Returns findings: [{"param", "value", "why", "fix", "status"}]; a sample
-    the packer refuses leaves out the regions that use it."""
-    findings, wids, owf, explicit = [], [], {}, []
+def to_v1(snd, waves, packs):
+    """Writes a sound (built and fixed) as sound format 1: each element plays its waveform (the provider's key banks, one
+    canonical .owf per distinct set) with its limits, coarse and fine tune as element parameters; an element keeps
+    explicit regions when its key or velocity limits are inverted (format 1 has one range) or its waveform is refused.
+    Samples become one-record packs. Sets the sound's text, blob, `waveform_ids`, `v1_sizes` ([sample id, .osp bytes,
+    the source file's bytes]) and `assets`: [(archive path, file or bytes)], the samples in the order the sound's
+    elements first use them (a waveform's in its file's order), then the waveforms. Returns findings: [{"param", "value",
+    "why", "fix", "status"}]; a sample the packer refuses leaves out the regions that use it."""
+    findings, wids, owf, samples, refs, regions = [], [], {}, {}, [], []  # samples: {sample id: .osp file}, in first use
     for i, src in enumerate(snd["sources"]):
-        e = snd["elements"][i]
-        if src["keys"][0] > src["keys"][1] or src["vels"][0] > src["vels"][1]:
-            findings.append({"param": "Explicit regions", "value": snd["numbers"][i], "why": "inverted key or velocity limits "
-                             "(format 1 has one range)", "fix": f"element {snd['numbers'][i]} keeps explicit regions", "status": None})
-            explicit.append(i)
+        e, number = snd["elements"][i], snd["numbers"][i]
+        explicit = "inverted key or velocity limits (format 1 has one range)" if src["keys"][0] > src["keys"][1] or src["vels"][0] > src["vels"][1] else None
+        if explicit:
+            findings.append({"param": "Explicit regions", "value": number, "why": explicit,
+                             "fix": f"element {number} keeps explicit regions", "status": None})
+        else:
+            try:
+                banks = []
+                for r in waves.regions(*src["wave"])[0]:
+                    banks.append(_bank(r, packs.record(r["sample"])[0]))
+                wid, data = waveform_file(banks)
+                packs.check(wid, data)
+            except Refused as x:
+                findings.append({"param": "Waveform" if str(x).startswith("WF_") else "Sample pack", "value": number,
+                                 "why": f"refused: {x}", "fix": f"element {number} keeps explicit regions", "status": APPROXIMATED})
+                explicit = str(x)
+        if not explicit:
+            owf[wid] = data
+            if wid not in wids:
+                wids.append(wid)
+            e.update(waveform=wids.index(wid) + 1, key_lo=src["keys"][0], key_hi=src["keys"][1], vel_lo=src["vels"][0],
+                     vel_hi=src["vels"][1], coarse=src["coarse"], fine=src["fine"])
+            for k in range(struct.unpack_from("<H", data, 16)[0]):
+                sid = data[20 + 32 * k:52 + 32 * k].hex()
+                samples.setdefault(sid, packs.by_id[sid])
             continue
-        banks = []
-        try:
-            for r in waves.regions(*src["wave"])[0]:
-                banks.append(_bank(r, packs.record(r["sample"])[0]))
-            wid, data = waveform_file(banks)
-        except Refused as x:
-            findings.append({"param": "Waveform" if str(x).startswith("WF_") else "Sample pack", "value": snd["numbers"][i],
-                             "why": f"refused: {x}", "fix": f"element {snd['numbers'][i]} keeps explicit regions", "status": APPROXIMATED})
-            explicit.append(i)
-            continue
-        packs.check(wid, data)
-        owf[wid] = data
-        if wid not in wids:
-            wids.append(wid)
-        e.update(waveform=wids.index(wid) + 1, key_lo=src["keys"][0], key_hi=src["keys"][1], vel_lo=src["vels"][0],
-                 vel_hi=src["vels"][1], coarse=src["coarse"], fine=src["fine"])
-    refs, assets, regions = [], [], []
-
-    def asset(sid, osp):
-        ref = {"library": library, "path": f"{oscairn.SAMPLE_ASSETS}{sid}.osp", "sha256": oscairn._sha256_file(osp)}
-        if ref not in [a for a, _, _ in assets]:
-            assets.append((ref, oscairn.archive_path(ref["path"]), osp))
-
-    for w in wids:  # each waveform before the samples it names, in the order its key banks use them
-        ref = {"library": library, "path": f"{oscairn.WAVEFORM_ASSETS}{w}.owf", "sha256": hashlib.sha256(owf[w]).hexdigest()}
-        assets.append((ref, oscairn.archive_path(ref["path"]), owf[w]))
-        n = struct.unpack_from("<H", owf[w], 16)[0]
-        for k in range(n):
-            sid = owf[w][20 + 32 * k:52 + 32 * k].hex()
-            asset(sid, packs.by_id[sid])
-    for r in snd["regions"]:  # explicit regions name their samples directly, as sample:<id>
-        if r["element"] not in explicit:
-            continue
-        try:
-            sid, osp = packs.record(snd["files"][r["sample"]])
-        except Refused as x:
-            findings.append({"param": "Sample pack", "value": snd["numbers"][r["element"]], "why": f"refused: {x}",
-                             "fix": "the regions that use it left out", "status": DROPPED})
-            continue
-        if "sample:" + sid not in refs:
-            refs.append("sample:" + sid)
-        asset(sid, osp)
-        regions.append({**r, "sample": refs.index("sample:" + sid)})
+        for r in [r for r in snd["regions"] if r["element"] == i]:  # explicit regions name their samples as sample:<id>
+            try:
+                sid, osp = packs.record(snd["files"][r["sample"]])
+            except Refused as x:
+                findings.append({"param": "Sample pack", "value": number, "why": f"refused: {x}",
+                                 "fix": "the regions that use it left out", "status": DROPPED})
+                continue
+            if "sample:" + sid not in refs:
+                refs.append("sample:" + sid)
+            samples.setdefault(sid, osp)
+            regions.append({**r, "sample": refs.index("sample:" + sid)})
     v1 = {**snd, "regions": regions, "waveform_ids": wids}
-    sizes = [[a[0]["path"], os.path.getsize(a[2]), os.path.getsize(packs.source[a[0]["path"][len(oscairn.SAMPLE_ASSETS):-4]])]
-             for a in assets if a[1].endswith(".osp")]
-    snd.update(text=text(v1, refs), blob=blob(v1, refs), assets=assets, waveform_ids=wids, v1_sizes=sizes)
+    snd.update(text=text(v1, refs), blob=blob(v1, refs), waveform_ids=wids, has_regions=bool(regions or wids),
+               assets=[(f"{oscairn.SAMPLES}{sid}.osp", osp) for sid, osp in samples.items()] + [(f"{oscairn.WAVEFORMS}{w}.owf", owf[w]) for w in wids],
+               v1_sizes=[[sid, os.path.getsize(osp), os.path.getsize(packs.source[sid])] for sid, osp in samples.items()])
     return findings
 
 
@@ -584,17 +525,18 @@ def snapshot(snd, name, ribbon=0.0):
 
 
 class Coverage:
-    """The engine's own coverage report: `pcbench coverage` run on a sound's text form. Calling it returns
-    [{"param", "value", "why"}], one per distinct gap (a sound it refuses to read is one, its reason the tool's)."""
+    """The engine's own coverage report: `pcbench coverage` run on a sound's text form against a store folder (the packs
+    and waveforms it names). Calling it returns [{"param", "value", "why"}], one per distinct gap (a sound it refuses to
+    read is one, its reason the tool's)."""
 
     def __init__(self, tool):
         self.tool = tool
 
-    def __call__(self, sound_text):
+    def __call__(self, sound_text, store):
         with tempfile.NamedTemporaryFile("w", suffix=".pcm") as f:
             f.write(sound_text)
             f.flush()
-            r = subprocess.run([self.tool, "coverage", f.name], capture_output=True, text=True, timeout=60)
+            r = subprocess.run([self.tool, "coverage", f.name, store], capture_output=True, text=True, timeout=60)
         if r.returncode == 2 and r.stderr.startswith("sound: "):
             return [{"param": "sound", "value": None, "why": "the engine refuses the sound: " + r.stderr[7:].strip()}]
         if r.returncode not in (0, 1):
@@ -621,37 +563,42 @@ def find_tool(explicit=None):
     return explicit or os.environ.get("PERFCONV_PCBENCH") or shutil.which("pcbench")
 
 
-def choose(mode, p, waves, offsets, portamento_master, coverage, library="user", max_mb=256, packs=None):
+def choose(mode, p, waves, offsets, portamento_master, coverage, packs):
     """(sound or None, blockers, why the Part cannot play or None) for a sample Part, `mode` "pcm" (else None, [], None).
     Best effort: the sound holds everything the engine supports; what it does not is left out or neutralised (build, fix)
     and listed in the blockers with what was done (an empty list: fully covered). Unplayable, and muted by the caller: a
-    drum kit, a Part none of whose elements can play, samples that decode past `max_mb` (the sound is still returned, for
-    its size). `packs`: a Packs to write sound format 1 (to_v1; coverage is still decided on the equivalent format 0
-    sound, which pcbench reads), else format 0. The sound: {"blob", "text",
-    "library", "path", "assets": [(asset reference, archive path, file)], "part", "decoded_mb"}. `coverage`: as Coverage.
-    A sound the engine refuses is a converter bug: it raises."""
+    drum kit, a Part none of whose elements can play. `packs`: the Packs that make the samples (to_v1). The sound:
+    {"blob", "text", "library", "path", "assets": [(archive path, file or bytes)], "part", ...}. `coverage`: as Coverage,
+    called with the sound's text and a store folder holding its packs and waveforms. A sound the engine refuses is a
+    converter bug: it raises."""
     if mode != "pcm":
         return None, [], None
     if p["engine"] != 0:
         return None, [{"param": "Drum Part", "value": p["engine"], "why": "the converter writes no drum kit for the engine",
                        "fix": "the part is muted", "status": DROPPED}], "a drum kit (no drum-kit form in the engine's sound format)"
     snd, blockers = build(p, waves, offsets, portamento_master)
-    for attempt in range(3):
-        if not snd["regions"]:
-            return None, blockers, "no element can play"
-        base, path, refs, used = references(snd["files"], library)
-        snd.update(text=text(snd, refs), blob=blob(snd, refs), library=base, path=path, assets=used)
-        gaps = coverage(snd["text"])
-        if not gaps:
-            break
-        if any(g["param"] == "sound" for g in gaps) or attempt == 2:
-            raise RuntimeError("the engine does not take the converter's sound: " + "; ".join(f"{g['param']}={g['value']} ({g['why']})" for g in gaps))
-        fix(snd, gaps)
-        blockers += gaps
-    mb = decoded_mb(snd["files"])
-    snd["decoded_mb"] = round(mb, 1)
-    if mb > max_mb:  # shortcut: until the engine streams (the pack milestone), a whole decode must fit in memory
-        return snd, blockers, f"samples need {snd['decoded_mb']:.0f} MB decoded; the engine does not stream yet"
-    if packs:
-        snd["v1_findings"] = to_v1(snd, waves, packs, library)
+    with tempfile.TemporaryDirectory() as store:
+        for attempt in range(3):
+            if not snd["regions"]:
+                return None, blockers, "no element can play"
+            snd["v1_findings"] = to_v1(snd, waves, packs)
+            snd.update(library="", path="")  # every reference is an id: no base asset
+            if not snd["has_regions"]:
+                return None, blockers, "no element can play"
+            for at, f in snd["assets"]:
+                dest = os.path.join(store, os.path.basename(at))
+                if os.path.exists(dest):
+                    continue
+                if isinstance(f, bytes):
+                    with open(dest, "wb") as fh:
+                        fh.write(f)
+                else:
+                    os.symlink(os.path.abspath(f), dest)
+            gaps = coverage(snd["text"], store)
+            if not gaps:
+                break
+            if any(g["param"] == "sound" for g in gaps) or attempt == 2:
+                raise RuntimeError("the engine does not take the converter's sound: " + "; ".join(f"{g['param']}={g['value']} ({g['why']})" for g in gaps))
+            fix(snd, gaps)
+            blockers += gaps
     return snd, blockers, None

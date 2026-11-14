@@ -1,7 +1,8 @@
 // Built by tests/test_pcm.py against an export of the engine (PCM_SOURCE) and run on its plugin (PCM_PLUGIN):
-//   pcm_state_check PLUGIN ASSET_DIR STATE_FILE SNAPSHOT_FILE KEY TEXT_STATE_FILE
-// Loads the converter's CLAP state and its sound-contexts snapshot through the CLAP ABI (samples resolved as the host's
-// asset library "test" = ASSET_DIR), checks that what the plugin saves is byte-identical to each, that KEY sounds, and
+//   pcm_state_check PLUGIN ASSET_DIR STATE_FILE SNAPSHOT_FILE KEY TEXT_STATE_FILE STORE_INDEX
+// Loads the converter's CLAP state and its sound-contexts snapshot through the CLAP ABI (waveforms resolved as the file
+// <id>.owf in ASSET_DIR, samples from the store packs STORE_INDEX lists, one line each: id pack offset length preload,
+// as `samplepack list` gives them), checks that what the plugin saves is byte-identical to each, that KEY sounds, and
 // that the same state carrying the sound's text form instead of its blob saves as STATE_FILE (the engine's own
 // text-to-blob writer gives the converter's blob).
 #include "host.h"
@@ -11,6 +12,8 @@ std::vector<TestCase>& testCases() { static std::vector<TestCase> v; return v; }
 int g_failures = 0;
 const char* g_pluginPath = nullptr;
 std::string g_assetDir;
+std::map<std::string, StoreEntry> g_store;
+std::map<std::string, TestTone> g_tones;
 bool allocGuardAvailable() { return false; }
 const char* allocGuardName() { return "none"; }
 void allocGuardEnable(bool) {}
@@ -19,9 +22,14 @@ long allocGuardCount() { return 0; }
 static std::string slurp(const char* path) { std::ifstream f(path, std::ios::binary); std::stringstream ss; ss << f.rdbuf(); return ss.str(); }
 
 int main(int argc, char** argv) {
-    if (argc < 7) return 2;
+    if (argc < 8) return 2;
     g_pluginPath = argv[1];
     g_assetDir = argv[2];
+    {
+        std::istringstream index(slurp(argv[7]));
+        std::string id; StoreEntry e;
+        while (index >> id >> e.pack >> e.offset >> e.length >> e.preload) g_store[id] = e;
+    }
     const std::string state = slurp(argv[3]), snapshot = slurp(argv[4]);
     Inst a;
     if (!a.load(state)) { std::printf("state did not load\n"); return 1; }

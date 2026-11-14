@@ -166,7 +166,7 @@ def pcm_summary(parts, host=(), mute=()):
             "reasons": sorted(([k, n, alone[k]] for k, n in blocks.items()), key=lambda x: (-x[2], -x[1], x[0])),
             "combinations": [[sorted(k), n] for k, n in Counter(r for r in parts if len(r) > 1).most_common(10)],
             "host_missing": Counter(name for names in host for name in set(names)).most_common(),
-            "unplayable": Counter(re.sub(r"\d+ MB", "N MB", m) for m in mute if m).most_common()}
+            "unplayable": Counter(m for m in mute if m).most_common()}
 
 
 def pcm_summary_text(s, top=25):
@@ -187,9 +187,9 @@ def pcm_summary_text(s, top=25):
 
 
 def pcm_v1_summary(parts):
-    """Sound format 1 over the Parts that have it ({"waveforms", "findings", "samples"} each): distinct samples and
-    waveforms, the packs' bytes against the loose files', the waveforms most sounds share, the findings by kind."""
-    samples = {path: (osp, loose) for p in parts for path, osp, loose in p["samples"]}
+    """The sample engine's sounds over the Parts that have one ({"waveforms", "findings", "samples"} each): distinct samples
+    and waveforms, the packs' bytes against the source files', the waveforms most sounds share, the findings by kind."""
+    samples = {sid: (osp, loose) for p in parts for sid, osp, loose in p["samples"]}
     shared = Counter(w for p in parts for w in set(p["waveforms"]))
     return {"samples": len(samples), "osp_bytes": sum(o for o, _ in samples.values()), "loose_bytes": sum(n for _, n in samples.values()),
             "waveforms": len(shared), "shared": shared.most_common(10),
@@ -197,10 +197,10 @@ def pcm_v1_summary(parts):
 
 
 def pcm_v1_summary_text(s):
-    lines = [f"Sound format 1 (coverage decided on the equivalent format 0 sound, which pcbench reads): {s['samples']} distinct samples "
-             f"in {s['osp_bytes']:,} bytes of packs ({s['loose_bytes']:,} as loose files), {s['waveforms']} distinct waveforms"]
+    lines = [f"Sample engine sounds: {s['samples']} distinct samples "
+             f"in {s['osp_bytes']:,} bytes of packs ({s['loose_bytes']:,} as source files), {s['waveforms']} distinct waveforms"]
     lines += ["Waveforms most shared (sounds using it):"] + [f"  {n:6}  {w}" for w, n in s["shared"]]
-    lines += ["Format 1 findings (elements):"] + [f"  {n:6}  {k}" for k, n in s["findings"]] if s["findings"] else []
+    lines += ["Waveform and pack findings (elements):"] + [f"  {n:6}  {k}" for k, n in s["findings"]] if s["findings"] else []
     return "\n".join(lines)
 
 

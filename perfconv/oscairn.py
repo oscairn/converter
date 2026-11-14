@@ -250,9 +250,10 @@ SIZE_LIMIT = 8 << 30  # or more bytes in all (docs/library-archive.md)
 FILE_LIMIT = 2 << 30  # or an entry over this
 
 
-def _item_files(root, item_path):
-    """An item's files under `root`, and the assets its nodes use (`Assets/...`, written there)."""
-    out = []
+def _item_files(root, item_path, packs=()):
+    """An item's files under `root`, the assets its nodes use (`Assets/...`, written there) and `packs`: the Samples/ and
+    Waveforms/ files its sounds use, in the order they use them."""
+    out = list(packs)
     for r, _, names in os.walk(os.path.join(root, item_path)):
         out += [os.path.relpath(os.path.join(r, n), root).replace(os.sep, "/") for n in names if not n.startswith(".")]
     for doc in ("performance.json", "sound.json"):
@@ -260,32 +261,23 @@ def _item_files(root, item_path):
         if os.path.isfile(path):
             with open(path, encoding="utf-8") as f:
                 # only the user library's: another library's files are installed from its own package
-                out += [archive_path(a["path"]) for n in json.load(f).get("nodes", []) for a in n.get("assets", [])
+                out += ["Assets/" + a["path"] for n in json.load(f).get("nodes", []) for a in n.get("assets", [])
                         if a.get("library", "user") == "user"]
-    return _in_order(out)
+    return out
 
 
-# Samples (one-record packs) and waveforms: the prefix of their asset references, and where an archive holds them
-# (the host's layout, which may still change: defined once here). Their entries keep the order the nodes list them (the
-# host copies pack records into its store in archive order, so one sound's samples stay adjacent); every other file is
-# listed sorted.
-SAMPLE_ASSETS, WAVEFORM_ASSETS = "samples/", "waveforms/"
-ARCHIVE_FOLDERS = {SAMPLE_ASSETS: "Samples/", WAVEFORM_ASSETS: "Waveforms/"}
-
-
-def archive_path(ref_path):
-    """Where an archive holds the asset an asset reference names: Samples/ and Waveforms/ for those, else Assets/."""
-    for prefix, folder in ARCHIVE_FOLDERS.items():
-        if ref_path.startswith(prefix):
-            return folder + ref_path[len(prefix):]
-    return "Assets/" + ref_path
+# Samples (one-record packs, `Samples/<id>.osp`) and waveforms (`Waveforms/<id>.owf`), the host's layout, named by
+# their id alone and listed in the manifest's `files` like any file; no node lists them (the plugin reports its
+# dependencies as `sample:<id>`, `waveform:<id>`). The device installs in entry order: every sample, grouped by sound
+# in the order the sound uses them, then every waveform, then the other files, sorted. Defined once here.
+SAMPLES, WAVEFORMS = "Samples/", "Waveforms/"
 
 
 def _in_order(paths):
-    """Paths without repeats: the sorted ordinary ones, then the sample and waveform assets in their first order."""
-    ordered = tuple(ARCHIVE_FOLDERS.values())
+    """Paths without repeats: the samples and the waveforms in their first order, then the others sorted."""
     seen = list(dict.fromkeys(paths))
-    return sorted(p for p in seen if not p.startswith(ordered)) + [p for p in seen if p.startswith(ordered)]
+    return [p for p in seen if p.startswith(SAMPLES)] + [p for p in seen if p.startswith(WAVEFORMS)] + \
+        sorted(p for p in seen if not p.startswith((SAMPLES, WAVEFORMS)))
 
 
 def _platform():
@@ -349,15 +341,15 @@ def _plugin_entries(used, builds):
     return plugins, files
 
 
-def write_archive(path, library_id, name, root, items, plugins=None, packer=None, repositories=None):
+def write_archive(path, library_id, name, root, items, plugins=None, packer=None, repositories=None, packs=None):
     """Packs the given items (folders under `root`) into one library archive. items:
     [(kind, id, name, path in the archive)]. `plugins`: {plugin ID: build path} of builds to carry,
     each one the items use (shortcut: as this device's platform only, even for a universal binary;
     add builds per platform when one is converted for another device). `packer`, instead: a function
     from {(format, ID, version)} used to (manifest `plugins`, {archive path: file}), such as
     published.Plugins.packer. `repositories`: a function from those to the manifest's
-    `pluginRepositories` (written when it gives any)."""
-    rel = _in_order([f for it in items for f in _item_files(root, it[3])])
+    `pluginRepositories` (written when it gives any). `packs`: {item path: the Samples/ and Waveforms/ files it uses, in order}."""
+    rel = _in_order([f for it in items for f in _item_files(root, it[3], (packs or {}).get(it[3], ()))])
     used = _used(root, items)
     packed, builds = packer(used) if packer else _plugin_entries(used, plugins)
     files = {r: _sha256_file(os.path.join(root, r)) for r in rel}
@@ -395,14 +387,14 @@ _EPOCH = (1980, 1, 1, 0, 0, 0)  # every entry's time: the same content gives the
 
 
 def write_archives(base, library_id, name, root, groups, budget=MANIFEST_LIMIT * 3 // 4, plugins=None,
-                   byte_budget=SIZE_LIMIT * 7 // 8, packer=None, repositories=None):
+                   byte_budget=SIZE_LIMIT * 7 // 8, packer=None, repositories=None, packs=None):
     """Packs groups of items (a Performance with its Sounds, kept together) into as few archives
     as fit Oscairn's manifest and size limits: `base.olib`, or `base 1.olib`, `base 2.olib` ...
     (a sample several groups use goes into each archive that needs it; the plugin builds are
     left out of `byte_budget`, which leaves room for them). Returns the paths."""
     chunks, current, size, entries, held = [], [], 0, 0, {}
     for group in groups:
-        files = [f for it in group for f in _item_files(root, it[3])]
+        files = [f for it in group for f in _item_files(root, it[3], (packs or {}).get(it[3], ()))]
         cost = sum(len(f) + 72 for f in files) + sum(len(it[2]) + len(it[3]) + 64 for it in group)
         new = {f: os.path.getsize(os.path.join(root, f)) for f in files}
         if current and (size + cost > budget or entries + len(files) > ENTRY_LIMIT // 2 or
@@ -420,6 +412,6 @@ def write_archives(base, library_id, name, root, groups, budget=MANIFEST_LIMIT *
         one = len(chunks) == 1
         path = f"{base}.olib" if one else f"{base} {k}.olib"
         write_archive(path, library_id if one else stable_id(library_id, str(k)),
-                      name if one else f"{name} ({k} of {len(chunks)})", root, items, plugins, packer, repositories)
+                      name if one else f"{name} ({k} of {len(chunks)})", root, items, plugins, packer, repositories, packs)
         paths.append(path)
     return paths

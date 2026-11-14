@@ -57,11 +57,11 @@ class Plugins:
 
 
 DEFAULT_VERSION = "0.1.0"  # for an engine whose build is not here, or not loadable on this machine
-RELEASED = {anx.PLUGIN_ID: "0.2.0", awm2.PLUGIN_ID: "0.6.0", va.PLUGIN_ID: "0.9.0", pcm.PLUGIN_ID: "0.5.0"}  # engines whose current release is past DEFAULT_VERSION
+RELEASED = {anx.PLUGIN_ID: "0.2.0", awm2.PLUGIN_ID: "0.6.0", va.PLUGIN_ID: "0.9.0", pcm.PLUGIN_ID: "0.6.0"}  # engines whose current release is past DEFAULT_VERSION
 # The plugin versions whose formats the converter writes, by series (0.x: a new minor version may
 # change them): --published takes the newest published release in its plugin's series.
 SUPPORTED = {fmx.PLUGIN_ID: "0.5", anx.PLUGIN_ID: "0.4", awm2.PLUGIN_ID: "0.8", arp.PLUGIN_ID: "0.1", va.PLUGIN_ID: "0.9.0",
-             pcm.PLUGIN_ID: "0.5.0",
+             pcm.PLUGIN_ID: "0.6.0",
              effects.EQ: "0.1", effects.DELAY: "0.2", effects.DYNAMICS: "0.2", effects.REVERB: "0.5",
              effects.TREMOLO_ROTARY: "0.2"}
 PLUGIN_FILES = {fmx.PLUGIN_ID: "oscairn-fm.clap", anx.PLUGIN_ID: "oscairn-analog.clap", arp.PLUGIN_ID: arp.PLUGIN_FILE,
@@ -74,8 +74,7 @@ ENGINE_NAMES = {fmx.PLUGIN_ID: "Octet", anx.PLUGIN_ID: "Oscairn Analog", awm2.PL
 
 
 def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True, pack_samples=False, arp_only_when_on=False,
-            analog_engine="surge", va_coverage=None, sample_engine="sfizz", pcm_coverage=None, pcm_max_mb=256,
-            pcm_packs=None):
+            analog_engine="surge", va_coverage=None, sample_engine="sfizz", pcm_coverage=None, pcm_packs=None):
     """Returns (report, performance (doc, node states) or None, [sound (doc, node states)],
     {archive path: bytes, or the file to copy} of the assets its nodes use). `arp_only_when_on`: a part whose
     arpeggio cannot sound as stored (arp.can_sound) gets no arpeggiator node. `arps`: an
@@ -86,8 +85,7 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
     CLI's default); `va_coverage`: va.Coverage, or any callable from a patch text to the engine's report, for "va". `sample_engine`: "pcm" (the CLI's default; every sample Part on org.oscairn.pcm, best effort:
     what it does not cover is left out and reported in the Part's `pcm_blocked`; a Part it cannot play is muted, the
     reason in `pcm_unplayable`) or "sfizz" (Oscairn Sampler); `pcm_coverage`: pcm.Coverage or a callable alike;
-    `pcm_max_mb`: the decoded sample size above which a Part is muted (pcm.choose); `pcm_packs`: a pcm.Packs to write
-    sound format 1 (samples as packs, waveforms), else format 0."""
+    `pcm_packs`: the pcm.Packs that make the sample engine's samples."""
     perf = pfm.read(data)
     c = perf["common"]
     name = pfm.decode(c["name"], "common.name") or os.path.basename(source)
@@ -193,13 +191,11 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
         pcm_sound = unplayable = None
         if p["engine"] in (0, 1) and sample_engine == "pcm":
             pcm_sound, blocked, unplayable = pcm.choose(sample_engine, p, waves, offsets, portamento_master, pcm_coverage,
-                                                        pack_samples if isinstance(pack_samples, str) else "user", pcm_max_mb, pcm_packs)
+                                                        pcm_packs)
             sec["pcm_blocked"] = blocked  # empty: fully covered
-            if pcm_sound:
-                sec["pcm_decoded_mb"] = pcm_sound["decoded_mb"]
-            if pcm_sound and "waveform_ids" in pcm_sound:  # sound format 1: what it packs, for the summary
+            if pcm_sound:  # what it packs, for the summary
                 sec["pcm_v1"] = {"waveforms": pcm_sound["waveform_ids"], "findings": pcm_sound["v1_findings"],
-                                 "samples": pcm_sound["v1_sizes"]}  # [asset path, .osp bytes, the loose file's bytes]
+                                 "samples": pcm_sound["v1_sizes"]}  # [sample id, .osp bytes, the source file's bytes]
                 for b in pcm_sound["v1_findings"]:
                     if b["status"]:
                         add(sec, b["status"], "pcm", b["param"], f"{b['why']}; {b['fix']}", b["value"])
@@ -284,9 +280,7 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
             pooled = plugins.pooled(pcm.PLUGIN_ID)  # else its contexts snapshot, one sound
             ns = oscairn.NodeState(pcm.PLUGIN_ID, pcm.state(pcm_sound, ribbon) if pooled else pcm.snapshot(pcm_sound, pname, ribbon),
                                    pool=pooled, name=pname)
-            for ref, at, file in pcm_sound["assets"]:  # the samples are always assets: the shell resolves them through the host
-                assets[at] = file
-                node_assets.append(ref)
+            assets.update(pcm_sound["assets"])  # Samples/ and Waveforms/ files: no node lists them, the plugin reports them
             plugin_id = pcm.PLUGIN_ID
         else:
             plugin_id = awm2.PLUGIN_ID

@@ -1,4 +1,4 @@
-{"source": "oscairn/sampler core/params.inc, core/partparams.inc (AGPL-3.0-or-later)", "commit": "ae16580", "plugin": "0.5.0", "element_sha256": "bfd7d4807686376e68b124bc815c125216bb297641492617b927f20e0275f92d", "part_sha256": "9afc56f037befc098f5630827a00e43f393b7a6b17bd168a7fe1d074180deda2", "element": [
+{"source": "oscairn/sampler core/params.inc, core/partparams.inc (AGPL-3.0-or-later)", "commit": "49ae153", "plugin": "0.6.0", "element_sha256": "f36560365c161b6092271b6f541402ee7bd5e2c617fac629f823918b0158603f", "part_sha256": "9afc56f037befc098f5630827a00e43f393b7a6b17bd168a7fe1d074180deda2", "element": [
 ["ampeg_initial_level", 0, 127, 0],
 ["ampeg_attack", 0, 127, 0],
 ["ampeg_attack_level", 0, 127, 127],
@@ -92,7 +92,7 @@
 ["eq_freq2", 0, 511, 231],
 ["eq_gain2", 32, 96, 64],
 ["element_connection", 0, 2, 0],
-["element_number", 1, 8, 1],
+["element_number", 1, 32, 1],
 ["box_sw1", 0, 1, 1],
 ["box_sw2", 0, 1, 1],
 ["box_sw3", 0, 1, 1],
@@ -129,7 +129,14 @@
 ["plfo_box_sw3", 0, 1, 1],
 ["fil_res_velsens", -64, 63, 0],
 ["pitch_velsens", -64, 63, 0],
-["pitch_random", 0, 127, 0]
+["pitch_random", 0, 127, 0],
+["waveform", 0, 32, 0],
+["key_lo", 0, 127, 0],
+["key_hi", 0, 127, 127],
+["vel_lo", 1, 127, 1],
+["vel_hi", 1, 127, 127],
+["coarse", -48, 48, 0],
+["fine", -64, 63, 0]
 ], "part": [
 ["bend_up", 0, 24, 2],
 ["bend_down", -48, 0, -2],

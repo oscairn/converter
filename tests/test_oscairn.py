@@ -225,7 +225,7 @@ class Documents(unittest.TestCase):
         # A run stays one archive up to those limits and splits only past them.
         def chunks(groups):
             got = []
-            with mock.patch.object(oscairn, "_item_files", lambda root, path: files[path]), \
+            with mock.patch.object(oscairn, "_item_files", lambda root, path, packs=(): files[path]), \
                     mock.patch.object(oscairn.os.path, "getsize", lambda f: sizes.get(os.path.basename(f), 0)), \
                     mock.patch.object(oscairn, "write_archive", lambda path, *a: got.append(a[3])):
                 oscairn.write_archives("/nowhere/x", "id", "x", "/nowhere", groups)

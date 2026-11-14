@@ -141,7 +141,6 @@ def _main(argv=None):
     c.add_argument("--pcm-coverage", metavar="PCBENCH",
                    help="the engine's own coverage report: its pcbench, built from the source of the pinned org.oscairn.pcm "
                         "(default: $PERFCONV_PCBENCH, or pcbench on the PATH)")
-    c.add_argument("--pcm-max-decoded-mb", type=float, default=256, metavar="MB", help=MAX_MB_HELP)
     _v1_options(c)
     c.add_argument("--no-effects", action="store_true", help="leave effects out (reported), as for comparisons")
     c.add_argument("--pack-plugins", action="store_true",
@@ -168,7 +167,6 @@ def _main(argv=None):
     pc.add_argument("--waves", help="preset wave provider, as for convert")
     pc.add_argument("--user-waves", help="user wave provider, as for convert")
     pc.add_argument("--wave-index", action="append", default=[], help="a wave index JSON, as for convert")
-    pc.add_argument("--pcm-max-decoded-mb", type=float, default=256, metavar="MB", help=MAX_MB_HELP)
     pc.add_argument("--package-cache", default="~/.cache/performance-converter", metavar="DIR",
                     help="where packed samples are kept by their source file's hash")
     _v1_options(pc)
@@ -235,7 +233,7 @@ def _main(argv=None):
         plugins = published.Plugins(published.Repository(args.repository, args.repository_key, args.package_cache),
                                     pins(args.plugin_version))
     arps = None if args.no_arps else arp.Library(args.factory_arps, args.user_arps)
-    reports, items, made = [], [], {}
+    reports, items, made, packs_used = [], [], {}, {}  # packs_used: item path -> its Samples/ and Waveforms/ files in order
     for n, f in enumerate(files, 1):
         try:
             with open(f, "rb") as fh:
@@ -245,9 +243,9 @@ def _main(argv=None):
                                                                      pack_samples=args.sample_library or args.pack_samples,
                                                                      analog_engine=args.analog_engine, va_coverage=coverage,
                                                                      sample_engine=args.sample_engine, pcm_coverage=sample_coverage,
-                                                                     pcm_max_mb=args.pcm_max_decoded_mb, pcm_packs=packs)
+                                                                     pcm_packs=packs)
             for path, blob in assets.items():
-                sample = isinstance(blob, str)
+                sample = isinstance(blob, str) and not path.startswith((oscairn.SAMPLES, oscairn.WAVEFORMS))
                 target = (os.path.join(out, "sample-library", path.removeprefix("Assets/")) if sample and args.sample_library
                           else os.path.join(staging, path))
                 if not os.path.exists(target):
@@ -257,7 +255,7 @@ def _main(argv=None):
                             os.link(blob, target)  # the library can be large: no second copy where a link will do
                         except OSError:
                             shutil.copyfile(blob, target)
-                    elif sample:
+                    elif isinstance(blob, str):
                         shutil.copyfile(blob, target)
                     else:
                         with open(target, "wb") as fh:
@@ -272,6 +270,7 @@ def _main(argv=None):
             folder = oscairn.folder_name(doc["info"]["name"], doc["info"]["id"], ".oscairn")
             oscairn.write_item(os.path.join(staging, "Performances", folder), doc, states, "performance.json")
             group.append(("performance", doc["info"]["id"], doc["info"]["name"], "Performances/" + folder))
+            packs_used["Performances/" + folder] = [p for p in assets if p.startswith((oscairn.SAMPLES, oscairn.WAVEFORMS))]
             items.append(group)
             made[os.path.abspath(f)] = doc["info"]["id"]
         except published.Unavailable:
@@ -296,7 +295,7 @@ def _main(argv=None):
         paths = oscairn.write_archives(base, lib_id, args.name, staging, items,
                                        plugins=plugins.paths if args.pack_plugins else None,
                                        packer=plugins.packer if args.pack_published else None,
-                                       repositories=plugins.repositories)
+                                       repositories=plugins.repositories, packs=packs_used)
         for path in paths:
             print(f"archive: {path}")
         if lives and len(paths) > 1:  # the reader refuses a slot whose Performance is not in the same archive
@@ -329,28 +328,16 @@ def _main(argv=None):
     return 1 if s["errors"] else 0
 
 
-# shortcut: temporary, until the engine streams its samples (the pack milestone)
-MAX_MB_HELP = ("mute a sample Part whose samples decode (whole, 16-bit, as the engine loads them) to more than this many MB "
-               "(default 256; a safety for test hosts only: the engine does not go on the device before it streams; temporary, "
-               "until it streams)")
-
-
 def _v1_options(p):
-    p.add_argument("--pcm-sound-format", type=int, choices=(0, 1), default=0,
-                   help="the sample engine's sound format: 0 (the default, what the engine loads today and pcbench checks) or 1 "
-                        "(samples as one-record packs, Samples/<id>.osp in an archive, and multisamples as waveforms, "
-                        "Waveforms/<id>.owf; for the engine's coming loader; coverage is decided on the format 0 sound)")
-    p.add_argument("--samplepack", metavar="TOOL", help="samplepack's command-line tool, for format 1 (default: $PERFCONV_SAMPLEPACK, or "
+    p.add_argument("--samplepack", metavar="TOOL", help="samplepack's command-line tool, for the sample engine's packs (default: $PERFCONV_SAMPLEPACK, or "
                    "samplepack on the PATH)")
     p.add_argument("--pcm-verify", action="store_true", help="check every waveform written with samplepack waveform check and show")
 
 
 def _packs(args):
-    if args.pcm_sound_format != 1:
-        return None
     tool = args.samplepack or os.environ.get("PERFCONV_SAMPLEPACK") or shutil.which("samplepack")
     if not tool:
-        raise SystemExit("--pcm-sound-format 1 needs samplepack's tool (--samplepack, $PERFCONV_SAMPLEPACK or the PATH)")
+        raise SystemExit("the sample engine needs samplepack's tool (--samplepack, $PERFCONV_SAMPLEPACK or the PATH)")
     return pcm.Packs(tool, args.package_cache, args.pcm_verify)
 
 
@@ -373,15 +360,13 @@ def pcm_coverage(args):
         try:
             with open(f, "rb") as fh:
                 rep = performance.convert(fh.read(), f, waves, performance.Plugins(), None, None, with_effects=False,
-                                          sample_engine="pcm", pcm_coverage=coverage, pcm_max_mb=args.pcm_max_decoded_mb,
-                                          pcm_packs=packs)[0]
+                                          sample_engine="pcm", pcm_coverage=coverage, pcm_packs=packs)[0]
         except Exception as e:  # reported; the count goes on
             errors.append({"source": f, "error": f"{type(e).__name__}: {e}"})
             continue
         v1 += [p["pcm_v1"] for p in rep.parts if "pcm_v1" in p]
         parts += [{"source": f, "part": p["part"], "name": p["name"], "engine": p["engine"], "blocked": p["pcm_blocked"],
-                   "host_missing": p.get("pcm_host_missing", []), "unplayable": p.get("pcm_unplayable"),
-                   "decoded_mb": p.get("pcm_decoded_mb")}
+                   "host_missing": p.get("pcm_host_missing", []), "unplayable": p.get("pcm_unplayable")}
                   for p in rep.parts if "pcm_blocked" in p]
     s = report.pcm_summary([frozenset(map(report.pcm_reason, p["blocked"])) for p in parts], [p["host_missing"] for p in parts],
                            [p["unplayable"] for p in parts])
