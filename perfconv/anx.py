@@ -279,7 +279,7 @@ def build(a, pb, section, portamento_master, name):
         c.drop(k, "pan routings are not converted yet")
 
     # Oscillators -> Modern (plan 10, sixth session: Saw2 is saw 100 % plus sine -18.6 % and
-    # +1.18 dB; pulse width = raw / 255; square, triangle and sine are Modern's).
+    # +1.18 dB; pulse width = raw / 256 (raw 128 is exactly symmetric on the reference); square, triangle and sine are Modern's).
     for n, o in enumerate(osc, 1):
         p = f"a_osc{n}_"
         wave = o["Oscillator Wave"]
@@ -289,7 +289,7 @@ def build(a, pb, section, portamento_master, name):
         patch.set(p + "param0", saw, deactivated=0)
         patch.set(p + "param1", pulse, deactivated=0)
         patch.set(p + "param2", tri, deform_type=deform, deactivated=0)  # no attribute loads as switched off
-        patch.set(p + "param3", max(0.0, min(1.0, o["Oscillator Pulse Width"] / 255 + _ageing(age, AGEING_DUTY))))
+        patch.set(p + "param3", max(0.0, min(1.0, o["Oscillator Pulse Width"] / 256 + _ageing(age, AGEING_DUTY))))
         patch.set(p + "param4", 0)
         patch.set(p + "param5", 0.2)
         patch.set_type(p + "param6", 0, 1)

@@ -76,7 +76,10 @@ class Analog(unittest.TestCase):
         p = fx.part(3)
         fx.set_values(p, ("anx", "osc", 0, "osc"), "anx.osc", Oscillator_Wave=2, Oscillator_Pulse_Width=64, Oscillator_Octave=1)
         v, _, _ = convert(p)
-        self.assertAlmostEqual(v("a_osc1_param3"), 64 / 255, 6)
+        self.assertAlmostEqual(v("a_osc1_param3"), 64 / 256, 6)
+        fx.set_values(p, ("anx", "osc", 0, "osc"), "anx.osc", Oscillator_Pulse_Width=128)
+        v, _, _ = convert(p)
+        self.assertEqual(v("a_osc1_param3"), 0.5)  # raw 128 is the exactly symmetric pulse (no even harmonics)
         self.assertEqual(v("a_osc1_param1"), 1)
         self.assertEqual(v("a_osc1_octave"), -2)
 
