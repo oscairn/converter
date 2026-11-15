@@ -59,7 +59,7 @@ class Plugins:
 
 DEFAULT_VERSION = "0.1.0"  # for an engine whose build is not here, or not loadable on this machine
 RELEASED = {anx.PLUGIN_ID: "0.2.0", awm2.PLUGIN_ID: "0.6.0", va.PLUGIN_ID: "0.11.1", pcm.PLUGIN_ID: "0.9.2",
-            fm2.PLUGIN_ID: "0.2.0"}  # engines whose current release is past DEFAULT_VERSION
+            fm2.PLUGIN_ID: "0.3.0"}  # engines whose current release is past DEFAULT_VERSION
 # The plugin versions whose formats the converter writes, by series (0.x: a new minor version may
 # change them): --published takes the newest published release in its plugin's series.
 SUPPORTED = {fmx.PLUGIN_ID: "0.5", anx.PLUGIN_ID: "0.4", awm2.PLUGIN_ID: "0.8", arp.PLUGIN_ID: "0.1", va.PLUGIN_ID: "0.11.1",
