@@ -58,11 +58,12 @@ class Plugins:
 
 
 DEFAULT_VERSION = "0.1.0"  # for an engine whose build is not here, or not loadable on this machine
-RELEASED = {anx.PLUGIN_ID: "0.2.0", awm2.PLUGIN_ID: "0.6.0", va.PLUGIN_ID: "0.11.1", pcm.PLUGIN_ID: "0.9.2"}  # engines whose current release is past DEFAULT_VERSION
+RELEASED = {anx.PLUGIN_ID: "0.2.0", awm2.PLUGIN_ID: "0.6.0", va.PLUGIN_ID: "0.11.1", pcm.PLUGIN_ID: "0.9.2",
+            fm2.PLUGIN_ID: "0.2.0"}  # engines whose current release is past DEFAULT_VERSION
 # The plugin versions whose formats the converter writes, by series (0.x: a new minor version may
 # change them): --published takes the newest published release in its plugin's series.
 SUPPORTED = {fmx.PLUGIN_ID: "0.5", anx.PLUGIN_ID: "0.4", awm2.PLUGIN_ID: "0.8", arp.PLUGIN_ID: "0.1", va.PLUGIN_ID: "0.11.1",
-             pcm.PLUGIN_ID: "0.9.2", fm2.PLUGIN_ID: "0.1",
+             pcm.PLUGIN_ID: "0.9.2", fm2.PLUGIN_ID: "0.2",
              effects.EQ: "0.1", effects.DELAY: "0.2", effects.DYNAMICS: effects.DYNAMICS_SERIES, effects.REVERB: "0.5",
              effects.TREMOLO_ROTARY: "0.2", effects.CHORUS: effects.CHORUS_SERIES,
              effects.AMP_CHAIN_PLUGIN: effects.AMP_CHAIN_SERIES}
@@ -212,11 +213,15 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
             if p["engine"] == 0:
                 sec["pcm_host_missing"] = sorted({pcm.host_name(d) for _, d in pcm.host_missing(p, [*fx_switches, *send_map])})
         if p["engine"] == 2 and fm_engine == "fm2":
-            values = fm2.convert(p["fmx"], pb, sec, portamento_master, offsets, perf_shift)
+            taken = fm2.engine_boxes(p)  # the boxes in the sound; their parameter sources are the plugin's parameters
+            values = fm2.convert(p["fmx"], pb, sec, portamento_master, offsets, perf_shift, taken)
             fm2_text = fm2.sound_text(values)
-            fm2.report_gaps(sec, fm2_coverage(fm2_text))
-            # the engine's parameters are not modulatable yet: a box has no target, and is reported
-            boxes = controls.Part(sec, p["ctrlbox"], p2, [], None, None, level_of, switches=fx_switches, sends=send_map)
+            fm2.report_gaps(sec, fm2_coverage(fm2_text), taken)
+            boxes = controls.Part(sec, p["ctrlbox"], p2, [], None, None, level_of, switches=fx_switches, sends=send_map,
+                                  handled={(b["Controller Set Source"], b["Controller Set Destination"]) for _, b in taken})
+            for _, b in taken:
+                if fm2.source_param(b["Controller Set Source"]) is not None:
+                    boxes.engine_target(b["Controller Set Source"], fm2.source_param(b["Controller Set Source"]))
             ns = oscairn.NodeState(fm2.PLUGIN_ID, fm2.state(fm2_text, pname), pool=plugins.pooled(fm2.PLUGIN_ID), name=pname)
             plugin_id = fm2.PLUGIN_ID
         elif p["engine"] == 2:

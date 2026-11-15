@@ -17,7 +17,7 @@ import shutil
 import subprocess
 import tempfile
 
-from . import fmx
+from . import controls, fmx, pcm, pfm
 from .report import APPROXIMATED, Block, DROPPED, add
 
 PLUGIN_ID = "org.oscairn.fm2"
@@ -33,6 +33,9 @@ PARAMS = {}
 for _base, _group in ((0, "common"), (100, "filter"), (200, "part")):
     for _k, (_n, _lo, _hi, _df) in enumerate(TABLE[_group]):
         PARAMS[_n] = (_base + _k, _lo, _hi, _df)
+for _b in range(32):  # controller boxes 1-32: eight raw fields each (docs/sound-format.md of the engine)
+    for _k, (_n, _lo, _hi, _df) in enumerate(TABLE["box"]):
+        PARAMS[f"box{_b + 1}_{_n}"] = (300 + 8 * _b + _k, _lo, _hi, _df)
 for _op in range(OPS):
     for _k, _n in enumerate(SWITCHES):
         PARAMS[f"op{_op + 1}.{_n}"] = (1000 + 100 * _op + _k, 0, 1, 1)
@@ -126,6 +129,26 @@ SUMS = ("amp_eg_attack_offset", "amp_eg_decay_offset", "amp_eg_sustain_offset", 
         "cutoff_offset", "resonance_offset", "note_shift")
 
 
+RIBBON_SOURCE = 6
+# engine field, the model's key (without "Controller Set "), offset: the ratio is stored plus 128
+BOX_FIELDS = [("src", "Source", 0), ("dst", "Destination", 0), ("ratio", "Ratio", 128), ("pol", "Polarity", 0),
+              ("bank", "Curve Bank", 0), ("curve", "Curve Type", 0), ("p1", "Curve Parameter 1", 0), ("p2", "Curve Parameter 2", 0)]
+
+
+def engine_boxes(p):
+    """[(box number, decoded box)] for the Part's active boxes 1-32 the engine takes (all but the host's destinations)."""
+    return [(k, b) for k, b in enumerate((pfm.decode(raw, "part.ctrlbox") for raw in p["ctrlbox"]), 1)
+            if b["Controller Set Switch"] and b["Controller Set Destination"] not in pcm.HOST]
+
+
+def source_param(src):
+    """The engine's parameter id a box source is, or None for a source that reaches it as MIDI: assignable knobs 1-8 (sources
+    8-15), the ribbon (6), assignable switches 1-2 (16, 17); ids 256-266, in this order."""
+    if controls.KNOB_FIRST <= src < controls.KNOB_FIRST + 8:
+        return PARAMS[f"knob{src - controls.KNOB_FIRST + 1}"][0]
+    return {RIBBON_SOURCE: PARAMS["ribbon"][0], 16: PARAMS["switch1"][0], 17: PARAMS["switch2"][0]}.get(src)
+
+
 def _offsets(rows):
     return {key: off for key, _, off in rows}
 
@@ -140,9 +163,12 @@ def _apply(values, block, names, offsets, prefix=""):
         values[prefix + name] = block[key] - (0 if name in STORED else offsets.get(key, 0))  # stored as is: what fmx does not map
 
 
-def convert(f, pb, section, portamento_master, offsets=None, note_shift=0):
-    """{engine name: value} for the Part (`f`: its FM-X engine data, `pb`: its part blocks, as fmx.convert). Reads every
-    field fmx reads, and the controller sets, sensitivities and micro tuning it leaves out. A value outside the engine's
+def convert(f, pb, section, portamento_master, offsets=None, note_shift=0, boxes=()):
+    """{engine name: value} for the Part (`f`: its FM-X engine data, `pb`: its part blocks, as fmx.convert; `boxes`:
+    engine_boxes(p)). Reads every
+    field fmx reads, and the controller sets, sensitivities and micro tuning it leaves out; the boxes by the engine's raw
+    fields, and the box sources' own parameters: the assignable knobs at their stored values, the ribbon at its resting
+    position when a box uses it (the switches rest off, as for the sibling engines). A value outside the engine's
     range is a ValueError, except the Part offsets that add the Performance's (and the note shift): those are clamped and
     reported."""
     values = {}
@@ -174,6 +200,12 @@ def convert(f, pb, section, portamento_master, offsets=None, note_shift=0):
     _apply(values, pb["p3"], PART_P3, _OFFSETS["p3"])
     values["note_shift"] += note_shift
     _apply(values, pb["lfo"], PART_LFO, _OFFSETS["lfo"])
+    for n, b in boxes:
+        values.update({f"box{n}_{field}": b[f"Controller Set {key}"] - off for field, key, off in BOX_FIELDS})
+    for n in range(1, 9):
+        values[f"knob{n}"] = pb["p2"][f"Assignable Knob {n} Value"]
+    if any(b["Controller Set Source"] == RIBBON_SOURCE for _, b in boxes):
+        values["ribbon"] = round(controls.PHYSICAL[RIBBON_SOURCE][2] * 127)
     for name, v in values.items():
         lo, hi = PARAMS[name][1:3]
         if lo <= v <= hi:
@@ -224,9 +256,24 @@ def find_tool(explicit=None):
     return explicit or os.environ.get("PERFCONV_FMBENCH") or shutil.which("fmbench")
 
 
-def report_gaps(section, gaps):
-    """Lists what the engine does not play in the Part's report, one dropped entry each (operators as fm2.op[N])."""
+def report_gaps(section, gaps, boxes=()):
+    """Lists what the engine does not play in the Part's report, one dropped entry each (operators as fm2.op[N]). A box
+    whose destination or source it does not play is "not played" (dropped, at the box); one whose curve it plays as
+    linear is approximated. `boxes`: engine_boxes(p); section["fm2_boxes"] counts the destinations played and not."""
+    unplayed = set()
     for g in gaps:
+        box = re.fullmatch(r"box(\d+)_dst", g["param"])
         m = re.fullmatch(r"op(\d)\.(\w+)", g["param"])
-        add(section, DROPPED, f"fm2.op[{m[1]}]" if m else "fm2", m[2] if m else g["param"], g["why"], g["value"])
+        if box and "a curve" in g["why"]:
+            add(section, APPROXIMATED, f"part.ctrlbox[{box[1]}]", "Controller Set Curve Type", g["why"], g["value"])
+        elif box:
+            unplayed.add(int(box[1]))
+            src = "source" in g["why"]
+            b = dict(boxes).get(int(box[1]))
+            add(section, DROPPED, f"part.ctrlbox[{box[1]}]", f"Controller Set {'Source' if src else 'Destination'}",
+                f"not played by the engine: {g['why']}", b["Controller Set Source"] if src and b else g["value"])
+        else:
+            add(section, DROPPED, f"fm2.op[{m[1]}]" if m else "fm2", m[2] if m else g["param"], g["why"], g["value"])
     section["fm2_blocked"] = [g["param"] for g in gaps]
+    section["fm2_boxes"] = {"played": [b["Controller Set Destination"] for n, b in boxes if n not in unplayed],
+                            "not_played": [b["Controller Set Destination"] for n, b in boxes if n in unplayed]}

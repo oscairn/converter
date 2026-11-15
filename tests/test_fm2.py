@@ -2,9 +2,10 @@
 import os
 import subprocess
 import tempfile
+import types
 import unittest
 
-from perfconv import controls, fm2, performance, pfm
+from perfconv import controls, fm2, performance, pfm, report
 from perfconv.report import Block
 from perfconv.waves import Waves
 from tests import fixtures as fx
@@ -20,7 +21,7 @@ def section():
 def convert(part, master=1, offsets=None, shift=0):
     sec = section()
     pb = {k: Block(sec, "part." + k, part[k]) for k in ("p1", "p2", "p3", "lfo")}
-    return fm2.convert(part["fmx"], pb, sec, master, offsets, shift), sec
+    return fm2.convert(part["fmx"], pb, sec, master, offsets, shift, fm2.engine_boxes(part)), sec
 
 
 def fm_part(**blocks):
@@ -43,7 +44,7 @@ class Mapping(unittest.TestCase):
                 self.assertIn(key, keys, f"{block}: {key}")
                 self.assertIn(name if block != "fmx.op" else "op1." + name, fm2.PARAMS)
             self.assertEqual(len(set(names.values())), len(names), block)
-        self.assertEqual(len(fm2.PARAMS), 41 + 35 + 56 + 8 * 77)
+        self.assertEqual(len(fm2.PARAMS), 41 + 35 + 67 + 256 + 8 * 77)
         self.assertEqual(fm2.PARAMS["op3.level"][0], 1000 + 200 + 40 + 24)  # ids: 1000 + 100 op + k
 
     def test_the_part_converted_at_its_defaults_sounds_as_the_stored_defaults(self):
@@ -74,6 +75,37 @@ class Mapping(unittest.TestCase):
                          {"op2.coarse": "2", "op2.detune": "-3", "op2.level": "90", "op2.ctrl_set3": "0", "op2.slfo_box2": "0"})
         self.assertIn("op8.level=0", text)  # the last operator's engine default is 85
         self.assertNotIn("op1.", text.replace("op1.level=0", ""))  # operator 1 is at the stored defaults (its default level is 0)
+
+    def test_boxes_are_the_engines_raw_fields_and_the_knobs_their_stored_values(self):
+        p = fm_part()
+        fx.set_values(p, ("ctrlbox", 0), "part.ctrlbox", Controller_Set_Switch=1, Controller_Set_Source=1,  # mod wheel -> operator level
+                      Controller_Set_Destination=106, Controller_Set_Ratio=128 + 64)
+        fx.set_values(p, ("ctrlbox", 2), "part.ctrlbox", Controller_Set_Switch=1, Controller_Set_Source=8,  # knob 1 -> cutoff, bipolar
+                      Controller_Set_Destination=102, Controller_Set_Ratio=128 - 20, Controller_Set_Polarity=1,
+                      Controller_Set_Curve_Bank=0, Controller_Set_Curve_Type=2, Controller_Set_Curve_Parameter_1=10,
+                      Controller_Set_Curve_Parameter_2=4)
+        fx.set_values(p, ("ctrlbox", 3), "part.ctrlbox", Controller_Set_Switch=1, Controller_Set_Source=1,  # a host destination: not here
+                      Controller_Set_Destination=55, Controller_Set_Ratio=128 + 5)
+        fx.set_values(p, ("p2",), "part.p2", _={"Assignable Knob 1 Value": 300})
+        values, _ = convert(p)
+        self.assertEqual({k: v for k, v in values.items() if k.startswith("box")},
+                         {"box1_src": 1, "box1_dst": 106, "box1_ratio": 64, "box1_pol": 0, "box1_bank": 0, "box1_curve": 0,
+                          "box1_p1": 5, "box1_p2": 0,
+                          "box3_src": 8, "box3_dst": 102, "box3_ratio": -20, "box3_pol": 1, "box3_bank": 0, "box3_curve": 2,
+                          "box3_p1": 10, "box3_p2": 4})
+        self.assertEqual(values["knob1"], 300)
+        text = fm2.sound_text(values)
+        self.assertIn("box1_dst=106 box1_ratio=64", text)  # source 1 is the engine's default: not written
+        self.assertIn("box3_src=8 box3_dst=102 box3_ratio=-20 box3_pol=1 box3_curve=2 box3_p1=10 box3_p2=4", text)
+        self.assertIn("knob1=300", text)
+        self.assertNotIn("ribbon", text)
+
+    def test_a_box_value_outside_the_engines_range_is_an_error(self):
+        p = fm_part()
+        fx.set_values(p, ("ctrlbox", 0), "part.ctrlbox", Controller_Set_Switch=1, Controller_Set_Source=60,
+                      Controller_Set_Destination=106)
+        with self.assertRaisesRegex(ValueError, r"box1_src=60 is outside its range 0\.\.41"):
+            convert(p)
 
     def test_a_value_outside_the_engines_range_is_an_error(self):
         p = fm_part()
@@ -139,8 +171,39 @@ class Selection(unittest.TestCase):
         dropped = {(i["block"], i["param"]): i for i in sec["items"] if i["status"] == "dropped"}
         self.assertEqual(dropped[("fm2.op[2]", "ctrl_set3")]["note"], "M7 (controllers, tuning)")
         self.assertEqual(dropped[("fm2", "slfo_tempo_sync")]["value"], 1)
-        route = dropped[("part.ctrlbox[1]", "Controller Set Destination")]  # the mod wheel route: no target on a plugin without modulation
-        self.assertEqual(route["value"], controls.FMX_CUTOFF)
+        self.assertNotIn(("part.ctrlbox[1]", "Controller Set Destination"), dropped)  # the mod wheel to cutoff box is the engine's
+        self.assertIn("box1_dst=102", seen[0])
+
+    def test_boxes_the_engine_does_not_play_are_reported_not_played_with_counts(self):
+        p = fm_part()
+        for k, (src, dst, bipolar) in enumerate(((1, 106, 0), (8, 107, 0), (5, 102, 0), (1, 102, 0))):
+            fx.set_values(p, ("ctrlbox", k), "part.ctrlbox", Controller_Set_Switch=1, Controller_Set_Source=src,
+                          Controller_Set_Destination=dst, Controller_Set_Ratio=128 + 10, Controller_Set_Polarity=bipolar)
+        gaps = [{"param": "box2_dst", "value": 107, "why": "not covered (a destination without a law, or not the engine's)"},
+                {"param": "box3_dst", "value": 102, "why": "not covered (a source the host does not send)"},
+                {"param": "box4_dst", "value": 102, "why": "not covered (a curve not measured: played as linear)"}]
+        sec, _, _ = self.run_perf(p, fm_engine="fm2", fm2_coverage=lambda t: gaps)
+        self.assertEqual(sec["fm2_boxes"], {"played": [106, 102], "not_played": [107, 102]})
+        items = {(i["block"], i["param"]): i for i in sec["items"] if i["status"] != "converted"}
+        self.assertEqual(items[("part.ctrlbox[2]", "Controller Set Destination")]["value"], 107)
+        self.assertTrue(items[("part.ctrlbox[2]", "Controller Set Destination")]["note"].startswith("not played by the engine"))
+        self.assertEqual(items[("part.ctrlbox[3]", "Controller Set Source")]["value"], 5)
+        self.assertEqual(items[("part.ctrlbox[4]", "Controller Set Curve Type")]["status"], "approximated")
+        self.assertNotIn("no measured law", " ".join(i.get("note", "") for i in sec["items"]))
+        s = report.summary([types.SimpleNamespace(error=None, parts=[sec], items=[], source="t")])
+        self.assertEqual(s["fm2_boxes"], {"played": [(102, 1), (106, 1)], "not_played": [(102, 1), (107, 1)]})
+
+    def test_the_host_drives_the_knobs_and_the_ribbon_through_the_engines_parameters(self):
+        p = fm_part()
+        fx.set_values(p, ("ctrlbox", 0), "part.ctrlbox", Controller_Set_Switch=1, Controller_Set_Source=8 + 1,
+                      Controller_Set_Destination=102, Controller_Set_Ratio=128 + 10)
+        fx.set_values(p, ("ctrlbox", 1), "part.ctrlbox", Controller_Set_Switch=1, Controller_Set_Source=6,
+                      Controller_Set_Destination=106, Controller_Set_Ratio=128 + 10)
+        fx.set_values(p, ("p2",), "part.p2", _={"Assignable Knob 2 Value": 700})
+        sec, node, ns = self.run_perf(p, fm_engine="fm2", fm2_coverage=lambda t: [])
+        self.assertIn(b"knob2=700", ns.state)
+        self.assertIn(b"ribbon=64", ns.state)  # the ribbon rests centred, as for the sibling engines
+        self.assertEqual((fm2.source_param(9), fm2.source_param(6), fm2.source_param(16), fm2.source_param(1)), (257, 264, 265, None))
 
 
 if __name__ == "__main__":

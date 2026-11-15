@@ -99,6 +99,7 @@ def summary(reports):
     approximated = defaultdict(Counter)
     todo = defaultdict(Counter)
     errors = []
+    fm2_boxes = {"played": Counter(), "not_played": Counter()}  # Oscairn FM's boxes, by destination number
     va_blocked, va_parts = Counter(), []  # features neutralised for Oscairn VA; each VA Part's count of them
     pcm, host, mute, v1 = [], [], [], []  # each sample Part's reasons for org.oscairn.pcm (none: covered), missing host targets, why muted
     for r in reports:
@@ -115,6 +116,8 @@ def summary(reports):
                 mute.append(p.get("pcm_unplayable"))
             if "pcm_v1" in p:
                 v1.append(p["pcm_v1"])
+            for kind in ("played", "not_played"):
+                fm2_boxes[kind].update(p.get("fm2_boxes", {}).get(kind, ()))
             seen = set()
             for it in p["items"]:
                 k = (it["status"], it["block"].split("[")[0] + ": " + it["param"])
@@ -139,6 +142,7 @@ def summary(reports):
         "va": {"parts": len(va_parts), "covered": va_parts.count(0)},
         "pcm": pcm_summary(pcm, host, mute) if pcm else None,
         "pcm_v1": pcm_v1_summary(v1) if v1 else None,
+        "fm2_boxes": {k: sorted(c.items()) for k, c in fm2_boxes.items()} if any(fm2_boxes.values()) else None,
     }
 
 
@@ -226,4 +230,9 @@ def summary_text(s, top=25):
         lines.append(pcm_summary_text(s["pcm"], top))
     if s.get("pcm_v1"):
         lines.append(pcm_v1_summary_text(s["pcm_v1"]))
+    if s.get("fm2_boxes"):
+        for kind in ("played", "not_played"):
+            rows = s["fm2_boxes"][kind]
+            lines.append(f"Oscairn FM boxes {kind.replace('_', ' ')}: {sum(n for _, n in rows)}; by destination number: "
+                         + ", ".join(f"{d}: {n}" for d, n in rows))
     return "\n".join(lines)
