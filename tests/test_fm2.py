@@ -48,7 +48,7 @@ class Mapping(unittest.TestCase):
         self.assertEqual(fm2.PARAMS["op3.level"][0], 1000 + 200 + 40 + 24)  # ids: 1000 + 100 op + k
 
     def test_the_table_is_the_released_plugins(self):
-        self.assertEqual((fm2.TABLE["commit"], fm2.TABLE["plugin_version"]), ("16ddee1", "0.3.0"))
+        self.assertEqual((fm2.TABLE["commit"], fm2.TABLE["plugin_version"]), ("f58114e", "0.3.1"))
         self.assertEqual(performance.RELEASED[fm2.PLUGIN_ID], fm2.TABLE["plugin_version"])
 
     def test_the_part_converted_at_its_defaults_sounds_as_the_stored_defaults(self):
