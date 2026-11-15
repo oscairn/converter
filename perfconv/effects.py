@@ -71,6 +71,11 @@ CHORUS = "org.oscairn.effects.chorus"
 # On the next bundle: if the plugin's own version moves out of this series, change this constant (performance.SUPPORTED
 # and the test repository's packages in tests/make_repository.sh follow it by hand); nothing else names it.
 CHORUS_SERIES = "0.2"
+AMP_CHAIN_PLUGIN = "org.oscairn.effects.amp-chain"
+# The amp chain plugin's own version series (its descriptor says 0.2.0, in bundle package 0.3.3). On the next bundle: if its
+# version moves out of this series, change this constant (performance.SUPPORTED and tests/make_repository.sh follow by hand).
+AMP_CHAIN_SERIES = "0.2"
+AMP_CHAIN_A_MODE = 1
 FIVE_BAND, TWO_BAND, THREE_BAND, MASTER_EQ = 1, 2, 3, 4  # the EQ plugin's modes
 TEMPO_CROSS, CROSS, TEMPO_STEREO, LR, LCR, TEMPO_MONO = 1, 2, 3, 4, 5, 6  # the delay plugin's modes
 CIRCUIT_COMPRESSOR = 1  # the dynamics plugin's mode
@@ -93,6 +98,7 @@ CHORUS_B = 0x03 * 128 + 0x20  # SPX CHORUS
 CHORUS_C = 0x03 * 128 + 0x30  # SYMPHONIC
 ENSEMBLE_DETUNE = 0x03 * 128 + 0x40
 CHORUS_FAMILY = (CHORUS_A, DUAL_MODULATOR, CHORUS_B, CHORUS_C, ENSEMBLE_DETUNE)
+AMP_CHAIN = 0x07 * 128 + 0x44  # MULTI FX Distortion & Amp
 VCM_COMPRESSOR_376 = 0x08 * 128 + 0x00
 REV_X_HALL = 0x01 * 128 + 0x00
 SPEED_CONTROL = 16  # ROTARY SPEAKER 1's Parameter 16, Rotary A's Speed (its parameter 0)
@@ -404,6 +410,36 @@ def rev_x_hall(params):
             c("High Ratio", p[6] / 10, 0.1, 1), c("Low Ratio", p[7] / 10, 0.1, 1.4), c("Decay", p[8], 0, 63)], c.out
 
 
+# Amp Chain A (plan section 15): the option values the plugin builds, by raw parameter number: stored value -> plugin option
+AMP_OPTIONS = {2: ("wah mode", {0: 0}), 4: ("distortion type", {0: 0, 4: 1, 5: 2}), 6: ("pre-EQ type", {0: 0, 5: 1}),
+               11: ("speaker type", {0: 0, 2: 1, 1: 2}), 13: ("phaser mode", {0: 0}), 14: ("delay mode", {0: 0, 10: 1, 1: 2})}
+
+
+def amp_chain(p):
+    """07 44: the plugin's parameters in order: sustain, distortion, drive, pre-EQ, tone, presence, speaker, delay, delay
+    control, delay time, output level (the option values are built; see amp_chain_unbuilt)."""
+    c, option = Clamp(), lambda n: AMP_OPTIONS[n][1][p[n - 1]]  # noqa: E731
+    tenth = lambda name, v: c(name, v / 10, 0, 10)  # noqa: E731
+    return [tenth("Compressor Sustain", p[0]), option(4), tenth("Drive", p[4]), option(6), tenth("Tone", p[6]),
+            tenth("Presence", p[7]), option(11), option(14), c("Delay Control", p[14], 0, 127),
+            c("Delay Time", p[15], 0, 127), c("Output Level", p[8], 0, 127)], c.out
+
+
+def amp_chain_unbuilt(prefix, peek):
+    """Why a type 07 44 block cannot convert, or None: an option value the plugin does not build, or a use outside an
+    insertion (the plan's register 72: the bus use is not verified)."""
+    if not prefix.startswith("Insertion"):
+        return f"amp chain: on the {prefix} is not verified"
+    for n, (name, built) in AMP_OPTIONS.items():
+        if (v := peek(f"{prefix} Parameter {n}")) not in built:
+            return f"amp chain: {name} {v} not built"
+
+
+def unbuilt(t, b, prefix):
+    """The reason a built type's block still cannot convert (an option value the plugin lacks), or None."""
+    return amp_chain_unbuilt(prefix, b.peek) if t == AMP_CHAIN else None
+
+
 SIDE_CHAIN_OFF = 127
 
 
@@ -434,6 +470,7 @@ BUILT = {VCM_EQ_501: (EQ, FIVE_BAND, range(1, 15), lambda p: five_band(p[:14])),
          DUAL_MODULATOR: (CHORUS, DUAL_MODULATOR_MODE, (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15), dual_modulator),
          CHORUS_C: (CHORUS, CHORUS_C_MODE, (1, 2, 3, 6, 7, 8, 9, 10, 11, 12, 13), chorus_c),
          ENSEMBLE_DETUNE: (CHORUS, ENSEMBLE_DETUNE_MODE, (1, 2, 3, 4, 10, 11, 12, 13, 14), ensemble_detune),
+         AMP_CHAIN: (AMP_CHAIN_PLUGIN, AMP_CHAIN_A_MODE, (1, 2, 4, 5, 6, 7, 8, 9, 11, 13, 14, 15, 16), amp_chain),
          VCM_COMPRESSOR_376: (DYNAMICS, CIRCUIT_COMPRESSOR, (1, 2, 3, 4, 5, 11), compressor),
          REV_X_HALL: (REVERB, HALL_A, range(1, 10), rev_x_hall)}
 
@@ -455,6 +492,12 @@ def build(sec, b, prefix, t):
     if t == CHORUS_A and raw[2]:
         add(sec, APPROXIMATED, b.label, f"{prefix} Parameter 3", "the PM depth law is a fit within one sample of the "
             "reference's swing (the effects fork's known difference 56)", raw[2])
+    if t == AMP_CHAIN:
+        add(sec, APPROXIMATED, b.label, f"{prefix} Parameter 9", "the insertion level is a fit: the chain runs 7.915 dB "
+            "below the rendered level and raises its output again (the effects fork's known difference 66)", raw[8])
+        if raw[10]:
+            add(sec, APPROXIMATED, b.label, f"{prefix} Parameter 11", "the speaker's second biquad is fitted to the "
+                "reference's words at 44.1 kHz (the effects fork's known difference 67)", raw[10])
     b.finish("unused by this type")
     return state(plugin, mode, values)
 
@@ -609,12 +652,12 @@ def part(sec, p, pb):
                 b.skip(key)
         elif not on:
             b.finish(f"Insertion {letter} is switched off", whole=True)
-        elif t in BUILT:
+        elif t in BUILT and not (why := unbuilt(t, b, f"Insertion-{letter}")):
             b.skip(f"Insertion-{letter} Type")
             inserts.append((f"Insertion {letter}", build(sec, b, f"Insertion-{letter}", t)))
             side_chain(sec, p3, f"Insertion-{letter} Side Chain Part", t)
         else:
-            b.finish(f"type {type_name(t)} is not built in the effects plugins yet", whole=True)
+            b.finish(why if t in BUILT else f"type {type_name(t)} is not built in the effects plugins yet", whole=True)
     order = p3["Insertion Connection Type"]  # 0 parallel, 1 A to B, 2 B to A
     if order == 2:
         inserts.reverse()
@@ -673,7 +716,8 @@ def common(sec, c, c1, c2):
     meq.finish("the Master EQ is off or flat" if not out["master"] else "")
     mfx = Block(sec, "common.mfx", c["mfx"])
     t = mfx.peek("Master Effect Type")
-    if c1["Master Effect Switch"] and t in BUILT:
+    why = unbuilt(t, mfx, "Master Effect") if t in BUILT else f"type {type_name(t)} is not built in the effects plugins yet"
+    if c1["Master Effect Switch"] and not why:
         mfx.skip("Master Effect Type")
         mfx.skip("Master Effect Preset Number")
         out["mfx"] = build(sec, mfx, "Master Effect", t)
@@ -681,7 +725,7 @@ def common(sec, c, c1, c2):
         c2.skip("Master Effect Side Chain Part")
     elif c1["Master Effect Switch"]:
         mfx["Master Effect Type"]
-        add(sec, DROPPED, "common.mfx", "Master Effect Type", f"type {type_name(t)} is not built in the effects plugins yet", t)
+        add(sec, DROPPED, "common.mfx", "Master Effect Type", why, t)
         mfx.finish("the Master Effect is not built yet", whole=True)
         c2.drop("Master Effect Side Chain Part", "the Master Effect is not built yet")
     else:
@@ -706,7 +750,8 @@ def common(sec, c, c1, c2):
                 b.skip(key)
             continue
         built = None
-        if t in BUILT:
+        why = unbuilt(t, b, name) if t in BUILT else f"type {type_name(t)} is not built in the effects plugins yet"
+        if not why:
             b.skip(f"{name} Type")
             b.skip(f"{name} Preset Number")
             built = build(sec, b, name, t)
@@ -720,8 +765,7 @@ def common(sec, c, c1, c2):
                 c2.skip("Variation Side Chain Part")
         else:
             b.skip(f"{name} Type")
-            add(sec, DROPPED, b.label, f"{name} Type", f"type {type_name(t)} is not built in the effects plugins yet; "
-                "its bus is kept, muted and without sends", t)
+            add(sec, DROPPED, b.label, f"{name} Type", f"{why}; its bus is kept, muted and without sends", t)
             b.finish(f"the {name} is not built yet", whole=True)
         out[kind] = (t, built, gain, pan)
     return out

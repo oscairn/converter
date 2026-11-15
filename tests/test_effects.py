@@ -3,7 +3,7 @@ import os
 import tempfile
 import unittest
 
-from perfconv import effects, oscairn, performance, pfm
+from perfconv import effects, oscairn, performance, pfm, published
 from perfconv.waves import Waves
 from tests import fixtures as fx
 
@@ -160,6 +160,23 @@ class Laws(unittest.TestCase):
                          "oscairn-effects-1 org.oscairn.effects.tremolo-rotary\n1=3\n768=4.373931884765625\n"
                          "769=78.7384033203125\n770=80.64516129032258\n771=200.0\n772=6.0\n773=4500.0\n"
                          "774=-6.0\n775=1000.0\n776=2.0\n777=0.7\n778=120.0\n779=0.0\n")
+
+    def test_amp_chain(self):
+        # the plan's mapping law (section 15): sustain, drive, tone and presence v / 10, the options by the built lists,
+        # delay control, delay time and output level as stored; ids are mode << 8 | index
+        head = "oscairn-effects-1 org.oscairn.effects.amp-chain\n1=1\n"
+        main = [20, 0, 0, 4, 18, 0, 15, 50, 109, 0, 2, 0, 0, 10, 40, 48]
+        self.assertEqual(self.law(effects.AMP_CHAIN, main),
+                         head + "256=2.0\n257=1.0\n258=1.8\n259=0.0\n260=1.5\n261=5.0\n262=1.0\n263=1.0\n264=40.0\n"
+                         "265=48.0\n266=109.0\n")
+        other = [0, 0, 0, 5, 100, 5, 70, 0, 127, 0, 1, 0, 0, 1, 0, 127]  # Crunch 1, Pre-EQ B, Speaker B, Mono Delay A
+        self.assertEqual(self.law(effects.AMP_CHAIN, other),
+                         head + "256=0.0\n257=2.0\n258=10.0\n259=1.0\n260=7.0\n261=0.0\n262=2.0\n263=2.0\n264=0.0\n"
+                         "265=127.0\n266=127.0\n")
+        # the pins accept the plugins' own versions in bundle 0.3.3: the amp chain 0.2.0, the chorus 0.2.2
+        self.assertTrue(published.supported(effects.AMP_CHAIN_PLUGIN, "0.2.0"))
+        self.assertTrue(published.supported(effects.CHORUS, "0.2.2"))
+        self.assertFalse(published.supported(effects.AMP_CHAIN_PLUGIN, "0.3.0"))
 
     def test_chorus_family(self):
         # the plan's mapping law (section 15): ids are mode << 8 | index; the speed is uncapped, the offsets
@@ -483,6 +500,37 @@ class InThePerformance(unittest.TestCase):
         self.assertIn("\n267=36.0\n", states[doc["parts"][0]["chain"][1]].state)
         self.assertIn(("approximated", "Insertion-A Parameter 3"),
                       [(i["status"], i["param"]) for i in rep.parts[0]["items"]])
+
+    AMP_MAIN = {"1": 20, "4": 4, "5": 18, "7": 15, "8": 50, "9": 109, "11": 2, "14": 10, "15": 40, "16": 48}
+
+    def test_amp_chain_insertion_converts_and_reports_the_fits(self):
+        p = fx.part(2, "Lead")
+        ins(p, 0, effects.AMP_CHAIN, **self.AMP_MAIN)
+        rep, doc, states, _ = self.convert(fx.performance(p))
+        self.assertTrue(states[doc["parts"][0]["chain"][1]].state.startswith(
+            "oscairn-effects-1 org.oscairn.effects.amp-chain\n1=1\n256=2.0\n257=1.0\n"))
+        items = [(i["status"], i["param"]) for i in rep.parts[0]["items"]]
+        self.assertIn(("approximated", "Insertion-A Parameter 9"), items)
+        self.assertIn(("approximated", "Insertion-A Parameter 11"), items)
+
+    def test_amp_chain_with_an_unbuilt_option_stays_not_built(self):
+        for n, v, said in (("2", 1, "wah mode 1"), ("4", 7, "distortion type 7"), ("6", 3, "pre-EQ type 3"),
+                           ("11", 5, "speaker type 5"), ("13", 1, "phaser mode 1"), ("14", 4, "delay mode 4")):
+            p = fx.part(2, "Lead")
+            ins(p, 0, effects.AMP_CHAIN, **{**self.AMP_MAIN, n: v})
+            rep, doc, states, _ = self.convert(fx.performance(p))
+            self.assertEqual(len(doc["parts"][0]["chain"]), 1, said)  # the insertion is left out
+            self.assertTrue([i for i in rep.parts[0]["items"] if i["note"].startswith(f"amp chain: {said} not built")], said)
+
+    def test_variation_amp_chain_is_not_built(self):
+        # the plan (register 72): the bus use is not verified, so the bus is kept muted
+        perf = fx.performance(fx.part(2, "Lead"))
+        fx.set_values(perf["common"], ("variation",), "common.variation", _={
+            "Variation Type": effects.AMP_CHAIN, **{f"Variation Parameter {n}": v for n, v in self.AMP_MAIN.items()}})
+        rep, doc, _, _ = self.convert(perf)
+        (bus,) = [b for n, b in self.buses(doc).items() if n.startswith("Variation")]
+        self.assertTrue(bus["mute"] and not bus["chain"])
+        self.assertTrue([i for i in rep.items if "amp chain" in i["note"]])
 
     def test_variation_eq_bus_with_sends(self):
         p = fx.part(2, "Lead")
