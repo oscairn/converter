@@ -14,7 +14,10 @@ the kinds converted:
 * Keyboard Control: each Part's switch as its input note wire on or off (scope `enabled`, the
   wires off in `offWires`); a Part with it off takes no new notes from the keyboard.
 
-Motion sequences, AEG and filter values, Super Knob links and note ranges are reported. A
+* Note Range: each Part's input zones (scope `zones`) from the scene's Zone and Part note limits
+  and shifts, built as the Part's own are (performance._part_zones).
+
+Motion sequences, AEG and filter values and Super Knob links are reported. A
 Performance with no memorize switch on gets no scenes: selecting one changes nothing.
 """
 from . import arp, effects, levels, oscairn
@@ -22,13 +25,13 @@ from .report import APPROXIMATED, DROPPED, Block, add
 
 KINDS = {"mix": "Scene Mixing Memorize Switch", "arp": "Scene Arpeggio Memorize Switch",
          "fx": "Scene Arp/MS FX Memorize Switch", "sk": "Scene Super Knob Memorize Switch",
-         "kc": "Scene Keyboard Control Switch Memorize Switch"}
+         "kc": "Scene Keyboard Control Switch Memorize Switch", "nr": "Scene Note Range Memorize Switch"}
 NOT_CONVERTED = {"Scene Motion Seq Memorize Switch": "motion sequences", "Scene AEG Memorize Switch": "AEG and filter values",
-                 "Scene Super Knob Link Memorize Switch": "Super Knob links",
-                 "Scene Note Range Memorize Switch": "note ranges"}
+                 "Scene Super Knob Link Memorize Switch": "Super Knob links"}
 PART_KEYS = {"mix": ("Part Mute", "Volume", "Pan", "Reverb Send", "Variation Send", "Dry Level"),
              "fx": ("Swing", "Arp Unit Multiply", "Arp Gate Time Rate", "Arp Velocity Rate"),
-             "kc": ("Keyboard Control Switch",)}
+             "kc": ("Keyboard Control Switch",),
+             "nr": ("Note Limit Low", "Note Limit High", "Note Shift", "Zone Note Limit Low", "Zone Note Limit High", "Zone Note Shift")}
 COMMON_KEYS = {"arp": ("Scene Arpeggio Select",), "sk": ("Scene Super Knob Value",),
                "fx": ("Swing", "Unit Multiply", "Arpeggio Gate Time Rate Offset", "Arpeggio Velocity Rate Offset")}
 
@@ -101,6 +104,14 @@ def convert(sec, c, master, parts, buses, super_knob):
             for p, pb in zip(parts, pblocks):
                 if not pb[i]["Keyboard Control Switch"]:
                     scene["offWires"] += [oscairn.wire_ref(w) for w in p["inputs"]]
+        if on["nr"]:
+            scene["scope"].append("zones")
+            for p, pb in zip(parts, pblocks):
+                entry = next(e for e in scene["parts"] if e["part"] == p["id"]) if on["mix"] else None
+                if entry is None:
+                    entry = {"part": p["id"], "level": 1.0, "pan": 0.0, "mute": False, "solo": False, "sends": [], "lanes": []}
+                    scene["parts"].append(entry)
+                entry["zones"] = p["zones"](pb[i])
         if on["sk"] and not super_knob:
             b.drop("Scene Super Knob Value", "the Super Knob drives nothing converted")
         elif on["sk"]:

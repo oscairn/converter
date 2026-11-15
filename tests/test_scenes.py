@@ -148,6 +148,23 @@ class Scenes(unittest.TestCase):
         self.assertEqual(set(one["offWires"][0]), {"kind", "part", "from", "to", "fromPort", "toPort", "send", "split", "lane", "fader"})
         self.assertNotIn("Scene Keyboard Control Switch Memorize Switch", [i["param"] for i in rep.items])
 
+    def test_note_range_in_scenes(self):
+        a, b = fx.part(2, "A"), fx.part(3, "B")
+        fx.set_values(a, ("scenes", 0), "part.scene", _={"Zone Note Limit Low": 68, "Zone Note Limit High": 127})
+        fx.set_values(b, ("scenes", 0), "part.scene", _={"Zone Note Limit Low": 0, "Zone Note Limit High": 59,
+                                                         "Note Shift": 76, "Zone Note Shift": 40})
+        perf = fx.performance(a, b)
+        scene(perf, 0, s1={"Scene Note Range Memorize Switch": 1})
+        rep, doc = self.convert(perf)
+        one, two = doc["scenes"][:2]
+        self.assertEqual((one["scope"], two["scope"]), (["zones"], []))
+        zones = {e["part"]: e["zones"] for e in one["parts"]}
+        self.assertEqual((zones[1][0]["keys"], zones[1][0]["transpose"]), ([68, 127], 0))
+        # Part limits 0..127 act on the moved note: moved back by the Zone's -24 they cut the Zone's 0..59 to 24..59
+        self.assertEqual((zones[2][0]["keys"], zones[2][0]["transpose"]), ([24, 59], -24 + 12))
+        self.assertFalse([e for e in two["parts"] if "zones" in e])
+        self.assertNotIn("Scene Note Range Memorize Switch", [i["param"] for i in rep.items])
+
 
 if __name__ == "__main__":
     unittest.main()

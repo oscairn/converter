@@ -1,5 +1,6 @@
 """One performance -> Oscairn Performance, a Sound per converted Part, SFZ for sample Parts, and
 its report."""
+import functools
 import os
 import sys
 
@@ -167,12 +168,8 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
         # key limits are moved back by the Zone's transpose and met with the Zone's.
         zb = pb["zone"]
         zone_shift = 12 * (zb["Zone Octave Shift"] - 64) + zb["Zone Transpose"] - 64
-        zone_keys = ranges(zb["Zone Note Limit Low"], zb["Zone Note Limit High"])
         velocities = [v for a in ranges(zb["Zone Velocity Limit Low"], zb["Zone Velocity Limit High"])
                       for b in ranges(p2["Velocity Limit Low"], p2["Velocity Limit High"]) if (v := _meet(a, b))]
-        keys = [k for a in zone_keys for b in ranges(p2["Note Limit Low"], p2["Note Limit High"])
-                if (k := _meet(a, (b[0] - zone_shift, b[1] - zone_shift)))]
-        zones = [oscairn.zone(k, v, zone_shift) for k in keys for v in velocities] or [NO_NOTES]
         dry, pan_value = p2["Dry Level"], p2["Pan"]
         level_of = lambda v: levels.part_level(v, dry, pan_value)[0]  # noqa: E731
         level, pan = levels.part_level(p2["Volume"], dry, pan_value)
@@ -191,7 +188,8 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
         if not levels.measured_dry_level(p2.peek("Dry Level")):
             add(sec, APPROXIMATED, "part.p2", "Dry Level", "between its measured values (0, 64, 100, 127)", p2.peek("Dry Level"))
         shift = p3["Note Shift"] - 64 + perf_shift if p["engine"] != 2 else 0  # Octet holds Note Shift itself
-        zones = [z if z is NO_NOTES else {**z, "transpose": z["transpose"] + shift} for z in zones]
+        zones = _part_zones((zb["Zone Note Limit Low"], zb["Zone Note Limit High"]),
+                            (p2["Note Limit Low"], p2["Note Limit High"]), velocities, zone_shift, shift)
         part_id = len(parts) + 1
         chain, origin, node_assets = [], None, []
         fx_switches = effects.switches(p, p1) if with_effects else {}
@@ -413,7 +411,7 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
             perf_assignments += pas
         knob_ids[index] = (part_id, knob_ids[index])
         if arp_part and plugin_id:
-            zones = [oscairn.zone(k, v, zone_shift) for k in zone_keys for v in velocities] or [NO_NOTES]
+            zones = _part_zones((zb["Zone Note Limit Low"], zb["Zone Note Limit High"]), None, velocities, zone_shift, 0)
         parts.append(oscairn.part(part_id, pname if plugin_id else f"{pname} (muted: not playable on the sample engine)" if unplayable
                                   else f"{pname} (sample part, not converted yet)",
                                   chain, zones[:8], source=origin))
@@ -423,7 +421,9 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
         part_sends[part_id] = sends
         scene_parts.append({"id": part_id, "sec": sec, "scenes": p["scenes"], "offset": boxes.volume - p2.peek("Volume"),
                             "arp": chain[0] if arp_part else None, "arp_switch": p1.peek("Part Arp Switch"),
-                            "keyboard": keyboard})
+                            "keyboard": keyboard,
+                            "zones": functools.partial(_scene_zones, velocities, bool(arp_part and plugin_id),
+                                                       p["engine"] != 2, perf_shift)})
         if arps is not None and not arp_part and not arps_left_out:
             pb["arp"].finish("no arpeggio is selected in the part", whole=True)
         _finish_part(sec, p, pb, effects_read=bool(plugin_id) and with_effects)
@@ -527,6 +527,25 @@ def _meet(a, b):
     """Where two (low, high) ranges overlap, or None."""
     lo, hi = max(a[0], b[0]), min(a[1], b[1])
     return (lo, hi) if lo <= hi else None
+
+
+def _part_zones(zone_limits, note_limits, velocities, zone_shift, shift):
+    """A Part's input zones: the Zone's keys met with the Part's (moved back by the Zone's transpose), each
+    with the velocity ranges, transposed by the Zone's shift and the Part's `shift`; one that sounds nothing if they never meet."""
+    keys = [k for a in ranges(*zone_limits) for b in (ranges(*note_limits) if note_limits else [None])
+            if (k := _meet(a, (b[0] - zone_shift, b[1] - zone_shift)) if b else a)]
+    return [oscairn.zone(k, v, zone_shift + shift) for k in keys for v in velocities] or [NO_NOTES]
+
+
+def _scene_zones(velocities, arp, own_shift, perf_shift, v):
+    """The zones a scene's note range memory (its Part scene block `v`) sets: its Zone and Part limits and shifts in place
+    of the Part's own. A Part with an arpeggio takes the Zone alone on its input (its limits and shift act after the arpeggio)."""
+    zone_shift = v["Zone Note Shift"] - 64
+    shift = v["Note Shift"] - 64 + perf_shift if own_shift else 0
+    limits = (v["Note Limit Low"], v["Note Limit High"])
+    zones = _part_zones((v["Zone Note Limit Low"], v["Zone Note Limit High"]), None if arp else limits,
+                        velocities, zone_shift, 0 if arp else shift)
+    return zones[:8]
 
 
 def _finish_part(sec, p, pb, boxes_read=True, effects_read=False):
