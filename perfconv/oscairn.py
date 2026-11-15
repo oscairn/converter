@@ -272,13 +272,12 @@ def _item_files(root, item_path, packs=()):
 # in the order the sound uses them, then every waveform, then the other files, sorted. Defined once here.
 SAMPLES, WAVEFORMS = "Samples/", "Waveforms/"
 # Those two item types, as the host's types package org.oscairn.sample-types declares them (Oscairn's
-# core/control/types/org.oscairn.sample-types/, byte for byte): an archive holding either declares them and names
-# the package, as the host's own export does, so a device that lacks the package still installs it.
+# core/control/types/org.oscairn.sample-types/, byte for byte): an archive holding either carries them. It does not
+# name the package as a dependency: the carried types are enough, and the package is in no repository.
 SAMPLE_TYPES = {f"Types/org.oscairn.sample-types/{kind}.json": (
     f'{{"format": "oscairn.type", "version": 1, "id": "org.oscairn.sample-types.{kind}", "name": "{kind.title()}", "plural": "{folder}",\n'
     f' "recognize": {{"extensions": [".{ext}"]}}, "storage": "content", "folder": "{folder}", "identity": "content", "handler": "{kind}", "fields": []}}\n').encode()
     for kind, folder, ext in (("sample", "Samples", "osp"), ("waveform", "Waveforms", "owf"))}
-SAMPLE_TYPES_PACKAGE = {"id": "org.oscairn.sample-types", "version": "1.0.0"}
 
 
 def _in_order(paths):
@@ -369,8 +368,6 @@ def write_archive(path, library_id, name, root, items, plugins=None, packer=None
                 "items": [{"kind": k, "id": i, "name": n, "path": p, **({"signatures": []} if k == "setlist" else {})}
                           for k, i, n, p in items],
                 "plugins": packed, "files": files}
-    if types:
-        manifest["dependencies"] = {"assets": [], "packages": [SAMPLE_TYPES_PACKAGE]}
     hints = repositories(used) if repositories else []
     if hints:
         manifest["pluginRepositories"] = hints
