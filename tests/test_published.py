@@ -146,7 +146,7 @@ class Published(unittest.TestCase):
         self.assertEqual((version["version"], entry["version"]), ("0.5.2", "0.5.2"))
         _, version, _, entry = self.repository().find("org.oscairn.effects.eq")  # under its package's ID
         self.assertEqual((version["version"], entry["version"]), ("0.1.0", "0.1.1"))
-        for plugin, want in (("chorus", "0.2.2"), ("amp-chain", "0.2.0")):  # in the converter's series
+        for plugin, want in (("chorus", "0.2.2"), ("amp-chain", "0.2.0"), ("dynamics", "0.3.0")):  # in the converter's series
             _, version, _, entry = self.repository().find("org.oscairn.effects." + plugin)
             self.assertEqual((version["version"], entry["version"]), ("0.1.0", want))
 

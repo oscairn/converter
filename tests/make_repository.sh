@@ -81,10 +81,10 @@ release org.oscairn.fm 0.5.4 null beta org.oscairn.fm-cartridges oscairn-fm.clap
 release org.oscairn.fm 0.6.0 null stable org.oscairn.fm-cartridges oscairn-fm.clap org.oscairn.fm "Oscairn FM"
 # The effects: six plugins in one bundle, each with its own version.
 release org.oscairn.effects 0.1.0 null stable "" oscairn-effects.clap \
-    org.oscairn.effects.reverb@0.5.1,org.oscairn.effects.eq@0.1.1,org.oscairn.effects.delay@0.1.1,org.oscairn.effects.dynamics@0.2.1,org.oscairn.effects.chorus@0.2.2,org.oscairn.effects.amp-chain@0.2.0 \
+    org.oscairn.effects.reverb@0.5.1,org.oscairn.effects.eq@0.1.1,org.oscairn.effects.delay@0.1.1,org.oscairn.effects.dynamics@0.3.0,org.oscairn.effects.chorus@0.2.2,org.oscairn.effects.amp-chain@0.2.0 \
     "Oscairn Effects" \
     --plugin org.oscairn.effects.reverb@0.5.1 Reverb --plugin org.oscairn.effects.eq@0.1.1 EQ \
-    --plugin org.oscairn.effects.delay@0.1.1 Delay --plugin org.oscairn.effects.dynamics@0.2.1 Dynamics \
+    --plugin org.oscairn.effects.delay@0.1.1 Delay --plugin org.oscairn.effects.dynamics@0.3.0 Dynamics \
     --plugin org.oscairn.effects.chorus@0.2.2 Chorus --plugin org.oscairn.effects.amp-chain@0.2.0 "Amp Chain"
 
 # A plugin with a build for macos-arm64 only.

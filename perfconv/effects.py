@@ -78,7 +78,11 @@ AMP_CHAIN_SERIES = "0.2"
 AMP_CHAIN_A_MODE = 1
 FIVE_BAND, TWO_BAND, THREE_BAND, MASTER_EQ = 1, 2, 3, 4  # the EQ plugin's modes
 TEMPO_CROSS, CROSS, TEMPO_STEREO, LR, LCR, TEMPO_MONO = 1, 2, 3, 4, 5, 6  # the delay plugin's modes
-CIRCUIT_COMPRESSOR = 1  # the dynamics plugin's mode
+CIRCUIT_COMPRESSOR, COMPRESSOR_A_MODE = 1, 2  # the dynamics plugin's modes
+# The dynamics plugin's own version series the converter writes (its descriptor says 0.3.0, in bundle package 0.3.4, which
+# adds Compressor A). On the next bundle: if its version moves out of this series, change this constant (performance.SUPPORTED
+# and the test repository's packages in tests/make_repository.sh follow it by hand); nothing else names it.
+DYNAMICS_SERIES = "0.3"
 HALL_A = 3  # the reverb plugin's mode
 ROTARY_A, AUTO_PAN_MODE, TREMOLO_MODE = 1, 2, 3  # the tremolo & rotary plugin's modes
 CHORUS_A_MODE, CHORUS_B_MODE, DUAL_MODULATOR_MODE, CHORUS_C_MODE, ENSEMBLE_DETUNE_MODE = 1, 2, 3, 4, 5  # the chorus plugin's
@@ -100,6 +104,7 @@ ENSEMBLE_DETUNE = 0x03 * 128 + 0x40
 CHORUS_FAMILY = (CHORUS_A, DUAL_MODULATOR, CHORUS_B, CHORUS_C, ENSEMBLE_DETUNE)
 AMP_CHAIN = 0x07 * 128 + 0x44  # MULTI FX Distortion & Amp
 VCM_COMPRESSOR_376 = 0x08 * 128 + 0x00
+CLASSIC_COMPRESSOR = 0x08 * 128 + 0x10
 REV_X_HALL = 0x01 * 128 + 0x00
 SPEED_CONTROL = 16  # ROTARY SPEAKER 1's Parameter 16, Rotary A's Speed (its parameter 0)
 
@@ -389,6 +394,21 @@ def compressor(params):
     return [comp_db(p[0]), comp_db(p[1]), min(4, max(0, p[2])), comp_attack_ms(p[3]), comp_release_ms(p[4])], []
 
 
+# CLASSIC COMPRESSOR (Compressor A): the Data List's tables 8 (attack), 9 (release) and 10 (ratio)
+COMP_A_ATTACK_MS = (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14, 16, 18, 20, 23, 26, 30, 35, 40)
+COMP_A_RELEASE_MS = (10, 15, 25, 35, 45, 55, 65, 75, 85, 100, 115, 140, 170, 230, 340, 680)
+COMP_A_RATIOS = (1.0, 1.5, 2.0, 3.0, 5.0, 7.0, 10.0, 20.0)
+
+
+def compressor_a(params):
+    """Parameter 1-5 (raw) -> Compressor A's attack, release, threshold, ratio and output level (plan section 15). Parameter 11
+    (side-chain input level) changes nothing without a side-chain source, which the plugin has no input for."""
+    c, p = Clamp(), params
+    return [COMP_A_ATTACK_MS[min(19, max(0, p[0]))], COMP_A_RELEASE_MS[min(15, max(0, p[1]))],
+            c("Threshold", p[2] - 127, -48, -6), COMP_A_RATIOS[min(7, max(0, p[3]))],
+            c("Output Level", 40 * math.log10(p[4] / 127) if p[4] else -90, -90, 0)], c.out
+
+
 # REV-X Hall
 def hall_seconds(i):
     if i <= 47:
@@ -437,6 +457,8 @@ def amp_chain_unbuilt(prefix, peek):
 
 def unbuilt(t, b, prefix):
     """The reason a built type's block still cannot convert (an option value the plugin lacks), or None."""
+    if t == CLASSIC_COMPRESSOR and prefix == "Master Effect":
+        return "classic compressor: the type has no Master Effect use"
     return amp_chain_unbuilt(prefix, b.peek) if t == AMP_CHAIN else None
 
 
@@ -447,10 +469,11 @@ def side_chain(sec, block, key, t):
     """Reports a compressor's side-chain source (Part 1-16, A/D or Master), which the plugin has
     no input for yet: it compresses on its own input."""
     v = block.peek(key)
-    if t == VCM_COMPRESSOR_376 and v != SIDE_CHAIN_OFF:
+    if t in (VCM_COMPRESSOR_376, CLASSIC_COMPRESSOR) and v != SIDE_CHAIN_OFF:
         source = f"Part {v + 1}" if v < 16 else {16: "A/D", 17: "Master"}.get(v, str(v))
         add(sec, APPROXIMATED, block.label, key, f"side-chain from {source}: the dynamics plugin has no side-chain "
-            "input yet, so it compresses on its own input", v)
+            "input yet, so it compresses on its own input" +
+            ("; its Side Chain Input Level (parameter 11) has no target" if t == CLASSIC_COMPRESSOR else ""), v)
 
 
 # Types built, by number: (plugin, mode, the parameters they read (1-based), raw parameters -> (values, clamped))
@@ -472,6 +495,7 @@ BUILT = {VCM_EQ_501: (EQ, FIVE_BAND, range(1, 15), lambda p: five_band(p[:14])),
          ENSEMBLE_DETUNE: (CHORUS, ENSEMBLE_DETUNE_MODE, (1, 2, 3, 4, 10, 11, 12, 13, 14), ensemble_detune),
          AMP_CHAIN: (AMP_CHAIN_PLUGIN, AMP_CHAIN_A_MODE, (1, 2, 4, 5, 6, 7, 8, 9, 11, 13, 14, 15, 16), amp_chain),
          VCM_COMPRESSOR_376: (DYNAMICS, CIRCUIT_COMPRESSOR, (1, 2, 3, 4, 5, 11), compressor),
+         CLASSIC_COMPRESSOR: (DYNAMICS, COMPRESSOR_A_MODE, (1, 2, 3, 4, 5, 11), compressor_a),
          REV_X_HALL: (REVERB, HALL_A, range(1, 10), rev_x_hall)}
 
 DELAYS = (CROSS_DELAY, TEMPO_CROSS_DELAY, TEMPO_DELAY_STEREO, TEMPO_DELAY_MONO, DELAY_LR, DELAY_LCR)
@@ -492,6 +516,9 @@ def build(sec, b, prefix, t):
     if t == CHORUS_A and raw[2]:
         add(sec, APPROXIMATED, b.label, f"{prefix} Parameter 3", "the PM depth law is a fit within one sample of the "
             "reference's swing (the effects fork's known difference 56)", raw[2])
+    if t == CLASSIC_COMPRESSOR and prefix == "Variation":
+        add(sec, APPROXIMATED, b.label, "Variation Type", "Compressor A on the Variation bus is not measured (the effects "
+            "fork's known difference 77)", t)
     if t == AMP_CHAIN:
         add(sec, APPROXIMATED, b.label, f"{prefix} Parameter 9", "the insertion level is a fit: the chain runs 7.915 dB "
             "below the rendered level and raises its output again (the effects fork's known difference 66)", raw[8])

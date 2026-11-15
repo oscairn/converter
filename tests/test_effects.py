@@ -328,6 +328,36 @@ class InThePart(unittest.TestCase):
         self.assertEqual(lines[4], "258=2.0")  # ratio index 2 (8:1)
         self.assertFalse([i for i in rep.parts[0]["items"] if i["block"] in ("part.ins.0", "part.p3")])
 
+    def test_classic_compressor_laws(self):
+        # attack 0-19 and release 0-15 as the Data List's tables 8 and 9 print them, ratio table 10, threshold v - 127 dB
+        v, out = effects.compressor_a([19, 15, 121, 7, 127] + [0] * 11)
+        self.assertEqual((v, out), ([40, 680, -6, 20.0, 0.0], []))
+        v, out = effects.compressor_a([10, 9, 79, 3, 0] + [0] * 11)
+        self.assertEqual((v, out), ([12, 100, -48, 3.0, -90], []))
+        v, out = effects.compressor_a([0, 0, 60, 0, 64] + [0] * 11)  # a threshold below the plugin's -48 dB is limited
+        self.assertEqual((v[:2], v[2], v[3], out), ([1, 10], -48, 1.0, [("Threshold", -67)]))
+        self.assertAlmostEqual(v[4], 40 * math.log10(64 / 127))
+
+    def test_classic_compressor_insertion(self):
+        p = fx.part(2, "Lead")
+        ins(p, 0, effects.CLASSIC_COMPRESSOR, **{"1": 7, "2": 8, "3": 91, "4": 7, "5": 100, "11": 79})
+        fx.set_values(p, ("p3",), "part.p3", _={"Insertion-A Side Chain Part": 127})  # off
+        rep, doc, states, _ = self.convert(fx.performance(p))
+        key = doc["parts"][0]["chain"][1]
+        node = next(n for n in doc["nodes"] if n["key"] == key)
+        self.assertEqual((node["plugin"]["id"], node["role"]), (effects.DYNAMICS, "insertion-a"))
+        self.assertEqual(states[key].state.splitlines(), ["oscairn-effects-1 org.oscairn.effects.dynamics", "1=2", "512=8.0",
+                         "513=85.0", "514=-36.0", "515=20.0", f"516={40 * math.log10(100 / 127)!r}"])
+        self.assertFalse([i for i in rep.parts[0]["items"] if i["block"] in ("part.ins.0", "part.p3")])
+
+    def test_classic_compressor_side_chain_is_reported(self):
+        p = fx.part(2, "Lead")
+        ins(p, 0, effects.CLASSIC_COMPRESSOR)
+        fx.set_values(p, ("p3",), "part.p3", _={"Insertion-A Side Chain Part": 3})
+        rep, _, _, _ = self.convert(fx.performance(p))
+        (item,) = [i for i in rep.parts[0]["items"] if i["param"] == "Insertion-A Side Chain Part"]
+        self.assertIn("Side Chain Input Level (parameter 11) has no target", item["note"])
+
     def test_compressor_side_chain_is_reported(self):
         p = fx.part(2, "Lead")
         ins(p, 0, effects.VCM_COMPRESSOR_376, **{"1": 100})
@@ -456,6 +486,20 @@ class InThePerformance(unittest.TestCase):
         self.assertEqual(roles, ["master-effect", "master-eq"])
         self.assertTrue(states[master["chain"][0]].state.startswith("oscairn-effects-1 org.oscairn.effects.dynamics\n1=1\n"))
         self.assertNotIn("common.mfx", [i["block"] for i in rep.items])
+
+    def test_classic_compressor_variation_is_built_and_reported_master_effect_is_not(self):
+        p = fx.part(2, "Lead")
+        fx.set_values(p, ("p2",), "part.p2", _={"Variation Send": 100})
+        perf = fx.performance(p)
+        fx.set_values(perf["common"], ("variation",), "common.variation", _={"Variation Type": effects.CLASSIC_COMPRESSOR})
+        fx.set_values(perf["common"], ("c1",), "common.c1", _={"Master Effect Switch": 1})
+        fx.set_values(perf["common"], ("mfx",), "common.mfx", _={"Master Effect Type": effects.CLASSIC_COMPRESSOR})
+        rep, doc, states, _ = self.convert(perf)
+        var = self.buses(doc)["Variation"]
+        self.assertTrue(states[var["chain"][0]].state.startswith("oscairn-effects-1 org.oscairn.effects.dynamics\n1=2\n"))
+        items = [(i["block"], i["param"], i["status"]) for i in rep.items]
+        self.assertIn(("common.variation", "Variation Type", "approximated"), items)
+        self.assertIn(("common.mfx", "Master Effect Type", "dropped"), items)
 
     def test_variation_delay_bus(self):
         p = fx.part(2, "Lead")
