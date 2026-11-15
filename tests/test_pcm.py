@@ -248,7 +248,7 @@ class Choice(Base):
         self.assertEqual(node["assets"], [])  # the plugin reports its dependencies, sample:<id> and waveform:<id>
         self.assertEqual([re.fullmatch(r"(Samples/[0-9a-f]{64}\.osp|Waveforms/[0-9a-f]{64}\.owf)", a) is not None for a in assets], [True] * 3)
         self.assertEqual([a.split("/")[0] for a in assets], ["Samples", "Samples", "Waveforms"])
-        self.assertEqual(node["plugin"]["version"], "0.9.1")
+        self.assertEqual(node["plugin"]["version"], "0.9.2")
 
     def test_a_build_with_its_own_contexts_gets_the_contexts_snapshot(self):
         _, ns, _, _ = self.convert(self.part(), contexts=True)
@@ -550,7 +550,7 @@ class TheEngine(Base):
         fx.set_values(p, ("ctrlbox", 0), "part.ctrlbox", Controller_Set_Switch=1, Controller_Set_Source=1, Controller_Set_Destination=57)
         self.assertEqual([(b["param"], b["fix"]) for b in self.convert(p, coverage=cov)[0].parts[0]["pcm_blocked"]],
                          [("plfo_dst1", "part LFO slot 1 left out (depth 0, its depth boxes too)")])
-        rep, ns, _, _ = self.convert(self.part(filter={"Filter Type": 13}), coverage=cov)  # DualLPF: still not built by 0.9.1
+        rep, ns, _, _ = self.convert(self.part(filter={"Filter Type": 13}), coverage=cov)  # DualLPF: still not built by 0.9.2
         self.assertEqual([(b["param"], b["value"], b["fix"]) for b in rep.parts[0]["pcm_blocked"]], [("fil_type", 13, "played as type 0 (low-pass)")])
         self.assertEqual(ns.plugin_id, pcm.PLUGIN_ID)
 
