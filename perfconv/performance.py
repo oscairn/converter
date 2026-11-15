@@ -4,7 +4,7 @@ import functools
 import os
 import sys
 
-from . import anx, arp, awm2, controls, effects, fmx, levels, oscairn, pcm, pfm, scenes, va
+from . import anx, arp, awm2, controls, effects, fm2, fmx, levels, oscairn, pcm, pfm, scenes, va
 from .report import APPROXIMATED, Block, DROPPED, TODO, Report, add
 
 # Performance offsets (common.c2) -> the Part offset they add to, those Oscairn Analog applies (anx.build).
@@ -62,22 +62,22 @@ RELEASED = {anx.PLUGIN_ID: "0.2.0", awm2.PLUGIN_ID: "0.6.0", va.PLUGIN_ID: "0.11
 # The plugin versions whose formats the converter writes, by series (0.x: a new minor version may
 # change them): --published takes the newest published release in its plugin's series.
 SUPPORTED = {fmx.PLUGIN_ID: "0.5", anx.PLUGIN_ID: "0.4", awm2.PLUGIN_ID: "0.8", arp.PLUGIN_ID: "0.1", va.PLUGIN_ID: "0.11.1",
-             pcm.PLUGIN_ID: "0.9.2",
+             pcm.PLUGIN_ID: "0.9.2", fm2.PLUGIN_ID: "0.1",
              effects.EQ: "0.1", effects.DELAY: "0.2", effects.DYNAMICS: effects.DYNAMICS_SERIES, effects.REVERB: "0.5",
              effects.TREMOLO_ROTARY: "0.2", effects.CHORUS: effects.CHORUS_SERIES,
              effects.AMP_CHAIN_PLUGIN: effects.AMP_CHAIN_SERIES}
 PLUGIN_FILES = {fmx.PLUGIN_ID: "oscairn-fm.clap", anx.PLUGIN_ID: "oscairn-analog.clap", arp.PLUGIN_ID: arp.PLUGIN_FILE,
-                va.PLUGIN_ID: va.PLUGIN_FILE, pcm.PLUGIN_ID: pcm.PLUGIN_FILE,
+                va.PLUGIN_ID: va.PLUGIN_FILE, pcm.PLUGIN_ID: pcm.PLUGIN_FILE, fm2.PLUGIN_ID: fm2.PLUGIN_FILE,
                 awm2.PLUGIN_ID: awm2.PLUGIN_FILE, effects.EQ: effects.PLUGIN_FILE,
                 effects.DELAY: effects.PLUGIN_FILE, effects.DYNAMICS: effects.PLUGIN_FILE, effects.REVERB: effects.PLUGIN_FILE,
                 effects.TREMOLO_ROTARY: effects.PLUGIN_FILE, effects.CHORUS: effects.PLUGIN_FILE,
                 effects.AMP_CHAIN_PLUGIN: effects.PLUGIN_FILE}
 ENGINE_NAMES = {fmx.PLUGIN_ID: "Octet", anx.PLUGIN_ID: "Oscairn Analog", awm2.PLUGIN_ID: "Oscairn Sampler", va.PLUGIN_ID: "Oscairn VA",
-                pcm.PLUGIN_ID: "Oscairn Sampler (preview)"}
+                pcm.PLUGIN_ID: "Oscairn Sampler (preview)", fm2.PLUGIN_ID: "Oscairn FM (preview)"}
 
 
 def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True, pack_samples=False, arp_only_when_on=False,
-            analog_engine="surge", va_coverage=None, sample_engine="sfizz", pcm_coverage=None, pcm_packs=None):
+            analog_engine="surge", va_coverage=None, sample_engine="sfizz", pcm_coverage=None, pcm_packs=None, fm_engine="fm", fm2_coverage=None):
     """Returns (report, performance (doc, node states) or None, [sound (doc, node states)],
     {archive path: bytes, or the file to copy} of the assets its nodes use). `arp_only_when_on`: a part whose
     arpeggio cannot sound as stored (arp.can_sound) gets no arpeggiator node. `arps`: an
@@ -88,7 +88,9 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
     CLI's default); `va_coverage`: va.Coverage, or any callable from a patch text to the engine's report, for "va". `sample_engine`: "pcm" (the CLI's default; every sample Part on org.oscairn.pcm, best effort:
     what it does not cover is left out and reported in the Part's `pcm_blocked`; a Part it cannot play is muted, the
     reason in `pcm_unplayable`) or "sfizz" (Oscairn Sampler); `pcm_coverage`: pcm.Coverage or a callable alike;
-    `pcm_packs`: the pcm.Packs that make the sample engine's samples."""
+    `pcm_packs`: the pcm.Packs that make the sample engine's samples. `fm_engine`: "fm" (every eight-operator FM Part on Octet,
+    org.oscairn.fm) or "fm2" (on org.oscairn.fm2: what the engine does not play is listed in the Part's report and in its
+    `fm2_blocked`); `fm2_coverage`: fm2.Coverage, or any callable from a sound text to the engine's report."""
     perf = pfm.read(data)
     c = perf["common"]
     name = pfm.decode(c["name"], "common.name") or os.path.basename(source)
@@ -209,7 +211,15 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
                 sec["pcm_unplayable"] = unplayable
             if p["engine"] == 0:
                 sec["pcm_host_missing"] = sorted({pcm.host_name(d) for _, d in pcm.host_missing(p, [*fx_switches, *send_map])})
-        if p["engine"] == 2:
+        if p["engine"] == 2 and fm_engine == "fm2":
+            values = fm2.convert(p["fmx"], pb, sec, portamento_master, offsets, perf_shift)
+            fm2_text = fm2.sound_text(values)
+            fm2.report_gaps(sec, fm2_coverage(fm2_text))
+            # the engine's parameters are not modulatable yet: a box has no target, and is reported
+            boxes = controls.Part(sec, p["ctrlbox"], p2, [], None, None, level_of, switches=fx_switches, sends=send_map)
+            ns = oscairn.NodeState(fm2.PLUGIN_ID, fm2.state(fm2_text, pname), pool=plugins.pooled(fm2.PLUGIN_ID), name=pname)
+            plugin_id = fm2.PLUGIN_ID
+        elif p["engine"] == 2:
             values = fmx.convert(p["fmx"], pb, sec, portamento_master, offsets, perf_shift)
             boxes = controls.Part(sec, p["ctrlbox"], p2, [pfm.decode(o["sw"], "fmx.opsw") for o in p["fmx"]["op"]],
                                   values, fmx.value_range, level_of, switches=fx_switches, sends=send_map)

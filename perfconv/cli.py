@@ -11,7 +11,7 @@ import shutil
 import sys
 import traceback
 
-from . import anx, arp, clapinfo, fmx, oscairn, pcm, performance, published, report, va
+from . import anx, arp, clapinfo, fm2, fmx, oscairn, pcm, performance, published, report, va
 from . import liveset, setlist, userwaves
 from .waves import Waves
 
@@ -141,6 +141,12 @@ def _main(argv=None):
     c.add_argument("--pcm-coverage", metavar="PCBENCH",
                    help="the engine's own coverage report: its pcbench, built from the source of the pinned org.oscairn.pcm "
                         "(default: $PERFCONV_PCBENCH, or pcbench on the PATH)")
+    c.add_argument("--fm-engine", choices=("fm", "fm2"), default="fm",
+                   help="what an eight-operator FM Part becomes: Octet (fm, the default) or org.oscairn.fm2 (fm2): what the engine "
+                        "does not play is listed in the report (fm2_blocked)")
+    c.add_argument("--fm2-coverage", metavar="FMBENCH",
+                   help="the engine's own coverage report for fm2: its fmbench, built from the source of the pinned org.oscairn.fm2 "
+                        "(default: $PERFCONV_FMBENCH, or fmbench on the PATH)")
     _v1_options(c)
     c.add_argument("--no-effects", action="store_true", help="leave effects out (reported), as for comparisons")
     c.add_argument("--pack-plugins", action="store_true",
@@ -194,6 +200,12 @@ def _main(argv=None):
         coverage = va.Coverage(tool)
     sample_coverage = _pcm_tool(args) if args.sample_engine == "pcm" else None
     packs = _packs(args) if args.sample_engine == "pcm" else None
+    fm_coverage = None
+    if args.fm_engine == "fm2":
+        tool = fm2.find_tool(args.fm2_coverage)
+        if not tool:
+            raise SystemExit("--fm-engine fm2 needs the engine's fmbench (--fm2-coverage, $PERFCONV_FMBENCH or the PATH)")
+        fm_coverage = fm2.Coverage(tool)
     files = inputs(args.inputs)[:args.limit]
     lives = []  # (resolved Live Set, source file)
     for path in args.liveset:
@@ -243,7 +255,8 @@ def _main(argv=None):
                                                                      pack_samples=args.sample_library or args.pack_samples,
                                                                      analog_engine=args.analog_engine, va_coverage=coverage,
                                                                      sample_engine=args.sample_engine, pcm_coverage=sample_coverage,
-                                                                     pcm_packs=packs)
+                                                                     pcm_packs=packs, fm_engine=args.fm_engine,
+                                                                     fm2_coverage=fm_coverage)
             for path, blob in assets.items():
                 sample = isinstance(blob, str) and not path.startswith((oscairn.SAMPLES, oscairn.WAVEFORMS))
                 target = (os.path.join(out, "sample-library", path.removeprefix("Assets/")) if sample and args.sample_library
