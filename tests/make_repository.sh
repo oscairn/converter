@@ -88,7 +88,7 @@ release org.oscairn.effects 0.1.0 null stable "" oscairn-effects.clap \
     --plugin org.oscairn.effects.chorus@0.2.2 Chorus --plugin org.oscairn.effects.amp-chain@0.2.0 "Amp Chain"
 
 # A plugin with a build for macos-arm64 only.
-PLATFORMS=macos-arm64 release org.oscairn.sampler 0.8.1 null stable "" oscairn-sampler.clap org.oscairn.sampler "Oscairn Sampler"
+PLATFORMS=macos-arm64 release org.oscairn.sfizz 0.8.1 null stable "" oscairn-sampler.clap org.oscairn.sfizz "Oscairn Sampler"
 
 python3 "$build_index" --repo "$repo" --oscairn-sign "$sign" --cache "$work/cache" --out "$work/site" --serial 1
 "$sign" file "$work/index.key" "$work/site/repository.json" "$work/site/repository.sig"

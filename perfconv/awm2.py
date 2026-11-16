@@ -1,4 +1,4 @@
-"""AWM2 and Drum Parts -> SFZ for Oscairn Sampler (org.oscairn.sampler, the sfizz fork's plan).
+"""AWM2 and Drum Parts -> SFZ for Oscairn Sampler (org.oscairn.sfizz, the sfizz fork's plan).
 
 One <group> per element (or drum key) with its waveform's regions clipped to the element's key
 and velocity range. Patches start with `<control> oscairn_profile=1`, under which the fork's
@@ -18,7 +18,7 @@ import os
 from . import controls, oscairn, pfm
 from .report import APPROXIMATED, Block, DROPPED, TODO, add
 
-PLUGIN_ID = "org.oscairn.sampler"
+PLUGIN_ID = "org.oscairn.sfizz"
 # XA Control values the fork's element selection decides (Legato, Cycle, Random, A.SW Off/1 On/2 On)
 SELECTED_XA = (1, 3, 4, 5, 6, 7)
 # The plugin's Assign Switch 1 and 2 parameters (CLAP IDs), which A.SW elements follow

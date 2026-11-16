@@ -78,7 +78,7 @@ class Base(unittest.TestCase):
         plugins = performance.Plugins(contexts={pcm.PLUGIN_ID: contexts})
         rep, (doc, states), _, assets = performance.convert(pfm.write(fx.performance(part)), "t.pfm", self.waves, plugins, None, None,
                                                             pack_samples=library, sample_engine=mode, pcm_coverage=coverage, pcm_packs=self.packs)
-        node = next((n for n in doc["nodes"] if n["plugin"]["id"] in (pcm.PLUGIN_ID, "org.oscairn.sampler")), None)
+        node = next((n for n in doc["nodes"] if n["plugin"]["id"] in (pcm.PLUGIN_ID, "org.oscairn.sfizz")), None)
         return rep, node and states[node["key"]], doc, assets
 
     def sound(self, part):
@@ -279,7 +279,7 @@ class Choice(Base):
         def never(text, store):
             raise AssertionError("asked")
         rep, ns, _, _ = self.convert(self.part(), mode="sfizz", coverage=never)
-        self.assertEqual(ns.plugin_id, "org.oscairn.sampler")
+        self.assertEqual(ns.plugin_id, "org.oscairn.sfizz")
         self.assertNotIn("pcm_blocked", rep.parts[0])
 
     def test_a_drum_part_is_muted_with_the_reason(self):

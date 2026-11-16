@@ -152,7 +152,7 @@ class Samples(Cli):
             self.assertEqual(manifest["files"][f"Assets/{h[:16]}/low.wav"], h)
             docs = [json.loads(z.read(i["path"] + ("/performance.json" if i["kind"] == "performance" else "/sound.json")))
                     for i in manifest["items"]]
-        sfizz = [n for d in docs for n in d["nodes"] if n["plugin"]["id"] == "org.oscairn.sampler"]
+        sfizz = [n for d in docs for n in d["nodes"] if n["plugin"]["id"] == "org.oscairn.sfizz"]
         self.assertEqual(len(sfizz), 4)  # both parts, in the Performance and in their Sounds
         self.assertTrue(all(n["assets"] == [ref] for n in sfizz))
 
@@ -175,7 +175,7 @@ class Samples(Cli):
             self.assertFalse([n for n in z.namelist() if n.startswith("Assets/")])
             docs = [json.loads(z.read(i["path"] + ("/performance.json" if i["kind"] == "performance" else "/sound.json")))
                     for i in manifest["items"]]
-        sfizz = [n for d in docs for n in d["nodes"] if n["plugin"]["id"] == "org.oscairn.sampler"]
+        sfizz = [n for d in docs for n in d["nodes"] if n["plugin"]["id"] == "org.oscairn.sfizz"]
         self.assertEqual(len(sfizz), 2)  # the part, in the Performance and in its Sound
         self.assertTrue(all(n["assets"] == [ref] for n in sfizz))
 
@@ -353,13 +353,13 @@ class Versions(Cli):
             with self.subTest(defines=defines):
                 plugins = os.path.join(self.tmp.name, "plugins")
                 shutil.rmtree(plugins, ignore_errors=True)
-                build_fake_clap(plugins, "oscairn-sampler.clap", 'ID="org.oscairn.sampler"', *defines)
+                build_fake_clap(plugins, "oscairn-sampler.clap", 'ID="org.oscairn.sfizz"', *defines)
                 self.write("400001-Performance.pfm", fx.performance(fx.part(0, "Piano")))
                 _, out = self.run_cli("--plugin-dir", plugins)
                 with zipfile.ZipFile(os.path.join(out, "Converted Performances.olib")) as z:
                     item = next(n for n in z.namelist() if n.endswith("/performance.json"))[:-len("performance.json")]
                     doc = json.loads(z.read(item + "performance.json"))
-                    key = next(n["key"] for n in doc["nodes"] if n["plugin"]["id"] == "org.oscairn.sampler")
+                    key = next(n["key"] for n in doc["nodes"] if n["plugin"]["id"] == "org.oscairn.sfizz")
                     snapshot = z.read(f"{item}nodes/{key}/snapshot")
                     state = z.read(f"{item}nodes/{key}/{'0/' if pooled else ''}state/state.clap")
                 self.assertEqual(snapshot.startswith(b"pool 1\n"), pooled)

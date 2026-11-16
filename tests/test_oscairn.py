@@ -89,7 +89,7 @@ class Documents(unittest.TestCase):
         from perfconv import performance, pfm
         from perfconv.waves import Waves
         from tests import fixtures as fx
-        builds = {"org.oscairn.fm": True, "org.oscairn.sampler": False}  # as builds might declare them
+        builds = {"org.oscairn.fm": True, "org.oscairn.sfizz": False}  # as builds might declare them
         for engine, plugins in [(e, p) for e in (0, 2, 3) for p in (performance.Plugins(), performance.Plugins(contexts=builds))]:
             p = fx.part(engine)
             if engine == 0:
@@ -104,14 +104,14 @@ class Documents(unittest.TestCase):
                 self.assertEqual(ns.pool, bool(instrument) and not native, (engine, pid))
                 if pid == "org.oscairn.fm":  # Octet hosts its own contexts: its snapshot, no pool
                     self.assertTrue(ns.state.startswith("oscairn-fm-contexts 2\n"))
-                if pid == "org.oscairn.sampler":  # pooled, each instance takes the plain state
+                if pid == "org.oscairn.sfizz":  # pooled, each instance takes the plain state
                     self.assertTrue(ns.state.startswith(b"oscairn-sampler-4\n" if ns.pool else b"oscairn-sampler-contexts-3\n"))
 
     def test_released_engines_without_a_build_here(self):
         # Octet, Oscairn Sampler and Oscairn Analog 0.2.0 host their own sound contexts
         from perfconv import performance
-        self.assertEqual({p: performance.Plugins().pooled(p) for p in ("org.oscairn.fm", "org.oscairn.sampler", "org.oscairn.analog")},
-                         {"org.oscairn.fm": False, "org.oscairn.sampler": False, "org.oscairn.analog": False})
+        self.assertEqual({p: performance.Plugins().pooled(p) for p in ("org.oscairn.fm", "org.oscairn.sfizz", "org.oscairn.analog")},
+                         {"org.oscairn.fm": False, "org.oscairn.sfizz": False, "org.oscairn.analog": False})
         self.assertEqual(performance.Plugins().version("org.oscairn.analog"), "0.2.0")
 
     def test_part_inputs_carry_the_voice_budget_fields(self):

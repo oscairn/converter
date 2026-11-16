@@ -337,8 +337,8 @@ class Published(unittest.TestCase):
     def test_a_platform_missing_from_a_package_is_refused(self):
         # the Sampler is published for macos-arm64 only
         with mock.patch("perfconv.oscairn._platform", lambda: "linux-arm64"):
-            with self.assertRaisesRegex(published.Unavailable, r"org\.oscairn\.sampler 0\.8\.1 .* has no linux-arm64 build .*published: macos-arm64"):
-                published.Plugins(self.repository()).version("org.oscairn.sampler")
+            with self.assertRaisesRegex(published.Unavailable, r"org\.oscairn\.sfizz 0\.8\.1 .* has no linux-arm64 build .*published: macos-arm64"):
+                published.Plugins(self.repository()).version("org.oscairn.sfizz")
         # a build the manifest lists but the pieces do not hold
         def edit(index, put, blobs):
             pieces(index, put, blobs, "org.oscairn.fm", "0.5.2", lambda ps: ps.remove(next(p for p in ps if p.get("platform") == "linux-arm64")))
@@ -346,7 +346,7 @@ class Published(unittest.TestCase):
             published.Plugins(self.remade(edit)).version("org.oscairn.fm")
         # packing carries the builds there are
         z, manifest, _ = self.archive(self.convert(fx.part(0), args=("--pack-published",)))
-        sampler = next(p for p in manifest["plugins"] if p["id"] == "org.oscairn.sampler")
+        sampler = next(p for p in manifest["plugins"] if p["id"] == "org.oscairn.sfizz")
         self.assertEqual([b["platform"] for b in sampler["builds"]], ["macos-arm64"])
 
     def test_the_library_names_the_repository_of_each_plugin_on_the_web(self):

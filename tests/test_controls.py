@@ -262,7 +262,7 @@ class OperatorLevel(unittest.TestCase):
         _, doc, _, sounds = convert(fx.performance(p))
         (c,) = doc["controls"]
         self.assertEqual(doc["assignments"], [{"control": "button:1", "kind": "control", "id": c["id"], "part": 1}])
-        node = next(n["key"] for n in doc["nodes"] if n["plugin"]["id"] == "org.oscairn.sampler")
+        node = next(n["key"] for n in doc["nodes"] if n["plugin"]["id"] == "org.oscairn.sfizz")
         (t,) = c["targets"]
         self.assertEqual((t["kind"], t["node"], t["param"], c["value"]), ("parameter", node, 2, 0.0))
         self.assertEqual((apply(t, 0.0), apply(t, 1.0)), (0.0, 1.0))
