@@ -1,4 +1,4 @@
-"""Sample Parts on org.oscairn.pcm (perfconv/pcm.py): the sound's tables, its text and binary forms, the states, the choice."""
+"""Sample Parts on org.oscairn.sampler (perfconv/pcm.py): the sound's tables, its text and binary forms, the states, the choice."""
 import base64
 import io
 import json
@@ -118,7 +118,7 @@ class Mapping(Base):
         snd, blockers, text = self.sound(p)
         self.assertEqual(blockers, [])
         lines = text.splitlines()
-        self.assertEqual(lines[0], "oscairn-pcm-sound/1")
+        self.assertEqual(lines[0], "oscairn-sampler-sound/1")
         self.assertEqual(lines[1], "part bend_up=12 vel_depth=80 knob2=1000")
         self.assertRegex(lines[2], r"^sample sample:[0-9a-f]{64}$")
         self.assertRegex(lines[3], r"^sample sample:[0-9a-f]{64}$")
@@ -136,7 +136,7 @@ class Mapping(Base):
         snd, _, _ = self.sound(p)
         refs = ["sample:" + self.packs.record(f)[0] for f in snd["files"]]
         b = pcm.blob(snd, refs)
-        self.assertEqual(b[:4], b"OPCM")
+        self.assertEqual(b[:4], b"OSMP")
         version, flags, size, crc = struct.unpack_from("<HHII", b, 4)
         self.assertEqual((version, flags, size, crc), (1, 0, len(b), zlib.crc32(b[16:])))
         samples, elements, regions, nparts = struct.unpack_from("<4H", b, 16)
@@ -234,26 +234,26 @@ class Choice(Base):
     def test_a_covered_part_goes_to_the_engine_with_its_samples_as_packs_and_its_multisample_as_a_waveform(self):
         rep, ns, doc, assets = self.convert(self.part())
         sec = rep.parts[0]
-        self.assertEqual((sec["target"], sec["pcm_blocked"]), ("Oscairn Sampler (preview)", []))
+        self.assertEqual((sec["target"], sec["pcm_blocked"]), ("Oscairn Sampler", []))
         self.assertEqual(ns.plugin_id, pcm.PLUGIN_ID)
         lines = ns.state.decode().split("\n")
-        self.assertEqual(lines[0], "oscairn-pcm-state 3")
+        self.assertEqual(lines[0], "oscairn-sampler-state 3")
         shell = lines[1].split(" ")
         self.assertEqual(shell[1:15], ["1", "0", "64"] + ["0.500488758"] * 8 + ["0", "0", "0"])
         self.assertEqual(shell[15:26], ["0"] * 11)
         self.assertEqual(shell[26:29], ["0", '""', '""'])  # the Output Bus (Main), then every reference is an id: no base asset
         blob = base64.b64decode(shell[29])
-        self.assertEqual((blob[:4], struct.unpack_from("<H", blob, 4)[0]), (b"OPCM", 1))  # sound format 1 is the only one
+        self.assertEqual((blob[:4], struct.unpack_from("<H", blob, 4)[0]), (b"OSMP", 1))  # sound format 1 is the only one
         node = doc["nodes"][0]
         self.assertEqual(node["assets"], [])  # the plugin reports its dependencies, sample:<id> and waveform:<id>
         self.assertEqual([re.fullmatch(r"(Samples/[0-9a-f]{64}\.osp|Waveforms/[0-9a-f]{64}\.owf)", a) is not None for a in assets], [True] * 3)
         self.assertEqual([a.split("/")[0] for a in assets], ["Samples", "Samples", "Waveforms"])
-        self.assertEqual(node["plugin"]["version"], "0.9.2")
+        self.assertEqual(node["plugin"]["version"], "0.9.4")
 
     def test_a_build_with_its_own_contexts_gets_the_contexts_snapshot(self):
         _, ns, _, _ = self.convert(self.part(), contexts=True)
         lines = ns.state.decode().split("\n")
-        self.assertEqual(lines[0], "oscairn-pcm-contexts/3")
+        self.assertEqual(lines[0], "oscairn-sampler-contexts/3")
         self.assertTrue(lines[1].startswith('1 "Keys" 1 0 64 0.5004887580871582 '))
         self.assertEqual(lines[2:], ["0"] * 7 + ["0 " * 16, ""])
 
@@ -263,7 +263,7 @@ class Choice(Base):
         rep, ns, _, _ = self.convert(p, coverage=lambda t, st: seen.append(t) or blocks()(t, st))
         sec = rep.parts[0]
         self.assertEqual(ns.plugin_id, pcm.PLUGIN_ID)
-        self.assertEqual(sec["target"], "Oscairn Sampler (preview)")
+        self.assertEqual(sec["target"], "Oscairn Sampler")
         self.assertIn("fil_type=1", seen[0])
         self.assertIn("fil_type=0", seen[1])  # played as the engine's low-pass type, and checked again
         self.assertEqual(len(seen), 2)
@@ -436,7 +436,7 @@ class Packed(Base):
         snd, _ = pcm.build(self.part(pitch={"Coarse Tune": 64 - 12, "Fine Tune": 63}, osc={"Note Limit Low": 30}), self.waves, {}, 0)
         pcm.to_v1(snd, self.waves, self.packs)
         lines = snd["text"].splitlines()
-        self.assertEqual(lines[0], "oscairn-pcm-sound/1")
+        self.assertEqual(lines[0], "oscairn-sampler-sound/1")
         self.assertRegex(lines[1], r"^waveform [0-9a-f]{64}$")
         e = dict(t.split("=") for t in lines[2].split()[1:])
         self.assertEqual({k: e.get(k) for k in ("waveform", "key_lo", "key_hi", "coarse", "fine")},
@@ -460,7 +460,7 @@ class Packed(Base):
         lines = snd["text"].splitlines()
         self.assertTrue(all(re.match(r"sample sample:[0-9a-f]{64}$", x) for x in lines if x.startswith("sample")))
         self.assertTrue(any(x.startswith("region") for x in lines))
-        self.assertNotIn("waveform", snd["text"].split("element", 1)[0].replace("oscairn-pcm-sound/1", ""))
+        self.assertNotIn("waveform", snd["text"].split("element", 1)[0].replace("oscairn-sampler-sound/1", ""))
         self.assertEqual([a.split("/")[0] for a, _ in snd["assets"]], ["Samples", "Samples"])
 
 
@@ -550,7 +550,7 @@ class TheEngine(Base):
         fx.set_values(p, ("ctrlbox", 0), "part.ctrlbox", Controller_Set_Switch=1, Controller_Set_Source=1, Controller_Set_Destination=57)
         self.assertEqual([(b["param"], b["fix"]) for b in self.convert(p, coverage=cov)[0].parts[0]["pcm_blocked"]],
                          [("plfo_dst1", "part LFO slot 1 left out (depth 0, its depth boxes too)")])
-        rep, ns, _, _ = self.convert(self.part(filter={"Filter Type": 13}), coverage=cov)  # DualLPF: still not built by 0.9.2
+        rep, ns, _, _ = self.convert(self.part(filter={"Filter Type": 13}), coverage=cov)  # DualLPF: still not built by 0.9.4
         self.assertEqual([(b["param"], b["value"], b["fix"]) for b in rep.parts[0]["pcm_blocked"]], [("fil_type", 13, "played as type 0 (low-pass)")])
         self.assertEqual(ns.plugin_id, pcm.PLUGIN_ID)
 
@@ -598,7 +598,7 @@ class TheEngine(Base):
         blob = base64.b64decode(lines[1].rsplit(" ", 1)[1])
         blob_text = pcm.choose("pcm", p, self.waves, {}, 0, cov, self.packs)[0]["text"]  # the same sound as text
         with_text = lines[0] + "\n" + lines[1].rsplit(" ", 1)[0] + " " + base64.b64encode(blob_text.encode()).decode() + "\n"
-        self.assertEqual(blob[:4], b"OPCM")
+        self.assertEqual(blob[:4], b"OSMP")
         for path, data in ((state, ns.state), (snapshot, snap.state), (text, with_text.encode()), (store, "\n".join(index).encode())):
             with open(path, "wb") as f:
                 f.write(data)

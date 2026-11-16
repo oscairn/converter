@@ -58,12 +58,12 @@ class Plugins:
 
 
 DEFAULT_VERSION = "0.1.0"  # for an engine whose build is not here, or not loadable on this machine
-RELEASED = {anx.PLUGIN_ID: "0.2.0", awm2.PLUGIN_ID: "0.6.0", va.PLUGIN_ID: "0.11.1", pcm.PLUGIN_ID: "0.9.2",
+RELEASED = {anx.PLUGIN_ID: "0.2.0", awm2.PLUGIN_ID: "0.6.0", va.PLUGIN_ID: "0.11.1", pcm.PLUGIN_ID: "0.9.4",
             fm2.PLUGIN_ID: "0.3.1"}  # engines whose current release is past DEFAULT_VERSION
 # The plugin versions whose formats the converter writes, by series (0.x: a new minor version may
 # change them): --published takes the newest published release in its plugin's series.
 SUPPORTED = {fmx.PLUGIN_ID: "0.5", anx.PLUGIN_ID: "0.4", awm2.PLUGIN_ID: "0.8", arp.PLUGIN_ID: "0.1", va.PLUGIN_ID: "0.11.1",
-             pcm.PLUGIN_ID: "0.9.2", fm2.PLUGIN_ID: "0.2",
+             pcm.PLUGIN_ID: "0.9.4", fm2.PLUGIN_ID: "0.2",
              effects.EQ: "0.1", effects.DELAY: "0.2", effects.DYNAMICS: effects.DYNAMICS_SERIES, effects.REVERB: "0.5",
              effects.TREMOLO_ROTARY: "0.2", effects.CHORUS: effects.CHORUS_SERIES,
              effects.AMP_CHAIN_PLUGIN: effects.AMP_CHAIN_SERIES}
@@ -74,7 +74,7 @@ PLUGIN_FILES = {fmx.PLUGIN_ID: "oscairn-fm.clap", anx.PLUGIN_ID: "oscairn-analog
                 effects.TREMOLO_ROTARY: effects.PLUGIN_FILE, effects.CHORUS: effects.PLUGIN_FILE,
                 effects.AMP_CHAIN_PLUGIN: effects.PLUGIN_FILE}
 ENGINE_NAMES = {fmx.PLUGIN_ID: "Octet", anx.PLUGIN_ID: "Oscairn Analog", awm2.PLUGIN_ID: "Oscairn Sampler", va.PLUGIN_ID: "Oscairn VA",
-                pcm.PLUGIN_ID: "Oscairn Sampler (preview)", fm2.PLUGIN_ID: "Oscairn FM (preview)"}
+                pcm.PLUGIN_ID: "Oscairn Sampler", fm2.PLUGIN_ID: "Oscairn FM (preview)"}
 
 
 def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True, pack_samples=False, arp_only_when_on=False,
@@ -86,7 +86,7 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
     out (reported), for comparisons. `pack_samples`: sample Parts' samples become assets (of the
     asset library it names, when a string). `analog_engine`: "surge" (every AN-X Part on Oscairn Analog) or "va" (every
     AN-X Part on Oscairn VA, best effort: what it does not cover is neutralised and listed in the Part's `va_blocked`; the
-    CLI's default); `va_coverage`: va.Coverage, or any callable from a patch text to the engine's report, for "va". `sample_engine`: "pcm" (the CLI's default; every sample Part on org.oscairn.pcm, best effort:
+    CLI's default); `va_coverage`: va.Coverage, or any callable from a patch text to the engine's report, for "va". `sample_engine`: "pcm" (the CLI's default; every sample Part on org.oscairn.sampler, best effort:
     what it does not cover is left out and reported in the Part's `pcm_blocked`; a Part it cannot play is muted, the
     reason in `pcm_unplayable`) or "sfizz" (Oscairn Sampler); `pcm_coverage`: pcm.Coverage or a callable alike;
     `pcm_packs`: the pcm.Packs that make the sample engine's samples. `fm_engine`: "fm" (every eight-operator FM Part on Octet,

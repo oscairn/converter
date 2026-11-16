@@ -1,4 +1,4 @@
-"""AWM2 Part -> the sample engine's sound (org.oscairn.pcm), where the engine covers everything the Part uses.
+"""AWM2 Part -> the sample engine's sound (org.oscairn.sampler), where the engine covers everything the Part uses.
 
 The sound (the engine's docs/sound-format.md, v1) is the Part's elements in their raw units, each playing the wave
 provider's key banks as a waveform (or, where that cannot be, explicit regions), and the samples as references to
@@ -35,10 +35,10 @@ import zlib
 
 from . import awm2, oscairn, pfm
 
-PLUGIN_ID = "org.oscairn.pcm"
-PLUGIN_FILE = "oscairn-pcm.clap"
+PLUGIN_ID = "org.oscairn.sampler"
+PLUGIN_FILE = "oscairn-sampler.clap"
 CONTEXTS = 8  # the plugin's sound contexts: its snapshot has a line for each
-HEADER, SNAPSHOT = "oscairn-pcm-state 3", "oscairn-pcm-contexts/3"
+HEADER, SNAPSHOT = "oscairn-sampler-state 3", "oscairn-sampler-contexts/3"
 POLYPHONY = 64  # the shell's default
 DESTINATIONS = 11  # parameters 14-24, the box destinations: offsets, 0 here
 MOD_WHEEL, ELFO = 1, {64: "elfo_pitch_ratio", 65: "elfo_amp_ratio"}  # the mod wheel's element LFO boxes are element ratios
@@ -304,11 +304,11 @@ def _c2(x):
 
 
 def text(sound, refs):
-    """The sound's text form (`oscairn-pcm-sound/1`): the values away from the engine's defaults, the samples by `refs`,
+    """The sound's text form (`oscairn-sampler-sound/1`): the values away from the engine's defaults, the samples by `refs`,
     then the waveform ids (`sound["waveform_ids"]`)."""
     def named(vals, table):
         return " ".join(f"{pid}={vals[pid]}" for pid in table if pid in vals and vals[pid] != table[pid][3])
-    out = ["oscairn-pcm-sound/1"]
+    out = ["oscairn-sampler-sound/1"]
     if named(sound["part"], PART):
         out.append("part " + named(sound["part"], PART))
     out += ["sample " + r for r in refs]
@@ -323,7 +323,7 @@ def text(sound, refs):
 
 
 def blob(sound, refs):
-    """The sound's binary form (the engine's docs/sound-format.md: "OPCM", version 1, size, CRC-32, the tables)."""
+    """The sound's binary form (the engine's docs/sound-format.md: "OSMP", version 1, size, CRC-32, the tables)."""
     part = [sound["part"].get(pid, row[3]) for pid, row in PART.items()]
     body = struct.pack("<4H", len(refs), len(sound["elements"]), len(sound["regions"]), len(part)) + struct.pack(f"<{len(part)}h", *part)
     for r in refs:
@@ -337,7 +337,7 @@ def blob(sound, refs):
                             r["element"], r["sample"], r["tune"], r["level"], r["pan"], 0, start, end)
     wids = sound.get("waveform_ids", ())
     body += struct.pack("<H", len(wids)) + b"".join(bytes.fromhex(w) for w in wids)
-    return b"OPCM" + struct.pack("<HHII", 1, 0, 16 + len(body), zlib.crc32(body)) + body
+    return b"OSMP" + struct.pack("<HHII", 1, 0, 16 + len(body), zlib.crc32(body)) + body
 
 
 _CRC32C = [0] * 256

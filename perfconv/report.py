@@ -101,7 +101,7 @@ def summary(reports):
     errors = []
     fm2_boxes = {"played": Counter(), "not_played": Counter()}  # Oscairn FM's boxes, by destination number
     va_blocked, va_parts = Counter(), []  # features neutralised for Oscairn VA; each VA Part's count of them
-    pcm, host, mute, v1 = [], [], [], []  # each sample Part's reasons for org.oscairn.pcm (none: covered), missing host targets, why muted
+    pcm, host, mute, v1 = [], [], [], []  # each sample Part's reasons for org.oscairn.sampler (none: covered), missing host targets, why muted
     for r in reports:
         if r.error:
             errors.append({"source": r.source, "error": r.error})
@@ -157,7 +157,7 @@ def pcm_reason(b):
 
 
 def pcm_summary(parts, host=(), mute=()):
-    """Coverage of sample Parts by org.oscairn.pcm from each Part's set of reasons: parts covered, then each reason with the
+    """Coverage of sample Parts by org.oscairn.sampler from each Part's set of reasons: parts covered, then each reason with the
     parts it blocks and the parts it alone blocks (covered if it were built), the commonest exact combinations, and the
     host targets the converter lacks (`host`: each Part's names) with the parts they affect; `mute`: why each Part is muted
     (None: it plays), counted by class, the rest of the uncovered parts being best effort."""
@@ -175,7 +175,7 @@ def pcm_summary(parts, host=(), mute=()):
 
 def pcm_summary_text(s, top=25):
     muted = sum(n for _, n in s.get("unplayable", ()))
-    lines = [f"Sample parts on org.oscairn.pcm: {s['covered']} / {s['parts']} fully covered, {s['parts'] - s['covered'] - muted} best effort, "
+    lines = [f"Sample parts on org.oscairn.sampler: {s['covered']} / {s['parts']} fully covered, {s['parts'] - s['covered'] - muted} best effort, "
              f"{muted} muted (boxes on host destinations do not count against the engine; those without a host target yet are under "
              "'host targets missing')"]
     lines += [f"  muted: {n:6}  {k}" for k, n in s.get("unplayable", ())]

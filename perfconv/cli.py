@@ -135,11 +135,11 @@ def _main(argv=None):
                    help="the engine's own coverage report for va: its vcbench, built from the source of the pinned Oscairn VA "
                         "(default: $PERFCONV_VCBENCH, or vcbench on the PATH)")
     c.add_argument("--sample-engine", choices=("pcm", "sfizz"), default="pcm",
-                   help="what an AWM2 or drum Part becomes: org.oscairn.pcm (pcm, the default), best effort: what the engine does not "
+                   help="what an AWM2 or drum Part becomes: org.oscairn.sampler (pcm, the default), best effort: what the engine does not "
                         "cover is left out and listed in the report (pcm_blocked), a Part it cannot play is muted (pcm_unplayable); "
                         "or Oscairn Sampler (sfizz)")
     c.add_argument("--pcm-coverage", metavar="PCBENCH",
-                   help="the engine's own coverage report: its pcbench, built from the source of the pinned org.oscairn.pcm "
+                   help="the engine's own coverage report: its pcbench, built from the source of the pinned org.oscairn.sampler "
                         "(default: $PERFCONV_PCBENCH, or pcbench on the PATH)")
     c.add_argument("--fm-engine", choices=("fm", "fm2"), default="fm",
                    help="what an eight-operator FM Part becomes: Octet (fm, the default) or org.oscairn.fm2 (fm2): what the engine "
@@ -167,7 +167,7 @@ def _main(argv=None):
     c.add_argument("--liveset-include-presets", action="store_true",
                    help="also convert and include the factory presets a Live Set uses (default: those slots become "
                         "placeholders). Factory content: an archive made with this must never be shared")
-    pc = sub.add_parser("pcm-coverage", help="count the sample Parts org.oscairn.pcm covers and rank what blocks the rest")
+    pc = sub.add_parser("pcm-coverage", help="count the sample Parts org.oscairn.sampler covers and rank what blocks the rest")
     pc.add_argument("inputs", nargs="+", help=".pfm files, folders, `factory` or `user`, or @FILE: a list of .pfm paths, one a line")
     pc.add_argument("--pcm-coverage", metavar="PCBENCH", help="the engine's pcbench (default: $PERFCONV_PCBENCH, or pcbench on the PATH)")
     pc.add_argument("--waves", help="preset wave provider, as for convert")

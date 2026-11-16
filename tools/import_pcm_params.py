@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Copies the parameter lists of the sample engine (org.oscairn.pcm) into perfconv/pcm_params.json.
+"""Copies the parameter lists of the sample engine (org.oscairn.sampler) into perfconv/pcm_params.json.
 
 The lists are the engine's core/params.inc (element parameters) and core/partparams.inc (part parameters):
 X(enum, "id", min, max, default). The converter needs the ids (the sound's text form names parameters by them),
