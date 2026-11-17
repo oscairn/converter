@@ -2,6 +2,7 @@
 its report."""
 import functools
 import os
+import re
 import sys
 
 from . import anx, arp, awm2, controls, effects, fm2, fmx, levels, oscairn, pcm, pfm, scenes, va
@@ -75,6 +76,8 @@ PLUGIN_FILES = {fmx.PLUGIN_ID: "oscairn-fm.clap", anx.PLUGIN_ID: "oscairn-analog
                 effects.AMP_CHAIN_PLUGIN: effects.PLUGIN_FILE}
 ENGINE_NAMES = {fmx.PLUGIN_ID: "Octet", anx.PLUGIN_ID: "Oscairn Analog", awm2.PLUGIN_ID: "Oscairn Sampler", va.PLUGIN_ID: "Oscairn VA",
                 pcm.PLUGIN_ID: "Oscairn Sampler", fm2.PLUGIN_ID: "Oscairn FM (preview)"}
+# a source engine's name as a Part name's suffix (the source's init Parts carry one): never written into a name
+SOURCE_ENGINE_SUFFIX = re.compile(r"\s*\((?:%s)\)\s*$" % "|".join(re.escape(pfm.ENGINES[e]) for e in (0, 2, 3)))
 
 
 def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True, pack_samples=False, arp_only_when_on=False,
@@ -150,7 +153,10 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
         engine = pfm.ENGINES.get(p["engine"], str(p["engine"]))
         if p["engine"] == 255:
             continue
-        pname = pfm.decode(p["name"], "part.name") or f"Part {index + 1}"
+        pname = pfm.decode(p["name"], "part.name")
+        # named by its own name without the source engine's; by Oscairn's engine when nothing else is left
+        pname = SOURCE_ENGINE_SUFFIX.sub("", pname) or (
+            {2: "FM", 3: "VA" if analog_engine == "va" else "Analog"}.get(p["engine"], "Sampler") if pname else f"Part {index + 1}")
         sec = rep.part(index, pname, engine)
         pb = {k: Block(sec, "part." + k, p[k]) for k in ("p1", "p2", "p3", "lfo", "zone", "keyctrl", "arp")}
         p1, p2, p3 = pb["p1"], pb["p2"], pb["p3"]

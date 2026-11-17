@@ -99,6 +99,20 @@ class Zones(unittest.TestCase):
         self.assertFalse([i for p in rep.parts for i in p["items"] if i["param"].startswith("Zone ")])
 
 
+class Names(unittest.TestCase):
+    def test_no_name_carries_the_source_engine(self):
+        from perfconv import performance
+        from perfconv.waves import Waves
+        suffixed, bare = fx.part(3, f"Init Normal ({pfm.ENGINES[3]})"), fx.part(3, f"({pfm.ENGINES[3]})")
+        rep, (doc, _), sounds, _ = performance.convert(pfm.write(fx.performance(suffixed, bare)), "x.pfm", Waves(None, None, []),
+                                                       performance.Plugins(), None)
+        instruments = [p for p in doc["parts"] if p["input"]["kind"] != "bus"]
+        self.assertEqual([p["name"] for p in instruments], ["Init Normal", "Analog"])
+        self.assertEqual([doc["nodes"][int(p["chain"][0].split("-")[1]) - 1]["name"] for p in instruments], ["Init Normal", "Analog"])
+        self.assertEqual([s["info"]["name"] for s, _ in sounds], ["Init Normal", "Analog"])
+        self.assertEqual([p["name"] for p in rep.parts], ["Init Normal", "Analog"])
+
+
 class Receive(unittest.TestCase):
     convert = Zones.convert
 
