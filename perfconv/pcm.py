@@ -578,7 +578,8 @@ def choose(mode, p, waves, offsets, portamento_master, coverage, packs):
                        "fix": "the part is muted", "status": DROPPED}], "a drum kit (no drum-kit form in the engine's sound format)"
     snd, blockers = build(p, waves, offsets, portamento_master)
     with tempfile.TemporaryDirectory() as store:
-        for attempt in range(3):
+        attempt = 0
+        while True:  # a round whose only gap is the region one drops an element and is not counted, so it ends with the elements
             if not snd["regions"]:
                 return None, blockers, "no element can play"
             snd["v1_findings"] = to_v1(snd, waves, packs)
@@ -601,4 +602,5 @@ def choose(mode, p, waves, offsets, portamento_master, coverage, packs):
                 raise RuntimeError("the engine does not take the converter's sound: " + "; ".join(f"{g['param']}={g['value']} ({g['why']})" for g in gaps))
             fix(snd, gaps)
             blockers += gaps
+            attempt += any(g["param"] != "region" for g in gaps)
     return snd, blockers, None

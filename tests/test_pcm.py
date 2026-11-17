@@ -250,6 +250,17 @@ class Choice(Base):
         self.assertEqual([a.split("/")[0] for a in assets], ["Samples", "Samples", "Waveforms"])
         self.assertEqual(node["plugin"]["version"], "0.9.5")
 
+    def test_too_many_layers_on_a_note_drop_elements_until_the_engine_takes_the_sound(self):
+        p = fx.part(0, "Keys", elements=12)
+        for i in range(12):
+            fx.set_values(p, ("elements", i, "osc"), "el.osc", Wave_Select=0, Wave_Number=6)
+            fx.set_values(p, ("elements", i, "e1"), "el.e1", Element_Switch=1)
+        layers = lambda text, store: [{"param": "region", "value": 0, "why": "a note starts more regions than a note may"}] \
+            if text.count("\nelement ") > 4 else []  # noqa: E731
+        snd, blockers, why = pcm.choose("pcm", p, self.waves, {}, 0, layers, self.packs)
+        self.assertEqual((snd["text"].count("\nelement "), why), (4, None))
+        self.assertEqual([b["fix"] for b in blockers], [f"element {n} left out" for n in range(12, 4, -1)])
+
     def test_a_build_with_its_own_contexts_gets_the_contexts_snapshot(self):
         _, ns, _, _ = self.convert(self.part(), contexts=True)
         lines = ns.state.decode().split("\n")
