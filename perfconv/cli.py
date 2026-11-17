@@ -109,6 +109,9 @@ def _main(argv=None):
                         "ID and version: the newest the converter supports, or the one --plugin-version pins")
     c.add_argument("--pack-published", action="store_true",
                    help="as --published, and carry every platform's published, signed build in the archive")
+    c.add_argument("--no-carry", action="append", default=[], metavar="PACKAGE",
+                   help="with --pack-published: leave this package's builds out of the archive and name its plugins as "
+                        "--published does, for the device to take from its repository (repeatable)")
     c.add_argument("--repository", default=published.OFFICIAL, metavar="ADDRESS",
                    help="the package repository, in RFC 0031's form with releases in pieces: an https:// address or a "
                         "folder of the same layout (default: Oscairn's official one)")
@@ -234,6 +237,8 @@ def _main(argv=None):
         if skipped:
             print(f"user waveforms: {len(skipped)} compressed keybanks left out (they need a decoder)", file=sys.stderr)
     waves = Waves(args.waves, args.user_waves, indexes)
+    if args.no_carry and not args.pack_published:
+        ap.error("--no-carry goes with --pack-published")
     if args.plugin_dir or args.pack_plugins:
         if args.published or args.pack_published:
             ap.error("--plugin-dir and --pack-plugins (local builds, for testing) go with neither --published nor --pack-published")
@@ -243,7 +248,7 @@ def _main(argv=None):
         plugins = performance.Plugins(found, versions, packed=args.pack_plugins, contexts=contexts, outputs=outputs)
     else:
         plugins = published.Plugins(published.Repository(args.repository, args.repository_key, args.package_cache),
-                                    pins(args.plugin_version))
+                                    pins(args.plugin_version), no_carry=args.no_carry)
     arps = None if args.no_arps else arp.Library(args.factory_arps, args.user_arps)
     reports, items, made, packs_used = [], [], {}, {}  # packs_used: item path -> its Samples/ and Waveforms/ files in order
     for n, f in enumerate(files, 1):

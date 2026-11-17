@@ -332,9 +332,10 @@ class Plugins(performance.Plugins):
     """performance.Plugins from a repository: each plugin's release chosen when a node first
     needs it (`pins`: {plugin ID: version})."""
 
-    def __init__(self, repository, pins=None):
+    def __init__(self, repository, pins=None, no_carry=()):
         super().__init__(packed=True)
         self.repository, self.pins, self.chosen = repository, dict(pins or {}), {}
+        self.no_carry = frozenset(no_carry)  # package IDs `packer` leaves out: named as when not carried
 
     def _need(self, plugin_id):
         if plugin_id in self.chosen:
@@ -418,11 +419,12 @@ class Plugins(performance.Plugins):
     def packer(self, used):
         """write_archive's plugins for `used` ({(format, ID, version)}): each plugin's published
         builds, every platform, with their signatures, at their published paths; and each
-        package's license texts and source under Licenses/<package ID>/."""
+        package's license texts and source under Licenses/<package ID>/. A package in `no_carry` is left out: its
+        nodes, lock entries and repository hints stay as without packing."""
         plugins, files = [], {}
         for fmt, pid, version in sorted(used):
             c = self.chosen.get(pid)
-            if fmt != "clap" or not c or c.entry["version"] != version:
+            if fmt != "clap" or not c or c.entry["version"] != version or c.package["id"] in self.no_carry:
                 continue
             plugins.append(dict(c.entry))
             for b in c.entry["builds"]:

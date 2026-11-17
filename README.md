@@ -60,6 +60,7 @@ user performances; any `.pfm` files or folders of them work too. Options:
 | `--user-content [DIR]` | Read user and library waveforms from the instrument plugin's content folder (its default macOS folder if none given) into `DIR/userwaves` and use them; 16-bit linear samples only, compressed ones are reported |
 | `--published` | The default: each plugin is the published, signed release from the package repository, named by plugin ID and version ([Plugins](#plugins)) |
 | `--pack-published` | As `--published`, and the archive carries every platform's published build of each plugin used, with its publisher's signatures, for offline installs |
+| `--no-carry PACKAGE` | With `--pack-published`: leave this package's builds (and its license texts) out of the archive; its plugins are named exactly as `--published` names them (nodes, lock, repository hints), for the device to take from its repository (repeatable) |
 | `--plugin-version ID=VERSION` | Pin a plugin's published version (repeatable; the plugin's own version, such as `org.oscairn.effects.reverb=0.5.2`). With local builds: the version of one not found or not loadable here |
 | `--repository ADDRESS` | The package repository, releases in pieces (RFC 0031): an `https://` address or a folder in the same layout (default `https://packages.oscairn.org`) |
 | `--repository-key HEX` | The repository's root key, trusted (default: the official repository's, `6a7eceba...0841`) |

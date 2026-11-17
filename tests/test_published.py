@@ -211,6 +211,20 @@ class Published(unittest.TestCase):
         self.assertEqual(z.read("Licenses/org.oscairn.fm/SOURCE"), b"https://example.invalid/src v0.5.2\n")
         self.assertTrue(all(n["plugin"]["pathHint"] == n["plugin"]["pathHint"].rsplit("/", 1)[-1] for n in doc["nodes"]))
 
+    def test_a_package_left_out_of_the_carried_builds_is_named_as_when_not_carried(self):
+        _, plain, plain_doc = self.archive(self.convert(fx.part(2, "FM"), args=("--published",)))
+        _, packed, _ = self.archive(self.convert(fx.part(2, "FM"), args=("--pack-published",)))
+        z, manifest, doc = self.archive(self.convert(fx.part(2, "FM"), args=("--pack-published", "--no-carry", "org.oscairn.fm")))
+        carried = {p["id"] for p in packed["plugins"]}
+        self.assertIn("org.oscairn.fm", carried)
+        self.assertTrue(carried - {"org.oscairn.fm"})  # the others stay carried
+        self.assertEqual(manifest["plugins"], [p for p in packed["plugins"] if p["id"] != "org.oscairn.fm"])
+        self.assertFalse([n for n in z.namelist() if "org.oscairn.fm@" in n or n.startswith("Licenses/org.oscairn.fm/")])
+        self.assertEqual((doc["nodes"], doc["lock"]), (plain_doc["nodes"], plain_doc["lock"]))
+        self.assertEqual(manifest.get("pluginRepositories"), plain.get("pluginRepositories"))
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            self.convert(fx.part(2, "FM"), args=("--no-carry", "org.oscairn.fm"))
+
     def remade(self, edit=None, revocations=None):
         dest = os.path.join(self.tmp.name, f"remade{len(os.listdir(self.tmp.name))}")
         return self.repository(root_key=ROOT[3], address=remake(dest, edit, revocations))
