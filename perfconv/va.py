@@ -44,7 +44,7 @@ HELD = ("Part Volume", "Part Pan", "Part Velocity Limit Low", "Part Velocity Lim
 _AT = re.compile(r" Switch @(\d+)")  # the converter's name for an oscillator's controller sets 10-31
 
 
-def values(a, p, portamento_master, offsets=None):
+def values(a, p, portamento_master, offsets=None, key_assign="single"):
     """{engine parameter name: (value, block, key)} for every parameter of the engine the Part's blocks hold
     (`a`: its AN-X engine data, `p`: the part record); the Part Volume boxes are switched off, as the Part's level
     holds them. `offsets`: {Part offset key: the Performance's offset, value - 64}, folded into the Part's own offset
@@ -70,6 +70,8 @@ def values(a, p, portamento_master, offsets=None):
         take(f"Box{n} ", raw, "part.ctrlbox")
         if out[f"Box{n} Controller Set Destination"][0] == PART_VOLUME:
             out[f"Box{n} Controller Set Switch"] = (0, "part.ctrlbox", "Controller Set Switch")
+    if key_assign == "single":  # 0 single, 1 multi, as in the source
+        out["Part Key Assign Mode"] = (0, "part.p1", "Key Assign Mode")
     for key, n in (offsets or {}).items():
         name = "Part " + key
         if n and name in out and name in PARAMS:
@@ -154,13 +156,13 @@ def find_tool(explicit=None):
     return explicit or os.environ.get("PERFCONV_VCBENCH") or shutil.which("vcbench")
 
 
-def choose(mode, a, p, portamento_master, coverage, offsets=None):
+def choose(mode, a, p, portamento_master, coverage, offsets=None, key_assign="single"):
     """(patch text or None, blockers, values): the Part on Oscairn VA unless `mode` is "surge". Best effort ("va"): what the
     engine does not cover is neutralised (fix) and listed in the blockers with what was done (none: fully covered).
     `coverage`: a callable as Coverage; a patch the engine refuses to read raises there (a converter bug)."""
     if mode == "surge":
         return None, [], {}
-    vals = values(a, p, portamento_master, offsets)
+    vals = values(a, p, portamento_master, offsets, key_assign)
     blockers = []
     for n in patch_text(vals)[1]:
         v, block, key = vals[n]

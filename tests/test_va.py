@@ -88,6 +88,18 @@ class Forms(unittest.TestCase):
 
 
 class Choice(unittest.TestCase):
+    def test_key_assign_is_written_as_single_by_default_and_reported_for_multi(self):
+        for mode in (0, 1):
+            p = analog()
+            fx.set_values(p, ("p1",), "part.p1", Key_Assign_Mode=mode)
+            rep, ns, _ = convert(p)
+            self.assertEqual(patch_of(ns.state)["PartKeyAssignMode"], "0")
+            items = [i for i in rep.parts[0]["items"] if i["param"] == "Key Assign Mode"]
+            self.assertEqual([i["status"] for i in items], ["approximated"] if mode else [])
+            rep, ns, _ = convert(p, key_assign="source")
+            self.assertEqual(patch_of(ns.state).get("PartKeyAssignMode", "1"), str(mode))
+            self.assertEqual([i for i in rep.parts[0]["items"] if i["param"] == "Key Assign Mode"], [])
+
     def test_a_covered_part_goes_to_va_with_its_patch_in_the_engines_state(self):
         p = analog(Amplitude_Level=300, Voltage_Drift=0)
         fx.set_values(p, ("p2",), "part.p2", Volume=90, Pan=20)

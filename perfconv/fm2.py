@@ -163,7 +163,7 @@ def _apply(values, block, names, offsets, prefix=""):
         values[prefix + name] = block[key] - (0 if name in STORED else offsets.get(key, 0))  # stored as is: what fmx does not map
 
 
-def convert(f, pb, section, portamento_master, offsets=None, note_shift=0, boxes=()):
+def convert(f, pb, section, portamento_master, offsets=None, note_shift=0, boxes=(), key_assign="single"):
     """{engine name: value} for the Part (`f`: its FM-X engine data, `pb`: its part blocks, as fmx.convert; `boxes`:
     engine_boxes(p)). Reads every
     field fmx reads, and the controller sets, sensitivities and micro tuning it leaves out; the boxes by the engine's raw
@@ -191,7 +191,8 @@ def convert(f, pb, section, portamento_master, offsets=None, note_shift=0, boxes
                 values[f"op{n}.slfo_box{key[8]}"] = sw[key]
         sw.finish()
     p1 = pb["p1"]
-    values["mono_poly"], values["key_assign"] = p1["Mono/Poly Mode"], p1["Key Assign Mode"]
+    values["mono_poly"], source_assign = p1["Mono/Poly Mode"], p1["Key Assign Mode"]
+    values["key_assign"] = source_assign if key_assign == "source" else 0  # both 0 single, 1 multi
     values["portamento"] = 1 if (p1["Portamento Switch"] and portamento_master) else 0  # both switches, as fmx
     values["slfo_tempo_sync"] = p1["LFO Tempo Sync"]
     _apply(values, pb["p2"], PART_P2, _OFFSETS["p2"])

@@ -87,6 +87,12 @@ ENGINE_NAMES = {fmx.PLUGIN_ID: "Octet", anx.PLUGIN_ID: "Oscairn Analog", awm2.PL
 SOURCE_ENGINE_SUFFIX = re.compile(r"\s*\((?:%s)\)\s*$" % "|".join(re.escape(pfm.ENGINES[e]) for e in (0, 2, 3)))
 
 
+def report_key_assign(sec, p1, key_assign):
+    if key_assign == "single" and p1.peek("Key Assign Mode") == 1:
+        add(sec, APPROXIMATED, "part.p1", "Key Assign Mode", "the source says Multi; written as Single so a re-struck key "
+            "ends the earlier note (--key-assign source keeps the source's value)", 1)
+
+
 def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True, pack_samples=False, arp_only_when_on=False,
             analog_engine="surge", va_coverage=None, sample_engine="sfizz", pcm_coverage=None, pcm_packs=None, fm_engine="fm", fm2_coverage=None, key_assign="single"):
     """Returns (report, performance (doc, node states) or None, [sound (doc, node states)],
@@ -102,8 +108,8 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
     `pcm_packs`: the pcm.Packs that make the sample engine's samples. `fm_engine`: "fm" (every eight-operator FM Part on Octet,
     org.oscairn.fm-dexed) or "fm2" (the CLI's default; on Oscairn FM, org.oscairn.fm: what the engine does not play is listed in the Part's report and in its
     `fm2_blocked`); `fm2_coverage`: fm2.Coverage, or any callable from a sound text to the engine's report.
-    `key_assign`: "single" (the CLI's default) writes every sample Part's Key Assign as Single and reports a source Multi
-    as approximated; "source" carries the source's value. Oscairn VA and FM Parts always carry the source's."""
+    `key_assign`: "single" (the CLI's default) writes every sample, Oscairn VA and Oscairn FM Part's Key Assign as Single
+    and reports a source Multi as approximated; "source" carries the source's value."""
     perf = pfm.read(data)
     c = perf["common"]
     name = pfm.decode(c["name"], "common.name") or os.path.basename(source)
@@ -229,7 +235,8 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
                 sec["pcm_host_missing"] = sorted({pcm.host_name(d) for _, d in pcm.host_missing(p, [*fx_switches, *send_map])})
         if p["engine"] == 2 and fm_engine == "fm2":
             taken = fm2.engine_boxes(p)  # the boxes in the sound; their parameter sources are the plugin's parameters
-            values = fm2.convert(p["fmx"], pb, sec, portamento_master, offsets, perf_shift, taken)
+            values = fm2.convert(p["fmx"], pb, sec, portamento_master, offsets, perf_shift, taken, key_assign)
+            report_key_assign(sec, p1, key_assign)
             fm2_text = fm2.sound_text(values)
             fm2.report_gaps(sec, fm2_coverage(fm2_text), taken)
             boxes = controls.Part(sec, p["ctrlbox"], p2, [], None, None, level_of, switches=fx_switches, sends=send_map,
@@ -251,8 +258,9 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
             # Octet holds these Part values itself (fmx.PART_P2/P3); the rest is Performance-level.
         elif p["engine"] == 3:
             va_text, blocked, vals = va.choose(analog_engine, p["anx"], p, portamento_master, va_coverage,
-                                                {k: offsets[k] for k in fmx.COMMON_OFFSETS.values()})
+                                                {k: offsets[k] for k in fmx.COMMON_OFFSETS.values()}, key_assign)
             if va_text is not None:
+                report_key_assign(sec, p1, key_assign)
                 sec["va_blocked"] = blocked  # empty: fully covered
                 for b in blocked:  # best effort: what was neutralised, and why
                     add(sec, b["status"], "va", b["param"], f"{b['why']}; {b['fix']}", b["value"])
@@ -298,9 +306,7 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
         elif pcm_sound is not None:
             for b in blocked:  # the report is the to-do list: what was left out or approximated, and why
                 add(sec, b["status"], f"pcm.el[{b['number']}]" if "number" in b else "pcm", b["param"], f"{b['why']}; {b['fix']}", b["value"])
-            if key_assign == "single" and p1.peek("Key Assign Mode") == 1:
-                add(sec, APPROXIMATED, "part.p1", "Key Assign Mode", "the source says Multi; written as Single so a re-struck key "
-                    "ends the earlier note (--key-assign source keeps the source's value)", 1)
+            report_key_assign(sec, p1, key_assign)
             for block, key in pcm.PART_READ:  # the sound holds them (or they are neutral: pcm.BLOCKED_PART)
                 pb[block].skip(key)
             for k in awm2.PART_OFFSETS:  # added to the elements' values as on the sfizz path (the engine has the others)

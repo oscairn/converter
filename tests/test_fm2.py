@@ -178,6 +178,16 @@ class Selection(unittest.TestCase):
         self.assertNotIn(("part.ctrlbox[1]", "Controller Set Destination"), dropped)  # the mod wheel to cutoff box is the engine's
         self.assertIn("box1_dst=102", seen[0])
 
+    def test_key_assign_is_written_as_single_by_default_and_reported_for_multi(self):
+        for mode in (0, 1):
+            p = fm_part()
+            fx.set_values(p, ("p1",), "part.p1", Key_Assign_Mode=mode)
+            for kw, written, reported in (({}, 0, bool(mode)), ({"key_assign": "source"}, mode, False)):
+                sec, _, ns = self.run_perf(p, fm_engine="fm2", fm2_coverage=lambda t: [], **kw)
+                self.assertEqual(b"key_assign=0" in ns.state, written == 0)  # the default, multi, is left out of the text
+                items = [i for i in sec["items"] if i["param"] == "Key Assign Mode"]
+                self.assertEqual([i["status"] for i in items], ["approximated"] if reported else [])
+
     def test_boxes_the_engine_does_not_play_are_reported_not_played_with_counts(self):
         p = fm_part()
         for k, (src, dst, bipolar) in enumerate(((1, 106, 0), (8, 107, 0), (5, 102, 0), (1, 102, 0))):
