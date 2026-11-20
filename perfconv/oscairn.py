@@ -272,12 +272,13 @@ def _item_files(root, item_path, packs=()):
 # in the order the sound uses them, then every waveform, then the other files, sorted. Defined once here.
 SAMPLES, WAVEFORMS = "Samples/", "Waveforms/"
 # Those two item types, as the host's types package org.oscairn.sample-types declares them (Oscairn's
-# core/control/types/org.oscairn.sample-types/, byte for byte): an archive holding either carries them. It does not
-# name the package as a dependency: the carried types are enough, and the package is in no repository.
+# core/control/types/org.oscairn.sample-types/, byte for byte): an archive holding either carries them and names the
+# package, published in the official repository, in `dependencies.packages`, as sample content does (docs/library-archive.md).
 SAMPLE_TYPES = {f"Types/org.oscairn.sample-types/{kind}.json": (
     f'{{"format": "oscairn.type", "version": 1, "id": "org.oscairn.sample-types.{kind}", "name": "{kind.title()}", "plural": "{folder}",\n'
     f' "recognize": {{"extensions": [".{ext}"]}}, "storage": "content", "folder": "{folder}", "identity": "content", "handler": "{kind}", "fields": []}}\n').encode()
     for kind, folder, ext in (("sample", "Samples", "osp"), ("waveform", "Waveforms", "owf"))}
+SAMPLE_TYPES_PACKAGE = {"id": "org.oscairn.sample-types", "version": "1.0.0"}
 
 
 def _in_order(paths):
@@ -348,14 +349,16 @@ def _plugin_entries(used, builds):
     return plugins, files
 
 
-def write_archive(path, library_id, name, root, items, plugins=None, packer=None, repositories=None, packs=None):
+def write_archive(path, library_id, name, root, items, plugins=None, packer=None, repositories=None, packs=None, dependencies=None):
     """Packs the given items (folders under `root`) into one library archive. items:
     [(kind, id, name, path in the archive)]. `plugins`: {plugin ID: build path} of builds to carry,
     each one the items use (shortcut: as this device's platform only, even for a universal binary;
     add builds per platform when one is converted for another device). `packer`, instead: a function
     from {(format, ID, version)} used to (manifest `plugins`, {archive path: file}), such as
     published.Plugins.packer. `repositories`: a function from those to the manifest's
-    `pluginRepositories` (written when it gives any). `packs`: {item path: the Samples/ and Waveforms/ files it uses, in order}."""
+    `pluginRepositories` (written when it gives any). `packs`: {item path: the Samples/ and Waveforms/ files it uses, in order}.
+    `dependencies`: a function from those to the packages the plugins need, for `dependencies.packages` (with the sample
+    types package when the archive holds samples or waveforms; written when there are any)."""
     rel = _in_order([f for it in items for f in _item_files(root, it[3], (packs or {}).get(it[3], ()))])
     used = _used(root, items)
     packed, builds = packer(used) if packer else _plugin_entries(used, plugins)
@@ -371,6 +374,9 @@ def write_archive(path, library_id, name, root, items, plugins=None, packer=None
     hints = repositories(used) if repositories else []
     if hints:
         manifest["pluginRepositories"] = hints
+    needs = (dependencies(used) if dependencies else []) + ([SAMPLE_TYPES_PACKAGE] if types else [])
+    if needs:
+        manifest["dependencies"] = {"assets": [], "packages": sorted(needs, key=lambda d: d["id"])}
     text = _compact(manifest) + "\n"
     if len(text.encode()) > MANIFEST_LIMIT or len(rel) + 1 > ENTRY_LIMIT:
         raise ValueError(f"{path}: too many files for one archive; split it (write_archives)")
@@ -399,7 +405,7 @@ _EPOCH = (1980, 1, 1, 0, 0, 0)  # every entry's time: the same content gives the
 
 
 def write_archives(base, library_id, name, root, groups, budget=MANIFEST_LIMIT * 3 // 4, plugins=None,
-                   byte_budget=SIZE_LIMIT * 7 // 8, packer=None, repositories=None, packs=None):
+                   byte_budget=SIZE_LIMIT * 7 // 8, packer=None, repositories=None, packs=None, dependencies=None):
     """Packs groups of items (a Performance with its Sounds, kept together) into as few archives
     as fit Oscairn's manifest and size limits: `base.olib`, or `base 1.olib`, `base 2.olib` ...
     (a sample several groups use goes into each archive that needs it; the plugin builds are
@@ -424,6 +430,7 @@ def write_archives(base, library_id, name, root, groups, budget=MANIFEST_LIMIT *
         one = len(chunks) == 1
         path = f"{base}.olib" if one else f"{base} {k}.olib"
         write_archive(path, library_id if one else stable_id(library_id, str(k)),
-                      name if one else f"{name} ({k} of {len(chunks)})", root, items, plugins, packer, repositories, packs)
+                      name if one else f"{name} ({k} of {len(chunks)})", root, items, plugins, packer, repositories, packs,
+                      dependencies)
         paths.append(path)
     return paths

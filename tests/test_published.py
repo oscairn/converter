@@ -13,7 +13,7 @@ import unittest
 import zipfile
 from unittest import mock
 
-from perfconv import cli, ed25519, oscairn, pfm, published
+from perfconv import arp, cli, ed25519, effects, fm2, oscairn, pcm, performance, pfm, published, va
 from tests import fixtures as fx
 
 REPOSITORY = os.path.join(os.path.dirname(__file__), "repository")
@@ -195,6 +195,15 @@ class Published(unittest.TestCase):
             needs = {p["id"]: p for p in json.load(f)["packages"]}
         self.assertEqual((needs["org.oscairn.fm"]["version"], needs["org.oscairn.fm"]["assets"]),
                          ("0.6.1", [{"id": "org.oscairn.fm-cartridges", "version": "1.0.0"}]))
+
+    def test_the_library_names_the_packages_it_needs(self):
+        for args in ((), ("--pack-published",)):  # named whether or not the builds are carried, as the host's export does
+            with self.subTest(args=args):
+                _, manifest, doc = self.archive(self.convert(fx.part(2, "FM"), args=args))
+                used = {n["plugin"]["id"] for n in doc["nodes"]}
+                self.assertIn(effects.REVERB, used)  # the default Reverb type: two plugins from one package, named once
+                self.assertEqual(manifest["dependencies"], {"assets": [], "packages": [
+                    {"id": "org.oscairn.effects", "version": "0.3.6"}, {"id": "org.oscairn.fm", "version": "0.6.1"}]})
 
     def test_pack_published_carries_every_platform_s_signed_build(self):
         z, manifest, doc = self.archive(self.convert(fx.part(2, "FM"), args=("--pack-published",)))
@@ -396,6 +405,30 @@ class Published(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
             cli.main(["convert", "--sample-engine", "sfizz", "--analog-engine", "surge", "--fm-engine", "fm", self.src, "--out", os.path.join(self.tmp.name, "out"), "--plugin-dir", self.tmp.name])
         self.assertIn("local, self-signed plugin builds and is for testing only", err.getvalue())
+
+
+
+class Official(unittest.TestCase):
+    """The official repository's published releases (tests/published_records.json: the release records and the plugins
+    their manifests list, from the package repository's records; no network)."""
+
+    @classmethod
+    def setUpClass(cls):
+        with open(os.path.join(os.path.dirname(__file__), "published_records.json")) as f:
+            cls.records = json.load(f)
+
+    def test_the_default_repository_key_is_the_published_root_key(self):
+        self.assertEqual(published.OFFICIAL_ROOT_KEY, self.records["rootKey"])
+
+    def test_every_plugin_the_converter_writes_by_default_is_published_in_its_series(self):
+        for pid in (fm2.PLUGIN_ID, pcm.PLUGIN_ID, va.PLUGIN_ID, arp.PLUGIN_ID, effects.REVERB, effects.EQ, effects.DELAY,
+                    effects.DYNAMICS, effects.TREMOLO_ROTARY, effects.CHORUS, effects.AMP_CHAIN_PLUGIN):
+            with self.subTest(plugin=pid):
+                found = [(r["id"], v) for r in self.records["releases"] if published.holds(r["id"], pid) for i, v in r["plugins"] if i == pid]
+                self.assertEqual(len(found), 1)
+                self.assertTrue(published.supported(pid, found[0][1]))
+                self.assertEqual(performance.RELEASED.get(pid, found[0][1]), found[0][1])
+        self.assertIn(("org.oscairn.sample-types", "1.0.0"), [(r["id"], r["release"]) for r in self.records["releases"]])
 
 
 if __name__ == "__main__":

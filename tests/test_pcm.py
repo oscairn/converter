@@ -503,7 +503,7 @@ class Archive(Base):
                               "Types/org.oscairn.sample-types/sample.json", "Types/org.oscairn.sample-types/waveform.json"])
             # the host's types, declared and named, so a device without the types package installs it
             self.assertEqual(json.loads(z.read("Types/org.oscairn.sample-types/waveform.json"))["folder"], "Waveforms")
-            self.assertNotIn("dependencies", manifest)
+            self.assertEqual(manifest["dependencies"], {"assets": [], "packages": [{"id": "org.oscairn.sample-types", "version": "1.0.0"}]})
             self.assertTrue(all(i.compress_type == zipfile.ZIP_DEFLATED for i in infos))
             self.assertLess(next(i for i in infos if i.filename.startswith("Samples/")).compress_size, 1000)
             for n, sha in manifest["files"].items():  # each listed with its SHA-256 like any file

@@ -134,10 +134,13 @@ this machine's platform, downloaded to the cache, checked and loaded in a child 
   and each document's `lock` lists every published platform build by its digest, each hashed by
   the converter. The archive carries no builds. `library.json`'s `pluginRepositories` names, for
   each plugin the items use, the repository's address and root key (a folder repository is never
-  named; Performances and Sounds do not carry it until their next format versions). Oscairn does
-  not yet read it or fetch a library's plugins on its own: install the packages the run prints
-  (`package: org.oscairn.fm 0.4.8 from ...`, also in `report.json`'s `packages`) from the Catalog
-  first.
+  named; Performances and Sounds do not carry it until their next format versions). Its
+  `dependencies.packages` names each package holding a plugin the items use, by ID and the release
+  taken as the least version (`org.oscairn.effects` once for all its effect plugins), with or
+  without `--pack-published`, and `org.oscairn.sample-types` 1.0.0 when the archive holds
+  `Samples/` or `Waveforms/` (it still carries the two type files); Oscairn's install offers each
+  missing one from its repositories (its `docs/library-archive.md`, "Package dependencies"). The run
+  prints them too (`package: org.oscairn.fm 0.6.0 from ...`, also in `report.json`'s `packages`).
 - **Packed** (`--pack-published`): `pluginRepositories` as above, and each plugin's published
   builds, for every platform published for that version, at their published paths with their
   publisher's signatures, and each package's license texts and source under

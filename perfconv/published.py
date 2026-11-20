@@ -83,6 +83,12 @@ def supported(plugin_id, version):
     return bool(series) and (version == series or version.startswith(series + "."))
 
 
+def holds(package_id, plugin_id):
+    """Whether a package of this ID is where the plugin is looked for: its own ID, or one it is under
+    (org.oscairn.effects for org.oscairn.effects.eq)."""
+    return plugin_id == package_id or plugin_id.startswith(package_id + ".")
+
+
 class _Capped:
     """A file's first `limit` bytes only: a piece is never read past the size the index gives it."""
 
@@ -272,7 +278,7 @@ class Repository:
         The newest stable release not yanked or withdrawn whose plugin version the converter
         supports, or with `pinned`, the newest holding that plugin version. The package is the
         plugin's ID or one it is under (org.oscairn.effects for org.oscairn.effects.eq)."""
-        packages = [p for p in self.index.get("packages", []) if p["id"] == plugin_id or plugin_id.startswith(p["id"] + ".")]
+        packages = [p for p in self.index.get("packages", []) if holds(p["id"], plugin_id)]
         releases = sorted(((p, v) for p in packages for v in p["versions"]),
                           key=lambda pv: (len(pv[0]["id"]), version_key(pv[1]["version"])), reverse=True)
         seen = []
@@ -404,6 +410,13 @@ class Plugins(performance.Plugins):
         where = {"address": self.repository.address, "key": self.repository.root["rootKey"]}
         return [{"format": "clap", "id": pid, "repository": dict(where)}
                 for pid in sorted({pid for fmt, pid, _ in used if fmt == "clap" and pid in self.chosen})]
+
+    def dependencies(self, used):
+        """The library manifest's `dependencies.packages` for `used` ({(format, ID, version)}): each package holding a
+        CLAP plugin the items use, by ID and the release taken as the least version (Oscairn's docs/library-archive.md,
+        "Package dependencies"), whether or not its builds are carried, as the host's own export names them."""
+        chosen = [self.chosen[pid] for fmt, pid, _ in used if fmt == "clap" and pid in self.chosen]
+        return [{"id": i, "version": v} for i, v in sorted({(c.package["id"], c.version["version"]) for c in chosen})]
 
     def packages(self):
         """What a converted library needs from the repository: each package release, the plugins

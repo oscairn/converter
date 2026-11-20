@@ -313,7 +313,8 @@ def _main(argv=None):
         paths = oscairn.write_archives(base, lib_id, args.name, staging, items,
                                        plugins=plugins.paths if args.pack_plugins else None,
                                        packer=plugins.packer if args.pack_published else None,
-                                       repositories=plugins.repositories, packs=packs_used)
+                                       repositories=plugins.repositories, packs=packs_used,
+                                       dependencies=plugins.dependencies)
         for path in paths:
             print(f"archive: {path}")
         if lives and len(paths) > 1:  # the reader refuses a slot whose Performance is not in the same archive

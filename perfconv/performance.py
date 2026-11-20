@@ -57,6 +57,10 @@ class Plugins:
         """The repository packages a converted library needs: none for local builds."""
         return []
 
+    def dependencies(self, used):
+        """A library manifest's `dependencies.packages` for its plugins: none for local builds."""
+        return []
+
 
 DEFAULT_VERSION = "0.1.0"  # for an engine whose build is not here, or not loadable on this machine
 RELEASED = {anx.PLUGIN_ID: "0.2.0", awm2.PLUGIN_ID: "0.6.0", va.PLUGIN_ID: "0.11.1", pcm.PLUGIN_ID: "0.9.5",
