@@ -4,7 +4,7 @@ The sound (the engine's docs/sound-format.md, v1) is the Part's elements in thei
 provider's key banks as a waveform (or, where that cannot be, explicit regions), and the samples as references to
 one-record Oscairn Sample Packs. Element parameters take the ids of the engine's
 core/params.inc (the sfizz fork's `oscairn_*` opcode stems, so awm2.ELEMENT_OPCODES names most of them), part
-parameters those of core/partparams.inc: bend range, mono, portamento, velocity sensitivity, the controller boxes
+parameters those of core/partparams.inc: bend range, mono, key assign, portamento, velocity sensitivity, the controller boxes
 raw and the knob values. perfconv/pcm_params.json (tools/import_pcm_params.py) holds the ids, their order, ranges and
 defaults with the commit and SHA-256s of the lists; tests/test_pcm.py fails when it is stale.
 
@@ -113,7 +113,7 @@ BLOCKED_ELEMENT = {("osc", "Random Pan Depth"): 0, ("osc", "Alternate Pan Depth"
 # Part values likewise: block, key, the neutral value.
 BLOCKED_PART = [("p3", "Detune", 128), ("p3", "Micro Tuning Scale", 0), ("p1", "Element Pan Switch", 1)]
 # Part values the sound holds (read when the Part goes to the engine).
-PART_READ = [("p1", "Mono/Poly Mode"), ("p1", "Portamento Switch"), ("p3", "Pitch Bend Range Upper"), ("p3", "Pitch Bend Range Lower"),
+PART_READ = [("p1", "Mono/Poly Mode"), ("p1", "Key Assign Mode"), ("p1", "Portamento Switch"), ("p3", "Pitch Bend Range Upper"), ("p3", "Pitch Bend Range Lower"),
              ("p3", "Portamento Time"), ("p2", "Velocity Sensitivity Depth"), ("p2", "Velocity Sensitivity Offset")] + \
     [(b, k) for b, k, _ in BLOCKED_PART] + [(b, k) for b, k, _, _ in PART_LFO] + [("p2", k) for k in PART_OFFSET_IDS]
 
@@ -146,7 +146,7 @@ def build(p, waves, offsets, portamento_master):
     steps = {k: p2[k] - 64 + offsets.get(k, 0) for k in (*awm2.PART_OFFSETS, *PART_OFFSET_IDS)}
     boxes = [pfm.decode(b, "part.ctrlbox") for b in p["ctrlbox"]]
     part = {"bend_up": p3["Pitch Bend Range Upper"] - 64, "bend_down": p3["Pitch Bend Range Lower"] - 64,
-            "mono": int(p1["Mono/Poly Mode"] == 0),
+            "mono": int(p1["Mono/Poly Mode"] == 0), "key_assign": p1["Key Assign Mode"],  # both 0 single, 1 multi
             "portamento": p3["Portamento Time"] if p1["Portamento Switch"] and portamento_master else 0,
             "vel_depth": p2["Velocity Sensitivity Depth"], "vel_offset": p2["Velocity Sensitivity Offset"],
             **{pid: by[b][key] - off for b, key, pid, off in PART_LFO}, **{pid: steps[k] for k, pid in PART_OFFSET_IDS.items()}}

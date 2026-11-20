@@ -119,7 +119,7 @@ class Mapping(Base):
         self.assertEqual(blockers, [])
         lines = text.splitlines()
         self.assertEqual(lines[0], "oscairn-sampler-sound/1")
-        self.assertEqual(lines[1], "part bend_up=12 vel_depth=80 knob2=1000")
+        self.assertEqual(lines[1], "part bend_up=12 vel_depth=80 knob2=1000")  # the source's default, multi, is the engine's default: not written
         self.assertRegex(lines[2], r"^sample sample:[0-9a-f]{64}$")
         self.assertRegex(lines[3], r"^sample sample:[0-9a-f]{64}$")
         e = dict(t.split("=") for t in lines[4].split()[1:])
@@ -214,6 +214,15 @@ class Mapping(Base):
         self.assertNotIn("box3_dst", snd["part"])
         self.assertEqual(snd["part"]["mono"], 0)
 
+    def test_key_assign_mode_is_carried(self):
+        for mode in (0, 1):  # Single, Multi: the engine's key_assign values too (multi its default, not written)
+            p = self.part()
+            fx.set_values(p, ("p1",), "part.p1", Key_Assign_Mode=mode)
+            snd, blockers, text = self.sound(p)
+            self.assertEqual(blockers, [])
+            self.assertEqual(snd["part"]["key_assign"], mode)
+            self.assertEqual("key_assign=0" in text.splitlines()[1], not mode)
+
     def test_elements_keep_their_numbers_up_to_32(self):
         p = fx.part(0, "Keys", elements=12)
         for i in range(12):
@@ -248,7 +257,7 @@ class Choice(Base):
         self.assertEqual(node["assets"], [])  # the plugin reports its dependencies, sample:<id> and waveform:<id>
         self.assertEqual([re.fullmatch(r"(Samples/[0-9a-f]{64}\.osp|Waveforms/[0-9a-f]{64}\.owf)", a) is not None for a in assets], [True] * 3)
         self.assertEqual([a.split("/")[0] for a in assets], ["Samples", "Samples", "Waveforms"])
-        self.assertEqual(node["plugin"]["version"], "0.9.5")
+        self.assertEqual(node["plugin"]["version"], "0.9.6")
 
     def test_too_many_layers_on_a_note_drop_elements_until_the_engine_takes_the_sound(self):
         p = fx.part(0, "Keys", elements=12)
@@ -448,8 +457,9 @@ class Packed(Base):
         pcm.to_v1(snd, self.waves, self.packs)
         lines = snd["text"].splitlines()
         self.assertEqual(lines[0], "oscairn-sampler-sound/1")
-        self.assertRegex(lines[1], r"^waveform [0-9a-f]{64}$")
-        e = dict(t.split("=") for t in lines[2].split()[1:])
+        self.assertEqual(lines[1], "part key_assign=1")  # the source's default, multi
+        self.assertRegex(lines[2], r"^waveform [0-9a-f]{64}$")
+        e = dict(t.split("=") for t in lines[3].split()[1:])
         self.assertEqual({k: e.get(k) for k in ("waveform", "key_lo", "key_hi", "coarse", "fine")},
                          {"waveform": "1", "key_lo": "30", "key_hi": None, "coarse": "-12", "fine": "-1"})
         self.assertFalse(any(x.startswith(("region", "sample")) for x in lines))
