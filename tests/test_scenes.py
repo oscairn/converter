@@ -130,6 +130,35 @@ class Scenes(unittest.TestCase):
         self.assertEqual(inputs, {1: True, 2: False})
         self.assertNotIn("Keyboard Control Switch", [i["param"] for i in rep.items])
 
+    def test_with_no_unmuted_part_on_the_keyboard_the_parts_with_it_off_take_it(self):
+        # a one-part Performance with Keyboard Control off: the reference plays it as the selected part
+        a = fx.part(2, "A")
+        fx.set_values(a, ("p1",), "part.p1", _={"Keyboard Control Switch": 0})
+        rep, doc = self.convert(fx.performance(a))
+        self.assertEqual([w["enabled"] for w in doc["wires"] if w["kind"] == "notes" and w["from"] == "input"], [True])
+        (item,) = [i for i in rep.parts[0]["items"] if i["param"] == "Keyboard Control Switch"]
+        self.assertEqual(item["status"], "approximated")
+        self.assertIn("selected part", item["note"])
+        # the only part with it on is muted: the same
+        a, b = fx.part(2, "A"), fx.part(3, "B")
+        fx.set_values(a, ("p1",), "part.p1", _={"Keyboard Control Switch": 0})
+        fx.set_values(b, ("p1",), "part.p1", _={"Mute Switch": 1})
+        rep, doc = self.convert(fx.performance(a, b))
+        inputs = {w["part"]: w["enabled"] for w in doc["wires"] if w["kind"] == "notes" and w["from"] == "input"}
+        self.assertEqual(inputs, {1: True, 2: True})
+        self.assertEqual([[i["param"] for i in sec["items"] if i["param"] == "Keyboard Control Switch"] for sec in rep.parts],
+                         [["Keyboard Control Switch"], []])
+
+    def test_the_keyboard_fallback_is_the_base_state_only(self):
+        a = fx.part(2, "A")
+        fx.set_values(a, ("p1",), "part.p1", _={"Keyboard Control Switch": 0})
+        perf = fx.performance(a)
+        scene(perf, 0, s1={"Scene Keyboard Control Switch Memorize Switch": 1})  # the scene stores it off
+        rep, doc = self.convert(perf)
+        wire = next(w for w in doc["wires"] if w["kind"] == "notes" and w["from"] == "input")
+        self.assertTrue(wire["enabled"])
+        self.assertEqual(doc["scenes"][0]["offWires"], [{k: wire[k] for k in doc["scenes"][0]["offWires"][0]}])
+
     def test_keyboard_control_in_scenes(self):
         a, b = fx.part(2, "A"), fx.part(3, "B")
         fx.set_values(a, ("scenes", 0), "part.scene", _={"Keyboard Control Switch": 1})
