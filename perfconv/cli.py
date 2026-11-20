@@ -144,11 +144,11 @@ def _main(argv=None):
     c.add_argument("--pcm-coverage", metavar="PCBENCH",
                    help="the engine's own coverage report: its pcbench, built from the source of the pinned org.oscairn.sampler "
                         "(default: $PERFCONV_PCBENCH, or pcbench on the PATH)")
-    c.add_argument("--fm-engine", choices=("fm", "fm2"), default="fm",
-                   help="what an eight-operator FM Part becomes: Octet (fm, the default) or org.oscairn.fm2 (fm2): what the engine "
-                        "does not play is listed in the report (fm2_blocked)")
+    c.add_argument("--fm-engine", choices=("fm", "fm2"), default="fm2",
+                   help="what an eight-operator FM Part becomes: Oscairn FM, org.oscairn.fm (fm2, the default): what the engine "
+                        "does not play is listed in the report (fm2_blocked); or the retired Octet, org.oscairn.fm-dexed (fm)")
     c.add_argument("--fm2-coverage", metavar="FMBENCH",
-                   help="the engine's own coverage report for fm2: its fmbench, built from the source of the pinned org.oscairn.fm2 "
+                   help="the engine's own coverage report for fm2: its fmbench, built from the source of the pinned org.oscairn.fm "
                         "(default: $PERFCONV_FMBENCH, or fmbench on the PATH)")
     _v1_options(c)
     c.add_argument("--no-effects", action="store_true", help="leave effects out (reported), as for comparisons")
@@ -207,7 +207,7 @@ def _main(argv=None):
     if args.fm_engine == "fm2":
         tool = fm2.find_tool(args.fm2_coverage)
         if not tool:
-            raise SystemExit("--fm-engine fm2 needs the engine's fmbench (--fm2-coverage, $PERFCONV_FMBENCH or the PATH)")
+            raise SystemExit("--fm-engine fm2 (the default) needs the engine's fmbench (--fm2-coverage, $PERFCONV_FMBENCH or the PATH)")
         fm_coverage = fm2.Coverage(tool)
     files = inputs(args.inputs)[:args.limit]
     lives = []  # (resolved Live Set, source file)

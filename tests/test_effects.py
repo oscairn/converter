@@ -229,7 +229,7 @@ class InThePart(unittest.TestCase):
                                          **{str(n): 180 for n in (2, 5, 8, 11, 13, 14)}})
         ins(p, 1, 0x02 * 128 + 0x01)  # a delay type: not built yet
         rep, doc, states, sounds = self.convert(fx.performance(p))
-        self.assertEqual(self.chain(doc, states), [("org.oscairn.fm", None), (effects.EQ, "1=1")])
+        self.assertEqual(self.chain(doc, states), [("org.oscairn.fm-dexed", None), (effects.EQ, "1=1")])
         eq = states[doc["parts"][0]["chain"][1]].state
         self.assertIn("256=316.22776601683796\n", eq)  # Parameter 1, index 52
         self.assertIn("269=0.0\n", eq)  # output level 180: 0 dB
@@ -239,7 +239,7 @@ class InThePart(unittest.TestCase):
         self.assertFalse(any(b == "part.ins.0" for b, _ in items), items)
         # the Sound carries the chain too, wired as Oscairn wires it
         sdoc, _ = sounds[0]
-        self.assertEqual([n["plugin"]["id"] for n in sdoc["nodes"]], ["org.oscairn.fm", effects.EQ])
+        self.assertEqual([n["plugin"]["id"] for n in sdoc["nodes"]], ["org.oscairn.fm-dexed", effects.EQ])
         audio = [(w["from"], w["to"], w["fader"]) for w in doc["wires"] if w["kind"] == "audio" and w["part"] == 1]
         self.assertEqual(audio, [tuple(doc["parts"][0]["chain"]) + (False,), (doc["parts"][0]["chain"][1], "output", True)])
 
@@ -382,8 +382,8 @@ class InThePart(unittest.TestCase):
         fx.set_values(shaped, ("p3",), "part.p3", _={"3-band EQ Mid Gain": 96, "2-band EQ 2 Type": 5,
                                                     "2-band EQ 2 Frequency": 200, "2-band EQ 2 Gain": 70})
         rep, doc, states, _ = self.convert(fx.performance(flat, shaped))
-        self.assertEqual(self.chain(doc, states, 0), [("org.oscairn.fm", None)])
-        self.assertEqual(self.chain(doc, states, 1), [("org.oscairn.fm", None), (effects.EQ, "1=3"), (effects.EQ, "1=2")])
+        self.assertEqual(self.chain(doc, states, 0), [("org.oscairn.fm-dexed", None)])
+        self.assertEqual(self.chain(doc, states, 1), [("org.oscairn.fm-dexed", None), (effects.EQ, "1=3"), (effects.EQ, "1=2")])
         three, two = (states[k].state for k in doc["parts"][1]["chain"][1:])
         self.assertIn("771=12.0\n", three)  # mid gain (96 - 64) x 0.375
         self.assertIn("516=5.0\n", two)  # band 2: peak
@@ -395,7 +395,7 @@ class InThePart(unittest.TestCase):
         p = fx.part(2, "Lead")
         ins(p, 0, effects.VCM_EQ_501)
         rep, doc, states, _ = self.convert(fx.performance(p), with_effects=False)
-        self.assertEqual(self.chain(doc, states), [("org.oscairn.fm", None)])
+        self.assertEqual(self.chain(doc, states), [("org.oscairn.fm-dexed", None)])
         self.assertIn("part.ins.0", [i["block"] for i in rep.parts[0]["items"]])
 
 

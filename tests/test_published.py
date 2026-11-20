@@ -110,7 +110,9 @@ class Published(unittest.TestCase):
         self.src = os.path.join(self.tmp.name, "src")
         os.makedirs(self.src)
         for p in (mock.patch("perfconv.clapinfo.descriptors", declared),
-                  mock.patch("perfconv.oscairn._platform", lambda: "macos-arm64")):
+                  mock.patch("perfconv.oscairn._platform", lambda: "macos-arm64"),
+                  mock.patch("perfconv.fm2.find_tool", lambda explicit=None: "fmbench"),  # FM parts on the default engine
+                  mock.patch("perfconv.fm2.Coverage", lambda tool: lambda text: [])):
             p.start()
             self.addCleanup(p.stop)
 
@@ -141,9 +143,9 @@ class Published(unittest.TestCase):
         return z, manifest, json.loads(z.read(item["path"] + "/performance.json"))
 
     def test_the_newest_stable_supported_version_is_taken(self):
-        # 0.5.3 is yanked, 0.5.4 beta and 0.6.0 past the series the converter writes
+        # 0.6.2 is yanked, 0.6.3 beta and 0.7.0 past the series the converter writes
         _, version, _, entry = self.repository().find("org.oscairn.fm")
-        self.assertEqual((version["version"], entry["version"]), ("0.5.2", "0.5.2"))
+        self.assertEqual((version["version"], entry["version"]), ("0.6.1", "0.6.1"))
         _, version, _, entry = self.repository().find("org.oscairn.effects.eq")  # under its package's ID
         self.assertEqual((version["version"], entry["version"]), ("0.1.0", "0.1.1"))
         for plugin, want in (("chorus", "0.2.2"), ("amp-chain", "0.2.0"), ("dynamics", "0.3.0")):  # in the converter's series
@@ -151,16 +153,16 @@ class Published(unittest.TestCase):
             self.assertEqual((version["version"], entry["version"]), ("0.1.0", want))
 
     def test_a_pinned_version_is_taken(self):
-        _, _, doc = self.archive(self.convert(fx.part(2, "FM"), args=("--plugin-version", "org.oscairn.fm=0.5.1")))
-        self.assertEqual({n["plugin"]["version"] for n in doc["nodes"] if n["plugin"]["id"] == "org.oscairn.fm"}, {"0.5.1"})
-        with self.assertRaisesRegex(published.Unavailable, r"no version 0\.5\.3"):  # yanked
-            self.repository().find("org.oscairn.fm", "0.5.3")
+        _, _, doc = self.archive(self.convert(fx.part(2, "FM"), args=("--plugin-version", "org.oscairn.fm=0.6.0")))
+        self.assertEqual({n["plugin"]["version"] for n in doc["nodes"] if n["plugin"]["id"] == "org.oscairn.fm"}, {"0.6.0"})
+        with self.assertRaisesRegex(published.Unavailable, r"no version 0\.6\.2"):  # yanked
+            self.repository().find("org.oscairn.fm", "0.6.2")
 
     def test_an_unpublished_plugin_stops_the_run(self):
         with self.assertRaisesRegex(SystemExit, r"org.oscairn.analog: .*\(no release holds it\)"):
             self.convert(fx.part(2, "FM"), fx.part(3, "AN"))
         self.assertFalse(os.path.exists(os.path.join(self.tmp.name, "out", "Converted Performances.olib")))
-        with self.assertRaisesRegex(published.Unavailable, r"no version 9\.9\.9 \(published: 0\.6\.0, 0\.5\.4, 0\.5\.2, 0\.5\.1\)"):
+        with self.assertRaisesRegex(published.Unavailable, r"no version 9\.9\.9 \(published: 0\.7\.0, 0\.6\.3, 0\.6\.1, 0\.6\.0\)"):
             self.repository().find("org.oscairn.fm", "9.9.9")
 
     def test_a_bad_signature_or_an_untrusted_root_key_is_refused(self):
@@ -180,7 +182,7 @@ class Published(unittest.TestCase):
         out = self.convert(fx.part(2, "FM"))
         _, manifest, doc = self.archive(out)
         fm = [n["plugin"] for n in doc["nodes"] if n["plugin"]["id"] == "org.oscairn.fm"]
-        self.assertEqual(fm, [{"format": "clap", "id": "org.oscairn.fm", "version": "0.5.2", "pathHint": "oscairn-fm.clap"}])
+        self.assertEqual(fm, [{"format": "clap", "id": "org.oscairn.fm", "version": "0.6.1", "pathHint": "oscairn-fm.clap"}])
         self.assertEqual(manifest["plugins"], [])  # referenced, not carried
         locked = {(e["id"], e["platform"]) for e in doc["lock"]["plugins"]}
         self.assertIn(("org.oscairn.fm", "macos-arm64"), locked)
@@ -191,7 +193,7 @@ class Published(unittest.TestCase):
         with open(os.path.join(out, "report.json")) as f:
             needs = {p["id"]: p for p in json.load(f)["packages"]}
         self.assertEqual((needs["org.oscairn.fm"]["version"], needs["org.oscairn.fm"]["assets"]),
-                         ("0.5.2", [{"id": "org.oscairn.fm-cartridges", "version": "1.0.0"}]))
+                         ("0.6.1", [{"id": "org.oscairn.fm-cartridges", "version": "1.0.0"}]))
 
     def test_pack_published_carries_every_platform_s_signed_build(self):
         z, manifest, doc = self.archive(self.convert(fx.part(2, "FM"), args=("--pack-published",)))
@@ -200,15 +202,15 @@ class Published(unittest.TestCase):
         key = None
         for b in fm["builds"]:
             data = z.read(b["path"])
-            self.assertEqual(data.decode().split(), ["org.oscairn.fm", "0.5.2", b["platform"]])
+            self.assertEqual(data.decode().split(), ["org.oscairn.fm", "0.6.1", b["platform"]])
             self.assertEqual(oscairn.hashlib.sha256(data).hexdigest(), b["sha256"])
             self.assertEqual(manifest["files"][b["path"]], b["sha256"])
-            message = b"oscairn-build-1\0" + b"".join(x.encode() + b"\0" for x in ("clap", "org.oscairn.fm", "0.5.2", b["platform"], b["sha256"]))
+            message = b"oscairn-build-1\0" + b"".join(x.encode() + b"\0" for x in ("clap", "org.oscairn.fm", "0.6.1", b["platform"], b["sha256"]))
             key = b["signatures"][0]["key"]
             self.assertTrue(ed25519.verify(bytes.fromhex(key), message, bytes.fromhex(b["signatures"][0]["signature"])))
         self.assertEqual(published.key_id(key), next(p for p in self.repository().index["packages"] if p["id"] == "org.oscairn.fm")["publisher"]["key"])
         self.assertEqual(z.read("Licenses/org.oscairn.fm/LICENSE"), b"test licence\n")
-        self.assertEqual(z.read("Licenses/org.oscairn.fm/SOURCE"), b"https://example.invalid/src v0.5.2\n")
+        self.assertEqual(z.read("Licenses/org.oscairn.fm/SOURCE"), b"https://example.invalid/src v0.6.1\n")
         self.assertTrue(all(n["plugin"]["pathHint"] == n["plugin"]["pathHint"].rsplit("/", 1)[-1] for n in doc["nodes"]))
 
     def test_a_package_left_out_of_the_carried_builds_is_named_as_when_not_carried(self):
@@ -240,7 +242,7 @@ class Published(unittest.TestCase):
             return json.load(f)["key"]
 
     def test_the_chain_remade_with_other_keys_reads_the_same(self):
-        self.assertEqual(self.remade().find("org.oscairn.fm")[3]["version"], "0.5.2")
+        self.assertEqual(self.remade().find("org.oscairn.fm")[3]["version"], "0.6.1")
 
     def test_a_bad_signature_at_each_level_is_refused(self):
         def tamper(path, change):
@@ -266,13 +268,13 @@ class Published(unittest.TestCase):
                     sig = json.load(f)
                 sig["signature"] = flip(sig["signature"])
                 old.update(put(json.dumps(sig).encode()), installed=old["installed"])
-            pieces(index, put, blobs, "org.oscairn.fm", "0.5.2", change)
+            pieces(index, put, blobs, "org.oscairn.fm", "0.6.1", change)
         repository = self.remade(edit)
-        with self.assertRaisesRegex(published.Unavailable, r"org.oscairn.fm 0.5.2 is not signed by its publisher's key"):
+        with self.assertRaisesRegex(published.Unavailable, r"org.oscairn.fm 0.6.1 is not signed by its publisher's key"):
             repository.find("org.oscairn.fm")
 
     def test_a_piece_that_is_not_the_one_the_index_names_is_refused(self):
-        build = self.piece("org.oscairn.fm", "0.5.2", "Plugins/clap/org.oscairn.fm@0.5.2/macos-arm64/oscairn-fm.clap")
+        build = self.piece("org.oscairn.fm", "0.6.1", "Plugins/clap/org.oscairn.fm@0.6.1/macos-arm64/oscairn-fm.clap")
         bad = os.path.join(self.tmp.name, "bad")
         shutil.copytree(REPOSITORY, bad)
         path = os.path.join(bad, "blobs", build["sha256"][:2], build["sha256"])
@@ -284,7 +286,7 @@ class Published(unittest.TestCase):
         with self.assertRaisesRegex(published.Unavailable, "not the file the index names"):
             published.Plugins(self.repository(address=bad)).version("org.oscairn.fm")
         with self.assertRaisesRegex(published.Unavailable, "not the file the index names"):  # a pieces list too
-            v = next(v for p in self.repository().index["packages"] if p["id"] == "org.oscairn.fm" for v in p["versions"] if v["version"] == "0.5.2")
+            v = next(v for p in self.repository().index["packages"] if p["id"] == "org.oscairn.fm" for v in p["versions"] if v["version"] == "0.6.1")
             with open(os.path.join(bad, "blobs", v["pieces"]["sha256"][:2], v["pieces"]["sha256"]), "a") as f:
                 f.write(" ")
             published.Repository(bad, ROOT_KEY, os.path.join(self.tmp.name, "fresh")).find("org.oscairn.fm")
@@ -300,7 +302,7 @@ class Published(unittest.TestCase):
                 with zipfile.ZipFile(out, "w") as z:
                     z.writestr(name, data[:-2] + b"X\n")
                 p.update(put(out.getvalue()))
-            pieces(index, put, blobs, "org.oscairn.fm", "0.5.2", change)
+            pieces(index, put, blobs, "org.oscairn.fm", "0.6.1", change)
         with self.assertRaisesRegex(published.Unavailable, "is not the file its signed manifest lists"):
             published.Plugins(self.remade(edit)).version("org.oscairn.fm")
 
@@ -309,10 +311,10 @@ class Published(unittest.TestCase):
         with self.assertRaisesRegex(published.Unavailable, "publisher's key was revoked: stolen"):
             self.remade(revocations=revoke(keys=[{"key": key, "reason": "stolen", "date": "2026-11-13"}])).find("org.oscairn.fm")
         # a withdrawn version is not chosen, nor taken when named
-        repository = self.remade(revocations=revoke(versions=[{"id": "org.oscairn.fm", "version": "0.5.2", "reason": "bad", "date": "2026-11-13"}]))
-        self.assertEqual(repository.find("org.oscairn.fm")[3]["version"], "0.5.1")
-        with self.assertRaisesRegex(published.Unavailable, r"no version 0\.5\.2 \(published: 0\.6\.0, 0\.5\.4, 0\.5\.1\)"):
-            repository.find("org.oscairn.fm", "0.5.2")
+        repository = self.remade(revocations=revoke(versions=[{"id": "org.oscairn.fm", "version": "0.6.1", "reason": "bad", "date": "2026-11-13"}]))
+        self.assertEqual(repository.find("org.oscairn.fm")[3]["version"], "0.6.0")
+        with self.assertRaisesRegex(published.Unavailable, r"no version 0\.6\.1 \(published: 0\.7\.0, 0\.6\.3, 0\.6\.0\)"):
+            repository.find("org.oscairn.fm", "0.6.1")
         # a revoked build: only its release's use on that platform's plugin is refused
         digest = next(b["sha256"] for b in self.repository().find("org.oscairn.fm")[2].manifest["plugins"][0]["builds"] if b["platform"] == "macos-arm64")
         repository = self.remade(revocations=revoke(builds=[{"sha256": digest, "reason": "malware", "date": "2026-11-13"}]))
@@ -355,7 +357,7 @@ class Published(unittest.TestCase):
                 published.Plugins(self.repository()).version("org.oscairn.sfizz")
         # a build the manifest lists but the pieces do not hold
         def edit(index, put, blobs):
-            pieces(index, put, blobs, "org.oscairn.fm", "0.5.2", lambda ps: ps.remove(next(p for p in ps if p.get("platform") == "linux-arm64")))
+            pieces(index, put, blobs, "org.oscairn.fm", "0.6.1", lambda ps: ps.remove(next(p for p in ps if p.get("platform") == "linux-arm64")))
         with self.assertRaisesRegex(published.Unavailable, "its linux-arm64 build is not among its pieces"):
             published.Plugins(self.remade(edit)).version("org.oscairn.fm")
         # packing carries the builds there are
@@ -391,7 +393,7 @@ class Published(unittest.TestCase):
             f.write(pfm.write(fx.performance(fx.part(2, "FM"))))
         err = io.StringIO()
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
-            cli.main(["convert", "--sample-engine", "sfizz", "--analog-engine", "surge", self.src, "--out", os.path.join(self.tmp.name, "out"), "--plugin-dir", self.tmp.name])
+            cli.main(["convert", "--sample-engine", "sfizz", "--analog-engine", "surge", "--fm-engine", "fm", self.src, "--out", os.path.join(self.tmp.name, "out"), "--plugin-dir", self.tmp.name])
         self.assertIn("local, self-signed plugin builds and is for testing only", err.getvalue())
 
 

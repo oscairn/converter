@@ -177,7 +177,7 @@ class Convert(unittest.TestCase):
             f.write(pfm.write(perf))
         out = os.path.join(self.tmp.name, "out")
         with redirect_stdout(io.StringIO()):
-            code = cli.main(["convert", "--sample-engine", "sfizz", "--analog-engine", "surge", self.src, "--out", out, "--plugin-dir", self.tmp.name, "--factory-arps", self.fac,
+            code = cli.main(["convert", "--sample-engine", "sfizz", "--analog-engine", "surge", "--fm-engine", "fm", self.src, "--out", out, "--plugin-dir", self.tmp.name, "--factory-arps", self.fac,
                             "--user-arps", self.usr, *extra])
         self.assertEqual(code, 0)
         return out
@@ -207,7 +207,7 @@ class Convert(unittest.TestCase):
         a, engine = lead["chain"]
         self.assertEqual((nodes[a]["plugin"]["id"], nodes[a]["noteOutputs"], nodes[a]["outputs"], nodes[a]["role"]),
                          (arp.PLUGIN_ID, 1, [], "arpeggiator"))
-        self.assertEqual(nodes[engine]["plugin"]["id"], "org.oscairn.fm")
+        self.assertEqual(nodes[engine]["plugin"]["id"], "org.oscairn.fm-dexed")
         part_wires = [(w["kind"], w["from"], w["to"]) for w in doc["wires"] if w["part"] == lead["id"]]
         self.assertEqual(part_wires, [("notes", "input", a), ("notes", a, engine), ("audio", engine, "output")])
         # the sample part plays through the sample engine, after its arpeggio
@@ -260,7 +260,7 @@ class Convert(unittest.TestCase):
                 self.assertTrue(z.read("Assets/" + r["path"]).startswith(b"oscairn-phrase 1\n"))
         sound = [s for s in os.listdir(os.path.join(lib, "Sounds")) if s.startswith("Lead")][0]
         sdoc = json.load(open(os.path.join(lib, "Sounds", sound, "sound.json")))
-        self.assertEqual([n["plugin"]["id"] for n in sdoc["nodes"]], [arp.PLUGIN_ID, "org.oscairn.fm"])
+        self.assertEqual([n["plugin"]["id"] for n in sdoc["nodes"]], [arp.PLUGIN_ID, "org.oscairn.fm-dexed"])
         self.assertEqual(sdoc["part"]["chain"], ["node-1", "node-2"])
 
     def test_master_switch_off_folds_into_each_part(self):

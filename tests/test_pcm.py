@@ -332,7 +332,7 @@ class Choice(Base):
         os.environ.update(PERFCONV_PCBENCH="", PATH=self.tmp.name)
         try:
             with self.assertRaises(SystemExit) as e:  # pcm is the default
-                cli.main(["convert", src, "--out", os.path.join(self.tmp.name, "out"), "--plugin-dir", self.tmp.name, "--analog-engine", "surge"])
+                cli.main(["convert", src, "--out", os.path.join(self.tmp.name, "out"), "--plugin-dir", self.tmp.name, "--analog-engine", "surge", "--fm-engine", "fm"])
             self.assertIn("pcbench", str(e.exception))
             with self.assertRaises(SystemExit), redirect_stderr(io.StringIO()):
                 cli.main(["convert", src, "--out", os.path.join(self.tmp.name, "out"), "--sample-engine", "auto"])
@@ -530,7 +530,7 @@ class Archive(Base):
         with redirect_stdout(io.StringIO()):
             cli.main(["convert", src, "--out", out, "--name", "T", "--pcm-coverage", tool, "--samplepack", packer, "--package-cache", os.path.join(self.tmp.name, "cache"),
                       "--waves", os.path.join(self.tmp.name, "sfz"), "--plugin-dir", self.tmp.name, "--analog-engine", "surge",
-                      "--sample-library", "test"])  # a sample library does not take the packs: they stay in the archive
+                      "--fm-engine", "fm", "--sample-library", "test"])  # a sample library does not take the packs: they stay in the archive
         import zipfile
         with zipfile.ZipFile(os.path.join(out, "T.olib")) as z:
             names = z.namelist()

@@ -60,11 +60,11 @@ class Plugins:
 
 DEFAULT_VERSION = "0.1.0"  # for an engine whose build is not here, or not loadable on this machine
 RELEASED = {anx.PLUGIN_ID: "0.2.0", awm2.PLUGIN_ID: "0.6.0", va.PLUGIN_ID: "0.11.1", pcm.PLUGIN_ID: "0.9.5",
-            fm2.PLUGIN_ID: "0.3.1"}  # engines whose current release is past DEFAULT_VERSION
+            fm2.PLUGIN_ID: "0.6.0"}  # engines whose current release is past DEFAULT_VERSION
 # The plugin versions whose formats the converter writes, by series (0.x: a new minor version may
 # change them): --published takes the newest published release in its plugin's series.
 SUPPORTED = {fmx.PLUGIN_ID: "0.5", anx.PLUGIN_ID: "0.4", awm2.PLUGIN_ID: "0.8", arp.PLUGIN_ID: "0.1", va.PLUGIN_ID: "0.11.1",
-             pcm.PLUGIN_ID: "0.9.5", fm2.PLUGIN_ID: "0.2",
+             pcm.PLUGIN_ID: "0.9.5", fm2.PLUGIN_ID: "0.6",
              effects.EQ: "0.1", effects.DELAY: "0.2", effects.DYNAMICS: effects.DYNAMICS_SERIES, effects.REVERB: "0.5",
              effects.TREMOLO_ROTARY: "0.2", effects.CHORUS: effects.CHORUS_SERIES,
              effects.AMP_CHAIN_PLUGIN: effects.AMP_CHAIN_SERIES}
@@ -75,7 +75,7 @@ PLUGIN_FILES = {fmx.PLUGIN_ID: "oscairn-fm.clap", anx.PLUGIN_ID: "oscairn-analog
                 effects.TREMOLO_ROTARY: effects.PLUGIN_FILE, effects.CHORUS: effects.PLUGIN_FILE,
                 effects.AMP_CHAIN_PLUGIN: effects.PLUGIN_FILE}
 ENGINE_NAMES = {fmx.PLUGIN_ID: "Octet", anx.PLUGIN_ID: "Oscairn Analog", awm2.PLUGIN_ID: "Oscairn Sampler", va.PLUGIN_ID: "Oscairn VA",
-                pcm.PLUGIN_ID: "Oscairn Sampler", fm2.PLUGIN_ID: "Oscairn FM (preview)"}
+                pcm.PLUGIN_ID: "Oscairn Sampler", fm2.PLUGIN_ID: "Oscairn FM"}
 # a source engine's name as a Part name's suffix (the source's init Parts carry one): never written into a name
 SOURCE_ENGINE_SUFFIX = re.compile(r"\s*\((?:%s)\)\s*$" % "|".join(re.escape(pfm.ENGINES[e]) for e in (0, 2, 3)))
 
@@ -93,7 +93,7 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
     what it does not cover is left out and reported in the Part's `pcm_blocked`; a Part it cannot play is muted, the
     reason in `pcm_unplayable`) or "sfizz" (Oscairn Sampler); `pcm_coverage`: pcm.Coverage or a callable alike;
     `pcm_packs`: the pcm.Packs that make the sample engine's samples. `fm_engine`: "fm" (every eight-operator FM Part on Octet,
-    org.oscairn.fm) or "fm2" (on org.oscairn.fm2: what the engine does not play is listed in the Part's report and in its
+    org.oscairn.fm-dexed) or "fm2" (the CLI's default; on Oscairn FM, org.oscairn.fm: what the engine does not play is listed in the Part's report and in its
     `fm2_blocked`); `fm2_coverage`: fm2.Coverage, or any callable from a sound text to the engine's report."""
     perf = pfm.read(data)
     c = perf["common"]

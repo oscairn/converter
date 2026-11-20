@@ -32,7 +32,7 @@ class Cli(unittest.TestCase):
     def run_cli(self, *args):
         out = os.path.join(self.tmp.name, "out")
         with redirect_stdout(io.StringIO()):
-            code = cli.main(["convert", "--sample-engine", "sfizz", "--analog-engine", "surge", self.src, "--out", out, "--plugin-dir", self.tmp.name, *args])
+            code = cli.main(["convert", "--sample-engine", "sfizz", "--analog-engine", "surge", "--fm-engine", "fm", self.src, "--out", out, "--plugin-dir", self.tmp.name, *args])
         return code, out
 
 
@@ -144,7 +144,7 @@ class Plugins(unittest.TestCase):
                 found = cli.find_plugins(["."])
             finally:
                 os.chdir(here)
-            self.assertEqual(found["org.oscairn.fm"], os.path.join(os.path.realpath(d), "oscairn-fm.clap"))
+            self.assertEqual(found["org.oscairn.fm-dexed"], os.path.join(os.path.realpath(d), "oscairn-fm.clap"))
 
 
 class Samples(Cli):
@@ -204,7 +204,7 @@ class Samples(Cli):
         with open(os.path.join(plugins, "oscairn-fm.clap"), "wb") as f:
             f.write(b"another platform's build")
         self.write("400001-Performance.pfm", fx.performance(fx.part(0, "PCM"), fx.part(2, "FM"), fx.part(3, "AN")))
-        _, out = self.run_cli("--waves", waves_dir, "--plugin-dir", plugins, "--plugin-version", "org.oscairn.fm=1.0.0",
+        _, out = self.run_cli("--waves", waves_dir, "--plugin-dir", plugins, "--plugin-version", "org.oscairn.fm-dexed=1.0.0",
                               "--pack-plugins", "--pack-samples")
         local = [p.encode() for p in {self.tmp.name, os.path.realpath(self.tmp.name), os.path.expanduser("~")}]
         with zipfile.ZipFile(os.path.join(out, "Converted Performances.olib")) as z:
@@ -227,7 +227,7 @@ FAKE_CLAP = r"""
 #include <stdlib.h>
 #include <string.h>
 #ifndef ID
-#define ID "org.oscairn.fm"
+#define ID "org.oscairn.fm-dexed"
 #endif
 #ifndef VERSION
 #define VERSION "2.3.4"
@@ -312,9 +312,9 @@ class Versions(Cli):
         self.write("400001-Performance.pfm", fx.performance(fx.part(2, "FM")))
         _, out = self.run_cli("--plugin-dir", plugins, "--pack-plugins")
         manifest, versions = self.performance_nodes(out)
-        self.assertEqual(versions["org.oscairn.fm"], "2.3.4")
-        self.assertEqual([(p["id"], p["version"]) for p in manifest["plugins"]], [("org.oscairn.fm", "2.3.4")])
-        self.assertTrue(manifest["plugins"][0]["builds"][0]["path"].startswith("Plugins/clap/org.oscairn.fm@2.3.4/"))
+        self.assertEqual(versions["org.oscairn.fm-dexed"], "2.3.4")
+        self.assertEqual([(p["id"], p["version"]) for p in manifest["plugins"]], [("org.oscairn.fm-dexed", "2.3.4")])
+        self.assertTrue(manifest["plugins"][0]["builds"][0]["path"].startswith("Plugins/clap/org.oscairn.fm-dexed@2.3.4/"))
 
     @unittest.skipUnless(shutil.which("cc"), "needs a C compiler")
     def test_builds_declare_their_sound_contexts(self):
@@ -322,7 +322,7 @@ class Versions(Cli):
         build_fake_clap(d, "none.clap")
         build_fake_clap(d, "empty.clap", "CONTEXTS=0")
         build_fake_clap(d, "eight.clap", "CONTEXTS=8")
-        self.assertEqual({f: clapinfo.descriptors(os.path.join(d, f))["org.oscairn.fm"]["contexts"]
+        self.assertEqual({f: clapinfo.descriptors(os.path.join(d, f))["org.oscairn.fm-dexed"]["contexts"]
                           for f in ("none.clap", "empty.clap", "eight.clap")},
                          {"none.clap": False, "empty.clap": False, "eight.clap": True})
 
@@ -340,7 +340,7 @@ class Versions(Cli):
                 with zipfile.ZipFile(os.path.join(out, "Converted Performances.olib")) as z:
                     item = next(n for n in z.namelist() if n.endswith("/performance.json"))
                     doc = json.loads(z.read(item))
-                node = next(n for n in doc["nodes"] if n["plugin"]["id"] == "org.oscairn.fm")
+                node = next(n for n in doc["nodes"] if n["plugin"]["id"] == "org.oscairn.fm-dexed")
                 self.assertEqual(node["outputs"], outputs)
 
     @unittest.skipUnless(shutil.which("cc"), "needs a C compiler")
@@ -348,7 +348,7 @@ class Versions(Cli):
         d = os.path.join(self.tmp.name, "builds")
         build_fake_clap(d, "noisy.clap", "STDOUT")
         build_fake_clap(d, "quits.clap", "EXIT")
-        self.assertEqual(clapinfo.descriptors(os.path.join(d, "noisy.clap"))["org.oscairn.fm"]["version"], "2.3.4")
+        self.assertEqual(clapinfo.descriptors(os.path.join(d, "noisy.clap"))["org.oscairn.fm-dexed"]["version"], "2.3.4")
         with mock.patch("sys.stderr", io.StringIO()) as err:
             self.assertIsNone(clapinfo.descriptors(os.path.join(d, "quits.clap")))
         self.assertIn("cannot read its descriptors", err.getvalue())
@@ -408,10 +408,10 @@ class Versions(Cli):
         with open(os.path.join(plugins, "oscairn-fm.clap"), "wb") as f:
             f.write(b"another platform's build")
         self.write("400001-Performance.pfm", fx.performance(fx.part(2, "FM")))
-        _, out = self.run_cli("--plugin-dir", plugins, "--plugin-version", "org.oscairn.fm=5.0.1", "--pack-plugins")
+        _, out = self.run_cli("--plugin-dir", plugins, "--plugin-version", "org.oscairn.fm-dexed=5.0.1", "--pack-plugins")
         manifest, versions = self.performance_nodes(out)
-        self.assertEqual(versions["org.oscairn.fm"], "5.0.1")
-        self.assertTrue(manifest["plugins"][0]["builds"][0]["path"].startswith("Plugins/clap/org.oscairn.fm@5.0.1/"))
+        self.assertEqual(versions["org.oscairn.fm-dexed"], "5.0.1")
+        self.assertTrue(manifest["plugins"][0]["builds"][0]["path"].startswith("Plugins/clap/org.oscairn.fm-dexed@5.0.1/"))
 
 
 class Reporting(unittest.TestCase):

@@ -1,4 +1,4 @@
-"""FM-X Part -> Octet (org.oscairn.fm) Extended sound.
+"""FM-X Part -> Octet (org.oscairn.fm-dexed) Extended sound.
 
 Mapping: Octet's plan, section 6 ("FM-X Part conversion") and the decisions in section 11
 (oscairn/dexed, branch oscairn, docs/oscairn-plan.md). The Extended profile uses the
@@ -7,7 +7,8 @@ fixed IDs (source/oscairn/Parameters.cpp).
 """
 from .report import APPROXIMATED, Block, DROPPED, add
 
-PLUGIN_ID = "org.oscairn.fm"
+# Octet was org.oscairn.fm up to 0.5.4 and is retired: that id is now Oscairn FM's (fm2), so this path writes its own.
+PLUGIN_ID = "org.oscairn.fm-dexed"
 PROFILE, EXTENDED = 5, 1
 
 # Filter Type: the stored values skip 9, 18 and 20; Octet numbers the 19 types 0-18 in the

@@ -1,4 +1,4 @@
-"""FM-X Part -> Oscairn FM (org.oscairn.fm2) sound.
+"""FM-X Part -> Oscairn FM (org.oscairn.fm) sound.
 
 The engine's sound is the model's raw values by name (docs/sound-format.md of the engine: `fm-sound/1`, names `name` and
 `opN.name`), so a Part's blocks are read by key and only lose their storage offset, which `fmx`'s tables hold (the same
@@ -20,8 +20,8 @@ import tempfile
 from . import controls, fmx, pcm, pfm
 from .report import APPROXIMATED, Block, DROPPED, add
 
-PLUGIN_ID = "org.oscairn.fm2"
-PLUGIN_FILE = "oscairn-fm2.clap"
+PLUGIN_ID = "org.oscairn.fm"
+PLUGIN_FILE = "oscairn-fm.clap"
 STATE_HEADER, SOUND_HEADER = "fm-state 1", "fm-sound/1"
 
 with open(os.path.join(os.path.dirname(__file__), "fm2_params.json")) as _f:

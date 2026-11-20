@@ -5,7 +5,7 @@ import tempfile
 import types
 import unittest
 
-from perfconv import controls, fm2, performance, pfm, report
+from perfconv import controls, fm2, fmx, performance, pfm, report
 from perfconv.report import Block
 from perfconv.waves import Waves
 from tests import fixtures as fx
@@ -48,7 +48,7 @@ class Mapping(unittest.TestCase):
         self.assertEqual(fm2.PARAMS["op3.level"][0], 1000 + 200 + 40 + 24)  # ids: 1000 + 100 op + k
 
     def test_the_table_is_the_released_plugins(self):
-        self.assertEqual((fm2.TABLE["commit"], fm2.TABLE["plugin_version"]), ("f58114e", "0.3.1"))
+        self.assertEqual((fm2.TABLE["commit"], fm2.TABLE["plugin_version"]), ("b41976a", "0.6.0"))
         self.assertEqual(performance.RELEASED[fm2.PLUGIN_ID], fm2.TABLE["plugin_version"])
 
     def test_the_part_converted_at_its_defaults_sounds_as_the_stored_defaults(self):
@@ -149,15 +149,15 @@ class State(unittest.TestCase):
 
 class Selection(unittest.TestCase):
     def run_perf(self, part, **kw):
-        plugins = performance.Plugins(contexts={fm2.PLUGIN_ID: True, "org.oscairn.fm": True})
+        plugins = performance.Plugins(contexts={fm2.PLUGIN_ID: True, fmx.PLUGIN_ID: True})
         rep, (doc, states), _, _ = performance.convert(pfm.write(fx.performance(part)), "t.pfm", Waves(None, None, []), plugins, None, None,
                                                        **kw)
         node = doc["nodes"][0]
         return rep.parts[0], node, states[node["key"]]
 
-    def test_the_default_is_octet(self):
+    def test_the_library_default_is_octet_under_its_own_id(self):
         sec, node, ns = self.run_perf(fx.part(2))
-        self.assertEqual((node["plugin"]["id"], ns.plugin_id), ("org.oscairn.fm", "org.oscairn.fm"))
+        self.assertEqual((node["plugin"]["id"], ns.plugin_id), ("org.oscairn.fm-dexed", "org.oscairn.fm-dexed"))
         self.assertNotIn("fm2_blocked", sec)
 
     def test_fm2_writes_the_engines_state_and_lists_what_it_does_not_play(self):
@@ -168,7 +168,7 @@ class Selection(unittest.TestCase):
         gaps = [{"param": "op2.ctrl_set3", "value": 0, "why": "M7 (controllers, tuning)"},
                 {"param": "slfo_tempo_sync", "value": 1, "why": "not covered (no tempo input)"}]
         sec, node, ns = self.run_perf(p, fm_engine="fm2", fm2_coverage=lambda t: seen.append(t) or gaps)
-        self.assertEqual((node["plugin"]["id"], ns.plugin_id, sec["target"]), ("org.oscairn.fm2", "org.oscairn.fm2", "Oscairn FM (preview)"))
+        self.assertEqual((node["plugin"]["id"], ns.plugin_id, sec["target"]), ("org.oscairn.fm", "org.oscairn.fm", "Oscairn FM"))
         self.assertEqual(ns.state, fm2.state(seen[0], sec["name"]))
         self.assertIn("algorithm=12", seen[0])
         self.assertEqual(sec["fm2_blocked"], ["op2.ctrl_set3", "slfo_tempo_sync"])

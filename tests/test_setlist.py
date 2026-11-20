@@ -39,7 +39,7 @@ class Export(unittest.TestCase):
         out = os.path.join(self.tmp.name, "out")
         buf = io.StringIO()
         with redirect_stdout(buf):
-            code = cli.main(["convert", "--sample-engine", "sfizz", "--analog-engine", "surge", os.path.join(self.user, "400000-Performance.pfm"), "--out", out,
+            code = cli.main(["convert", "--sample-engine", "sfizz", "--analog-engine", "surge", "--fm-engine", "fm", os.path.join(self.user, "400000-Performance.pfm"), "--out", out,
                              "--plugin-dir", self.tmp.name, "--liveset", self.live,
                              "--liveset-performances", self.user, "--liveset-factory", self.factory, *args])
         self.assertEqual(code, 0)

@@ -300,7 +300,7 @@ class Switch(unittest.TestCase):
             open(src, "wb").write(pfm.write(fx.performance(analog(Voltage_Drift=0))))
             with redirect_stdout(io.StringIO()):
                 cli.main(["convert", src, "--out", os.path.join(tmp, "out"), "--plugin-dir", tmp, "--no-archive", "--analog-engine", "surge",
-                          "--sample-engine", "sfizz"])
+                          "--sample-engine", "sfizz", "--fm-engine", "fm"])
             rep = json.load(open(os.path.join(tmp, "out", "report.json")))
             self.assertEqual(rep["performances"][0]["parts"][0]["target"], "Oscairn Analog")
 

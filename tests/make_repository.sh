@@ -73,12 +73,12 @@ cat > "$repo/packages/org.oscairn.fm-cartridges/1.0.0.json" <<EOF
  "archive": {"path": "1.0.0.olib", "sha256": "$sha", "size": $size}}
 EOF
 
-# FM: 0.5.1 and 0.5.2 in the series the converter supports, 0.5.3 yanked, 0.5.4 beta, 0.6.0 past it.
-release org.oscairn.fm 0.5.1 null stable org.oscairn.fm-cartridges oscairn-fm.clap org.oscairn.fm "Oscairn FM"
-release org.oscairn.fm 0.5.2 null stable org.oscairn.fm-cartridges oscairn-fm.clap org.oscairn.fm "Oscairn FM"
-release org.oscairn.fm 0.5.3 '"broken"' stable org.oscairn.fm-cartridges oscairn-fm.clap org.oscairn.fm "Oscairn FM"
-release org.oscairn.fm 0.5.4 null beta org.oscairn.fm-cartridges oscairn-fm.clap org.oscairn.fm "Oscairn FM"
+# FM: 0.6.0 and 0.6.1 in the series the converter supports, 0.6.2 yanked, 0.6.3 beta, 0.7.0 past it.
 release org.oscairn.fm 0.6.0 null stable org.oscairn.fm-cartridges oscairn-fm.clap org.oscairn.fm "Oscairn FM"
+release org.oscairn.fm 0.6.1 null stable org.oscairn.fm-cartridges oscairn-fm.clap org.oscairn.fm "Oscairn FM"
+release org.oscairn.fm 0.6.2 '"broken"' stable org.oscairn.fm-cartridges oscairn-fm.clap org.oscairn.fm "Oscairn FM"
+release org.oscairn.fm 0.6.3 null beta org.oscairn.fm-cartridges oscairn-fm.clap org.oscairn.fm "Oscairn FM"
+release org.oscairn.fm 0.7.0 null stable org.oscairn.fm-cartridges oscairn-fm.clap org.oscairn.fm "Oscairn FM"
 # The effects: six plugins in one bundle, each with its own version.
 release org.oscairn.effects 0.1.0 null stable "" oscairn-effects.clap \
     org.oscairn.effects.reverb@0.5.1,org.oscairn.effects.eq@0.1.1,org.oscairn.effects.delay@0.1.1,org.oscairn.effects.dynamics@0.3.0,org.oscairn.effects.chorus@0.2.2,org.oscairn.effects.amp-chain@0.2.0 \
