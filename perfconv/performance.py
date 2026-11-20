@@ -88,7 +88,7 @@ SOURCE_ENGINE_SUFFIX = re.compile(r"\s*\((?:%s)\)\s*$" % "|".join(re.escape(pfm.
 
 
 def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True, pack_samples=False, arp_only_when_on=False,
-            analog_engine="surge", va_coverage=None, sample_engine="sfizz", pcm_coverage=None, pcm_packs=None, fm_engine="fm", fm2_coverage=None):
+            analog_engine="surge", va_coverage=None, sample_engine="sfizz", pcm_coverage=None, pcm_packs=None, fm_engine="fm", fm2_coverage=None, key_assign="single"):
     """Returns (report, performance (doc, node states) or None, [sound (doc, node states)],
     {archive path: bytes, or the file to copy} of the assets its nodes use). `arp_only_when_on`: a part whose
     arpeggio cannot sound as stored (arp.can_sound) gets no arpeggiator node. `arps`: an
@@ -101,7 +101,9 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
     reason in `pcm_unplayable`) or "sfizz" (Oscairn Sampler); `pcm_coverage`: pcm.Coverage or a callable alike;
     `pcm_packs`: the pcm.Packs that make the sample engine's samples. `fm_engine`: "fm" (every eight-operator FM Part on Octet,
     org.oscairn.fm-dexed) or "fm2" (the CLI's default; on Oscairn FM, org.oscairn.fm: what the engine does not play is listed in the Part's report and in its
-    `fm2_blocked`); `fm2_coverage`: fm2.Coverage, or any callable from a sound text to the engine's report."""
+    `fm2_blocked`); `fm2_coverage`: fm2.Coverage, or any callable from a sound text to the engine's report.
+    `key_assign`: "single" (the CLI's default) writes every sample Part's Key Assign as Single and reports a source Multi
+    as approximated; "source" carries the source's value. Oscairn VA and FM Parts always carry the source's."""
     perf = pfm.read(data)
     c = perf["common"]
     name = pfm.decode(c["name"], "common.name") or os.path.basename(source)
@@ -213,7 +215,7 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
         pcm_sound = unplayable = None
         if p["engine"] in (0, 1) and sample_engine == "pcm":
             pcm_sound, blocked, unplayable = pcm.choose(sample_engine, p, waves, offsets, portamento_master, pcm_coverage,
-                                                        pcm_packs)
+                                                        pcm_packs, key_assign)
             sec["pcm_blocked"] = blocked  # empty: fully covered
             if pcm_sound:  # what it packs, for the summary
                 sec["pcm_v1"] = {"waveforms": pcm_sound["waveform_ids"], "findings": pcm_sound["v1_findings"],
@@ -296,6 +298,9 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
         elif pcm_sound is not None:
             for b in blocked:  # the report is the to-do list: what was left out or approximated, and why
                 add(sec, b["status"], f"pcm.el[{b['number']}]" if "number" in b else "pcm", b["param"], f"{b['why']}; {b['fix']}", b["value"])
+            if key_assign == "single" and p1.peek("Key Assign Mode") == 1:
+                add(sec, APPROXIMATED, "part.p1", "Key Assign Mode", "the source says Multi; written as Single so a re-struck key "
+                    "ends the earlier note (--key-assign source keeps the source's value)", 1)
             for block, key in pcm.PART_READ:  # the sound holds them (or they are neutral: pcm.BLOCKED_PART)
                 pb[block].skip(key)
             for k in awm2.PART_OFFSETS:  # added to the elements' values as on the sfizz path (the engine has the others)

@@ -123,11 +123,12 @@ LIMITS = {"elements": 32, "regions": 1024, "samples": 1024}  # the format's (doc
 LOW_PASS = {1, 2, 3, 13, 17}  # LPF24A, LPF18, LPF18s, DualLPF, LPF12+BPF6: played as type 0, the engine's two low-pass sections
 
 
-def build(p, waves, offsets, portamento_master):
+def build(p, waves, offsets, portamento_master, key_assign="single"):
     """The sound's tables from an AWM2 Part, with what the format cannot hold left out, clamped or neutralised:
     ({"part": {id: value}, "elements": [{id: value}], "numbers": [the element's number in the Part], "regions": [...],
     "files": [sample file]}, blockers: [{"param", "value", "why", "fix", "status"}]). `offsets`: the Performance's,
-    {Part offset key: value - 64}."""
+    {Part offset key: value - 64}. `key_assign`: "single" writes every Part as Single, a deliberate difference from the
+    source (its Multi stacks a voice on every strike of a sounding key); "source" carries the source's Key Assign Mode."""
     blockers = []
 
     def block(param, value, why, fix="left out", status=DROPPED):
@@ -146,7 +147,7 @@ def build(p, waves, offsets, portamento_master):
     steps = {k: p2[k] - 64 + offsets.get(k, 0) for k in (*awm2.PART_OFFSETS, *PART_OFFSET_IDS)}
     boxes = [pfm.decode(b, "part.ctrlbox") for b in p["ctrlbox"]]
     part = {"bend_up": p3["Pitch Bend Range Upper"] - 64, "bend_down": p3["Pitch Bend Range Lower"] - 64,
-            "mono": int(p1["Mono/Poly Mode"] == 0), "key_assign": p1["Key Assign Mode"],  # both 0 single, 1 multi
+            "mono": int(p1["Mono/Poly Mode"] == 0), "key_assign": p1["Key Assign Mode"] if key_assign == "source" else 0,  # both 0 single, 1 multi
             "portamento": p3["Portamento Time"] if p1["Portamento Switch"] and portamento_master else 0,
             "vel_depth": p2["Velocity Sensitivity Depth"], "vel_offset": p2["Velocity Sensitivity Offset"],
             **{pid: by[b][key] - off for b, key, pid, off in PART_LFO}, **{pid: steps[k] for k, pid in PART_OFFSET_IDS.items()}}
@@ -563,7 +564,7 @@ def find_tool(explicit=None):
     return explicit or os.environ.get("PERFCONV_PCBENCH") or shutil.which("pcbench")
 
 
-def choose(mode, p, waves, offsets, portamento_master, coverage, packs):
+def choose(mode, p, waves, offsets, portamento_master, coverage, packs, key_assign="single"):
     """(sound or None, blockers, why the Part cannot play or None) for a sample Part, `mode` "pcm" (else None, [], None).
     Best effort: the sound holds everything the engine supports; what it does not is left out or neutralised (build, fix)
     and listed in the blockers with what was done (an empty list: fully covered). Unplayable, and muted by the caller: a
@@ -576,7 +577,7 @@ def choose(mode, p, waves, offsets, portamento_master, coverage, packs):
     if p["engine"] != 0:
         return None, [{"param": "Drum Part", "value": p["engine"], "why": "the converter writes no drum kit for the engine",
                        "fix": "the part is muted", "status": DROPPED}], "a drum kit (no drum-kit form in the engine's sound format)"
-    snd, blockers = build(p, waves, offsets, portamento_master)
+    snd, blockers = build(p, waves, offsets, portamento_master, key_assign)
     with tempfile.TemporaryDirectory() as store:
         attempt = 0
         while True:  # a round whose only gap is the region one drops an element and is not counted, so it ends with the elements

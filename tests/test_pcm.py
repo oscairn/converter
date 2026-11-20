@@ -73,16 +73,21 @@ class Base(unittest.TestCase):
             fx.set_values(p, ("ctrlbox", n - 1), "part.ctrlbox", Controller_Set_Switch=1, **v)
         return p
 
-    def convert(self, part, mode="pcm", coverage=COVERED, contexts=False, library="test"):
+    def convert(self, part, mode="pcm", coverage=COVERED, contexts=False, library="test", **kw):
         """(report, the Part's NodeState or None, the Performance doc, assets)"""
         plugins = performance.Plugins(contexts={pcm.PLUGIN_ID: contexts})
         rep, (doc, states), _, assets = performance.convert(pfm.write(fx.performance(part)), "t.pfm", self.waves, plugins, None, None,
-                                                            pack_samples=library, sample_engine=mode, pcm_coverage=coverage, pcm_packs=self.packs)
+                                                            pack_samples=library, sample_engine=mode, pcm_coverage=coverage, pcm_packs=self.packs, **kw)
         node = next((n for n in doc["nodes"] if n["plugin"]["id"] in (pcm.PLUGIN_ID, "org.oscairn.sfizz")), None)
         return rep, node and states[node["key"]], doc, assets
 
+    def written_key_assign(self, node):
+        """The key_assign in the node's sound blob."""
+        blob = base64.b64decode(node.state.decode().split("\n")[1].rsplit(" ", 1)[1])
+        return struct.unpack_from("<h", blob, 24 + 2 * [r[0] for r in pcm.TABLE["part"]].index("key_assign"))[0]
+
     def sound(self, part):
-        snd, blockers = pcm.build(part, self.waves, {}, 0)  # the Performance's portamento switch off
+        snd, blockers = pcm.build(part, self.waves, {}, 0, "source")  # the Performance's portamento switch off
         refs = ["sample:" + self.packs.record(f)[0] for f in snd["files"]]
         return snd, blockers, pcm.text(snd, refs)
 
@@ -222,6 +227,25 @@ class Mapping(Base):
             self.assertEqual(blockers, [])
             self.assertEqual(snd["part"]["key_assign"], mode)
             self.assertEqual("key_assign=0" in text.splitlines()[1], not mode)
+
+    def test_key_assign_single_is_written_whatever_the_source_says_and_reported_for_multi(self):
+        for mode in (0, 1):
+            p = self.part()
+            fx.set_values(p, ("p1",), "part.p1", Key_Assign_Mode=mode)
+            rep, node, _, _ = self.convert(p)  # the default: single
+            self.assertEqual(self.written_key_assign(node), 0)
+            items = [i for i in rep.parts[0]["items"] if i["param"] == "Key Assign Mode"]
+            self.assertEqual([i["status"] for i in items], ["approximated"] if mode else [])
+            if mode:
+                self.assertIn("--key-assign source", items[0]["note"])
+
+    def test_key_assign_source_carries_the_source_value_and_reports_nothing(self):
+        for mode in (0, 1):
+            p = self.part()
+            fx.set_values(p, ("p1",), "part.p1", Key_Assign_Mode=mode)
+            rep, node, _, _ = self.convert(p, key_assign="source")
+            self.assertEqual(self.written_key_assign(node), mode)
+            self.assertEqual([i for i in rep.parts[0]["items"] if i["param"] == "Key Assign Mode"], [])
 
     def test_elements_keep_their_numbers_up_to_32(self):
         p = fx.part(0, "Keys", elements=12)
@@ -457,7 +481,7 @@ class Packed(Base):
         pcm.to_v1(snd, self.waves, self.packs)
         lines = snd["text"].splitlines()
         self.assertEqual(lines[0], "oscairn-sampler-sound/1")
-        self.assertEqual(lines[1], "part key_assign=1")  # the source's default, multi
+        self.assertEqual(lines[1], "part key_assign=0")  # single, not the engine's default
         self.assertRegex(lines[2], r"^waveform [0-9a-f]{64}$")
         e = dict(t.split("=") for t in lines[3].split()[1:])
         self.assertEqual({k: e.get(k) for k in ("waveform", "key_lo", "key_hi", "coarse", "fine")},

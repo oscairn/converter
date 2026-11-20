@@ -141,6 +141,11 @@ def _main(argv=None):
                    help="what an AWM2 or drum Part becomes: org.oscairn.sampler (pcm, the default), best effort: what the engine does not "
                         "cover is left out and listed in the report (pcm_blocked), a Part it cannot play is muted (pcm_unplayable); "
                         "or Oscairn Sampler (sfizz)")
+    c.add_argument("--key-assign", choices=("single", "source"), default="single",
+                   help="the Key Assign of a sample Part (with --sample-engine pcm). single (the default): every sample Part is "
+                        "written as Single, a deliberate difference from the source instrument, which stacks a voice on every "
+                        "strike of a sounding key in its Multi mode (the report says so for each Part whose source is Multi). "
+                        "source: the source's value is carried, the faithful mapping. Oscairn VA and FM Parts always carry the source's")
     c.add_argument("--pcm-coverage", metavar="PCBENCH",
                    help="the engine's own coverage report: its pcbench, built from the source of the pinned org.oscairn.sampler "
                         "(default: $PERFCONV_PCBENCH, or pcbench on the PATH)")
@@ -261,7 +266,7 @@ def _main(argv=None):
                                                                      analog_engine=args.analog_engine, va_coverage=coverage,
                                                                      sample_engine=args.sample_engine, pcm_coverage=sample_coverage,
                                                                      pcm_packs=packs, fm_engine=args.fm_engine,
-                                                                     fm2_coverage=fm_coverage)
+                                                                     fm2_coverage=fm_coverage, key_assign=args.key_assign)
             for path, blob in assets.items():
                 sample = isinstance(blob, str) and not path.startswith((oscairn.SAMPLES, oscairn.WAVEFORMS))
                 target = (os.path.join(out, "sample-library", path.removeprefix("Assets/")) if sample and args.sample_library
