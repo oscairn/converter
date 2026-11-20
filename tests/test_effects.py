@@ -442,7 +442,7 @@ class InThePerformance(unittest.TestCase):
     def buses(self, doc):
         return {p["name"]: p for p in doc["parts"] if p["input"]["kind"] == "bus"}
 
-    def test_unbuilt_reverb_and_variation_are_muted_buses_without_sends(self):
+    def test_unbuilt_reverb_and_variation_get_no_bus_and_no_sends(self):
         p = fx.part(2, "Lead")
         fx.set_values(p, ("p2",), "part.p2", _={"Reverb Send": 40})
         perf = fx.performance(p)
@@ -450,9 +450,9 @@ class InThePerformance(unittest.TestCase):
         fx.set_values(perf["common"], ("reverb",), "common.reverb", _={"Reverb Type": 0x01 * 128 + 0x10})  # REV-X Room
         rep, doc, _, _ = self.convert(perf)
         buses = self.buses(doc)
-        self.assertEqual(sorted(buses), ["Reverb (type 01 10, not built yet)", "Variation (type 04 00, not built yet)"])
-        self.assertTrue(all(b["mute"] and not b["chain"] for b in buses.values()))
+        self.assertEqual(buses, {})
         self.assertEqual(doc["parts"][0]["sends"], [])
+        self.assertFalse([w for w in doc["wires"] if w.get("send")])
         self.assertIn(("common.reverb", "Reverb Type"), [(i["block"], i["param"]) for i in rep.items])
         self.assertIn(("Reverb Send", "the Reverb type is not built yet"),
                       [(i["param"], i["note"]) for i in rep.parts[0]["items"]])
@@ -582,13 +582,12 @@ class InThePerformance(unittest.TestCase):
             self.assertTrue([i for i in rep.parts[0]["items"] if i["note"].startswith(f"amp chain: {said} not built")], said)
 
     def test_variation_amp_chain_is_not_built(self):
-        # the plan (register 72): the bus use is not verified, so the bus is kept muted
+        # the plan (register 72): the bus use is not verified, so no bus is written
         perf = fx.performance(fx.part(2, "Lead"))
         fx.set_values(perf["common"], ("variation",), "common.variation", _={
             "Variation Type": effects.AMP_CHAIN, **{f"Variation Parameter {n}": v for n, v in self.AMP_MAIN.items()}})
         rep, doc, _, _ = self.convert(perf)
-        (bus,) = [b for n, b in self.buses(doc).items() if n.startswith("Variation")]
-        self.assertTrue(bus["mute"] and not bus["chain"])
+        self.assertFalse([n for n in self.buses(doc) if n.startswith("Variation")])
         self.assertTrue([i for i in rep.items if "amp chain" in i["note"]])
 
     def test_variation_eq_bus_with_sends(self):

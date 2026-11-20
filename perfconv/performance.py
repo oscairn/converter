@@ -481,8 +481,8 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
 
 def _buses(fx, parts, part_sends, nodes, states, plugins):
     """Reverb and Variation as shared buses fed by the parts' sends, and the Master EQ on a bus every
-    part and both of them play through (RFC 0016). A bus whose type is not built yet is kept muted,
-    with no sends, to mark it."""
+    part and both of them play through (RFC 0016). A Reverb or Variation whose type is not built yet gets
+    no bus: nothing sends to it (the parts' sends and the boxes on them are dropped and reported)."""
     def bus(name, effect_nodes, level=1.0, pan=0.0, mute=False):
         """effect_nodes: [(label, state)] in signal order."""
         part_id = len(parts) + 1
@@ -502,11 +502,10 @@ def _buses(fx, parts, part_sends, nodes, states, plugins):
     players = list(parts)
     ids = {}
     for kind, name in (("reverb", "Reverb"), ("variation", "Variation")):
-        if fx[kind]:
-            t, state, gain, pan_value = fx[kind]
+        if fx[kind] and fx[kind][1]:
+            _, state, gain, pan_value = fx[kind]
             loud, pan = levels.pan(pan_value)
-            ids[kind] = bus(name if state else f"{name} (type {effects.type_name(t)}, not built yet)",
-                            [(name, state)] if state else [], gain * loud, pan, mute=not state)
+            ids[kind] = bus(name, [(name, state)], gain * loud, pan)
     for p in players:
         p["sends"] = [{"bus": ids[k], "level": g} for k, g in part_sends.get(p["id"], []) if k in ids]
     built = {k: v for k, v in ids.items() if fx[k][1]}

@@ -530,7 +530,7 @@ class SendBoxes(unittest.TestCase):
                 box(p, k, b[0], dst, b[1], b[2])
         perf = fx.performance(p)
         fx.set_values(perf["common"], ("reverb",), "common.reverb", _={"Reverb Type": effects.REV_X_HALL})
-        fx.set_values(perf["common"], ("variation",), "common.variation", _={"Variation Type": 0x04 * 128})  # not built
+        fx.set_values(perf["common"], ("variation",), "common.variation", _={"Variation Type": effects.VCM_EQ_501})
         return perf
 
     def buses(self, doc):
@@ -557,8 +557,19 @@ class SendBoxes(unittest.TestCase):
         items = [(i["status"], i["block"], i["note"]) for i in rep.parts[0]["items"] if "ctrlbox" in i["block"]]
         self.assertEqual([s for s, _, _ in items], ["approximated", "approximated"])
         self.assertIn("send box law is not measured", items[0][2])
-        self.assertNotIn("not built", items[0][2])
-        self.assertIn("not built yet", items[1][2])  # the variation bus is muted: the target stays
+        self.assertIn("send box law is not measured", items[1][2])
+
+    def test_a_box_on_an_unbuilt_effect_has_no_send_no_target_and_no_bus(self):
+        perf = self.perf()
+        fx.set_values(perf["common"], ("variation",), "common.variation", _={"Variation Type": 0x04 * 128})  # not built
+        rep, doc, _, _ = convert(perf)
+        self.assertEqual(list(self.buses(doc)), ["Reverb"])  # no placeholder Variation bus
+        self.assertEqual([t["bus"] for c in doc["controls"] for t in c["targets"]], [self.buses(doc)["Reverb"]])
+        self.assertEqual([s["bus"] for s in doc["parts"][0]["sends"]], [self.buses(doc)["Reverb"]])
+        part_out = [w for w in doc["wires"] if w["part"] == 1 and w["kind"] == "audio" and w["to"] == "output"]
+        self.assertEqual([w["send"] for w in part_out], [0])  # the fader only: no send wire to where an empty bus plays
+        items = [(i["status"], i["block"], i["note"]) for i in rep.parts[0]["items"] if "ctrlbox" in i["block"]]
+        self.assertIn(("dropped", "part.ctrlbox[2]", "the Variation type is not built yet, so it works once the effect exists"), items)
 
     def test_negative_ratio_reverses_and_the_knob_rests_at_its_stored_position(self):
         perf = self.perf((8, -20, False), None)

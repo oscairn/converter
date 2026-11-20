@@ -187,6 +187,10 @@ class Part:
             if dst in (50, 51) and dst not in sends:
                 add(section, DROPPED, b.label, "Controller Set Destination", "the effect it sends to is off", dst)
                 continue
+            if dst in sends and not sends[dst][1]:  # no bus is written for it: no send and no target
+                add(section, DROPPED, b.label, "Controller Set Destination",
+                    f"the {sends[dst][0].capitalize()} type is not built yet, so it works once the effect exists", dst)
+                continue
             if params is None and dst != PART_VOLUME and dst not in sends:
                 add(section, DROPPED, b.label, "Controller Set Destination", "no measured law for this destination yet", dst)
                 continue
@@ -198,9 +202,9 @@ class Part:
                 add(section, APPROXIMATED, b.label, "Controller Set Curve Type", "only the linear preset curve is measured: taken as linear", f"{curve[0]}:{curve[1]}")
             add(section, CONVERTED, b.label, "box")
             if dst in sends:
-                kind, built = sends[dst]
+                kind = sends[dst][0]
                 add(section, APPROXIMATED, b.label, "Controller Set Destination", "the send box law is not measured: the generic box law "
-                    "over the send's whole range" + ("" if built else f"; the {kind.capitalize()} type is not built yet, so it works once the effect exists"), dst)
+                    "over the send's whole range", dst)
                 self.send_kinds.add(kind)
                 k = ratio / 127
                 lo, hi = (-k, k) if bipolar else (0.0, 2 * k)
