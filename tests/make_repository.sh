@@ -79,13 +79,14 @@ release org.oscairn.fm 0.6.1 null stable org.oscairn.fm-cartridges oscairn-fm.cl
 release org.oscairn.fm 0.6.2 '"broken"' stable org.oscairn.fm-cartridges oscairn-fm.clap org.oscairn.fm "Oscairn FM"
 release org.oscairn.fm 0.6.3 null beta org.oscairn.fm-cartridges oscairn-fm.clap org.oscairn.fm "Oscairn FM"
 release org.oscairn.fm 0.7.0 null stable org.oscairn.fm-cartridges oscairn-fm.clap org.oscairn.fm "Oscairn FM"
-# The effects: six plugins in one bundle, each with its own version.
-release org.oscairn.effects 0.1.0 null stable "" oscairn-effects.clap \
-    org.oscairn.effects.reverb@0.5.1,org.oscairn.effects.eq@0.1.1,org.oscairn.effects.delay@0.1.1,org.oscairn.effects.dynamics@0.3.0,org.oscairn.effects.chorus@0.2.2,org.oscairn.effects.amp-chain@0.2.0 \
+# The effects: seven plugins in one bundle, each with its own version (as org.oscairn.effects 0.3.6 holds them).
+release org.oscairn.effects 0.3.6 null stable "" oscairn-effects.clap \
+    org.oscairn.effects.reverb@0.6.0,org.oscairn.effects.eq@0.1.10,org.oscairn.effects.delay@0.2.8,org.oscairn.effects.dynamics@0.3.2,org.oscairn.effects.tremolo-rotary@0.2.8,org.oscairn.effects.chorus@0.2.5,org.oscairn.effects.amp-chain@0.2.3 \
     "Oscairn Effects" \
-    --plugin org.oscairn.effects.reverb@0.5.1 Reverb --plugin org.oscairn.effects.eq@0.1.1 EQ \
-    --plugin org.oscairn.effects.delay@0.1.1 Delay --plugin org.oscairn.effects.dynamics@0.3.0 Dynamics \
-    --plugin org.oscairn.effects.chorus@0.2.2 Chorus --plugin org.oscairn.effects.amp-chain@0.2.0 "Amp Chain"
+    --plugin org.oscairn.effects.reverb@0.6.0 Reverb --plugin org.oscairn.effects.eq@0.1.10 EQ \
+    --plugin org.oscairn.effects.delay@0.2.8 Delay --plugin org.oscairn.effects.dynamics@0.3.2 Dynamics \
+    --plugin org.oscairn.effects.tremolo-rotary@0.2.8 "Tremolo & Rotary" \
+    --plugin org.oscairn.effects.chorus@0.2.5 Chorus --plugin org.oscairn.effects.amp-chain@0.2.3 "Amp Chain"
 
 # A plugin with a build for macos-arm64 only.
 PLATFORMS=macos-arm64 release org.oscairn.sfizz 0.8.1 null stable "" oscairn-sampler.clap org.oscairn.sfizz "Oscairn Sampler"

@@ -27,6 +27,11 @@ plan measured (section 15), written again for this converter:
   steps to index 65 (14.0 s), then 1 s steps to 18.0 s; initial delay 0.1 + 199.9 j / 127 ms; HPF
   and LPF on the Master EQ's frequency scale; high and low ratio v / 10; diffusion, room size and
   decay as stored.
+* Types 01 02, 01 30 and 01 01 (Hall B, Stage A and Hall C, one parameter table): reverb time index
+  0-69 by the table of 0.1 s steps to 5.0 s, 0.5 s to 10 s, 1 s to 20 s, then 25 and 30 s; diffusion
+  and density as stored; initial delay and reverb delay as Hall's initial delay; HPF and LPF on the
+  Master EQ's frequency scale; ER/Rev balance v - 64; high damp v / 10. Feedback Level has no
+  target and Dry/Wet is not mapped.
 * The delays (Cross, Tempo Cross, Tempo Mono, Tempo Stereo, L/R and L/C/R Delay): times in ms
   v / 10 (0.1-1,638.3 ms), the tempo types' times as Table #13's note index (0-19, as stored);
   feedback, lag, L/R diffusion and dry/wet v - 64 (-63..+63; dry/wet D63>W..D<W63); input select
@@ -83,7 +88,7 @@ CIRCUIT_COMPRESSOR, COMPRESSOR_A_MODE = 1, 2  # the dynamics plugin's modes
 # adds Compressor A). On the next bundle: if its version moves out of this series, change this constant (performance.SUPPORTED
 # and the test repository's packages in tests/make_repository.sh follow it by hand); nothing else names it.
 DYNAMICS_SERIES = "0.3"
-HALL_A = 3  # the reverb plugin's mode
+HALL_A, HALL_B, STAGE_A, HALL_C = 3, 4, 5, 6  # the reverb plugin's modes (4-6 from Reverb 0.6.0)
 ROTARY_A, AUTO_PAN_MODE, TREMOLO_MODE = 1, 2, 3  # the tremolo & rotary plugin's modes
 CHORUS_A_MODE, CHORUS_B_MODE, DUAL_MODULATOR_MODE, CHORUS_C_MODE, ENSEMBLE_DETUNE_MODE = 1, 2, 3, 4, 5  # the chorus plugin's
 VCM_EQ_501 = 0x0D * 128 + 0x00  # effect type numbers are MSB x 128 + LSB
@@ -106,6 +111,9 @@ AMP_CHAIN = 0x07 * 128 + 0x44  # MULTI FX Distortion & Amp
 VCM_COMPRESSOR_376 = 0x08 * 128 + 0x00
 CLASSIC_COMPRESSOR = 0x08 * 128 + 0x10
 REV_X_HALL = 0x01 * 128 + 0x00
+REVERB_01_01 = 0x01 * 128 + 0x01  # Hall C
+REVERB_01_02 = 0x01 * 128 + 0x02  # Hall B
+REVERB_01_30 = 0x01 * 128 + 0x30  # Stage A
 SPEED_CONTROL = 16  # ROTARY SPEAKER 1's Parameter 16, Rotary A's Speed (its parameter 0)
 
 
@@ -430,6 +438,22 @@ def rev_x_hall(params):
             c("High Ratio", p[6] / 10, 0.1, 1), c("Low Ratio", p[7] / 10, 0.1, 1.4), c("Decay", p[8], 0, 63)], c.out
 
 
+# Hall B, Stage A and Hall C
+TANK_SECONDS = tuple(hall_seconds(i) for i in range(48)) + (5.5, 6, 6.5, 7, 7.5, 8, 8.5, 9, 9.5, 10, 11, 12, 13, 14, 15, 16,
+                                                           17, 18, 19, 20, 25, 30)
+
+
+def tank_reverb(p):
+    """Parameters 1-5 and 11-14 of the 16 (raw) -> reverb time, diffusion, initial delay, HPF, LPF, reverb delay,
+    density, ER/Rev balance, high damp."""
+    c = Clamp()
+    return [TANK_SECONDS[min(69, max(0, p[0]))], c("Diffusion", p[1], 0, 10),
+            c("Initial Delay", initial_delay_ms(p[2]), 0.1, 200), c("HPF Cutoff", master_hz(p[3]), 20, 8000),
+            c("LPF Cutoff", master_hz(p[4]), 1000, 20000), c("Reverb Delay", initial_delay_ms(p[10]), 0.1, 200),
+            c("Density", p[11], 0, 4), c("ER/Rev Balance", p[12] - 64, -63, 63),
+            c("High Damp", p[13] / 10, 0.1, 1)], c.out
+
+
 # Amp Chain A (plan section 15): the option values the plugin builds, by raw parameter number: stored value -> plugin option
 AMP_OPTIONS = {2: ("wah mode", {0: 0}), 4: ("distortion type", {0: 0, 4: 1, 5: 2}), 6: ("pre-EQ type", {0: 0, 5: 1}),
                11: ("speaker type", {0: 0, 2: 1, 1: 2}), 13: ("phaser mode", {0: 0}), 14: ("delay mode", {0: 0, 10: 1, 1: 2})}
@@ -496,7 +520,10 @@ BUILT = {VCM_EQ_501: (EQ, FIVE_BAND, range(1, 15), lambda p: five_band(p[:14])),
          AMP_CHAIN: (AMP_CHAIN_PLUGIN, AMP_CHAIN_A_MODE, (1, 2, 4, 5, 6, 7, 8, 9, 11, 13, 14, 15, 16), amp_chain),
          VCM_COMPRESSOR_376: (DYNAMICS, CIRCUIT_COMPRESSOR, (1, 2, 3, 4, 5, 11), compressor),
          CLASSIC_COMPRESSOR: (DYNAMICS, COMPRESSOR_A_MODE, (1, 2, 3, 4, 5, 11), compressor_a),
-         REV_X_HALL: (REVERB, HALL_A, range(1, 10), rev_x_hall)}
+         REV_X_HALL: (REVERB, HALL_A, range(1, 10), rev_x_hall),
+         REVERB_01_02: (REVERB, HALL_B, (1, 2, 3, 4, 5, 11, 12, 13, 14), tank_reverb),
+         REVERB_01_30: (REVERB, STAGE_A, (1, 2, 3, 4, 5, 11, 12, 13, 14), tank_reverb),
+         REVERB_01_01: (REVERB, HALL_C, (1, 2, 3, 4, 5, 11, 12, 13, 14), tank_reverb)}
 
 DELAYS = (CROSS_DELAY, TEMPO_CROSS_DELAY, TEMPO_DELAY_STEREO, TEMPO_DELAY_MONO, DELAY_LR, DELAY_LCR)
 

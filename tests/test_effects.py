@@ -80,6 +80,21 @@ class Laws(unittest.TestCase):
         _, out = effects.rev_x_hall([0, 10, 0, 60, 10, 0, 1, 1, 0] + [0] * 7)  # HPF past 8 kHz, LPF below 1 kHz
         self.assertEqual([n for n, _ in out], ["HPF Cutoff", "LPF Cutoff"])
 
+    def test_tank_reverbs(self):
+        # (type, mode, parameters 1-16) -> the plugin's nine values, from the fit's own mapping
+        for t, mode, raw, want in (
+                (effects.REVERB_01_02, 4, "48,3,0,0,51,0,0,0,0,64,5,4,127,10,64", [5.5, 3, 0.1, 20, 7000, 7.97007874015748, 4, 63, 1.0]),
+                (effects.REVERB_01_02, 4, "32,10,63,23,43,0,0,0,0,26,29,4,68,9,70", [3.5, 10, 99.26299212598425, 280, 2800, 45.74645669291339, 4, 4, 0.9]),
+                (effects.REVERB_01_30, 5, "2,7,35,25,59,0,0,0,0,9,29,4,33,6,61", [0.5, 7, 55.190551181102364, 355, 18000, 45.74645669291339, 4, -31, 0.6]),
+                (effects.REVERB_01_01, 6, "69,0,127,52,34,0,0,0,0,127,0,0,1,1,64", [30, 0, 200.0, 8000, 1000, 0.1, 0, -63, 0.1]),
+                (effects.REVERB_01_01, 6, "18,10,8,13,49,0,0,0,0,0,0,4,50,8,64", [2.1, 10, 12.692125984251968, 90, 5600, 0.1, 4, -14, 0.8])):
+            plugin, m, _, fn = effects.BUILT[t]
+            values, out = fn([int(v) for v in raw.split(",")] + [0])
+            self.assertEqual((plugin, m, out), (effects.REVERB, mode, []))
+            for got, w in zip(values, want):
+                self.assertAlmostEqual(got, w, places=9)
+            self.assertEqual(len(values), 9)
+
     def law(self, t, raw):
         plugin, mode, _, fn = effects.BUILT[t]
         values, out = fn(raw)
