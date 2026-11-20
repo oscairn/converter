@@ -473,18 +473,15 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
                 t["bus"] = bus_ids[t["bus"]]
     super_knob = next((x["id"] for x in perf_controls if x["part"] == 0 and x["name"] == "Super Knob"), None)
     wires = oscairn.part_wires(parts, nodes)
-    # The reference plays its selected part even with Keyboard Control off; the host has no selected part, so when no
-    # unmuted part takes the keyboard the parts with it off take it instead (the base state only: scenes set it as stored).
     muted = {p["id"]: p["mute"] for p in parts}
-    keyboard_fallback = not any(sp["keyboard"] and not muted[sp["id"]] for sp in scene_parts)
+    silent = not any(sp["keyboard"] and not muted[sp["id"]] for sp in scene_parts)
     for sp in scene_parts:
         sp["inputs"] = [w for w in wires if w["part"] == sp["id"] and w["kind"] == "notes" and w["from"] == "input"]
         for w in sp["inputs"]:
-            w["enabled"] = sp["keyboard"] or keyboard_fallback
-        if keyboard_fallback and not sp["keyboard"]:
-            add(sp["sec"], APPROXIMATED, "part.p1", "Keyboard Control Switch", "no unmuted part has Keyboard Control on; the "
-                "reference still plays its selected part, which the host has no rule for, so this part takes the keyboard "
-                "(a scene that memorizes Keyboard Control still switches it as stored)", 0)
+            w["enabled"] = sp["keyboard"]
+        if silent and not sp["keyboard"]:  # the reference plays its selected part anyway; the host has none, so this is silent
+            add(sp["sec"], APPROXIMATED, "part.p1", "Keyboard Control Switch", "kept as the source says (off): the Performance plays "
+                "no part from the keyboard because every part has Keyboard Control off, so it is silent from the keyboard", 0)
     perf_scenes = scenes.convert(common, c, master, scene_parts, built, super_knob)
     for w in wires:  # shortcut: Oscairn keeps no zones on a wire inside a chain once the part is edited
         w["zones"] = inner_zones.get((w["part"], w["from"], w["to"]), w["zones"]) if w["kind"] == "notes" else w["zones"]
