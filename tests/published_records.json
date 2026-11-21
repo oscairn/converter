@@ -1,43 +1,43 @@
 {
- "source": "github.com/oscairn/packages 83e6620",
+ "source": "github.com/oscairn/packages f63d190",
  "rootKey": "6a7eceba0a34104fea44e99e8c904fc53f410b4ad7ee615bbb51bf6876630841",
  "releases": [
   {
    "id": "org.oscairn.fm",
-   "release": "0.6.1",
+   "release": "0.6.2",
    "channel": "stable",
    "yanked": null,
    "kind": "plugin",
    "plugins": [
     [
      "org.oscairn.fm",
-     "0.6.1"
+     "0.6.2"
     ]
    ]
   },
   {
    "id": "org.oscairn.sampler",
-   "release": "0.9.7",
+   "release": "0.9.8",
    "channel": "stable",
    "yanked": null,
    "kind": "plugin",
    "plugins": [
     [
      "org.oscairn.sampler",
-     "0.9.7"
+     "0.9.8"
     ]
    ]
   },
   {
    "id": "org.oscairn.va",
-   "release": "0.11.2",
+   "release": "0.11.3",
    "channel": "stable",
    "yanked": null,
    "kind": "plugin",
    "plugins": [
     [
      "org.oscairn.va",
-     "0.11.2"
+     "0.11.3"
     ]
    ]
   },
