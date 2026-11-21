@@ -1,17 +1,17 @@
 {
- "source": "github.com/oscairn/packages f63d190",
+ "source": "github.com/oscairn/packages 731a96f",
  "rootKey": "6a7eceba0a34104fea44e99e8c904fc53f410b4ad7ee615bbb51bf6876630841",
  "releases": [
   {
    "id": "org.oscairn.fm",
-   "release": "0.6.2",
+   "release": "0.6.3",
    "channel": "stable",
    "yanked": null,
    "kind": "plugin",
    "plugins": [
     [
      "org.oscairn.fm",
-     "0.6.2"
+     "0.6.3"
     ]
    ]
   },
