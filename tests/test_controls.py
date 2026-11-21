@@ -391,6 +391,40 @@ class PartVolume(unittest.TestCase):
         self.assertIn("several boxes", " ".join(i.get("note", "") for i in rep.parts[0]["items"]))
 
 
+class WheelPasses(unittest.TestCase):
+    """A part's wheel:2 assignment passes CC 1 on to the engine when the source's wheel also did something the engine plays."""
+
+    def wheel(self, part):
+        _, doc, _, sounds = convert(fx.performance(part))
+        return [a for a in doc["assignments"] if a["control"] == "wheel:2"], \
+            [a for a in sounds[0][0]["assignments"] if a["control"] == "wheel:2"]
+
+    def test_a_wheel_used_only_for_a_host_control_does_not_pass(self):
+        p = fx.part(2)
+        box(p, 0, 1, 106, 8)  # operator level: a host target on the engine's parameter
+        box(p, 1, 1, 1, 8)  # Insertion Effect A Parameter 1: a host destination, dropped
+        (a,), (s,) = self.wheel(p)
+        self.assertNotIn("passes", a)
+        self.assertNotIn("passes", s)
+
+    def test_a_wheel_box_dropped_for_an_engine_destination_still_passes(self):
+        p = fx.part(2)
+        box(p, 0, 1, 106, 8)
+        box(p, 1, 1, 104, 8)  # feedback: no law, the engine's destination
+        (a,), (s,) = self.wheel(p)
+        self.assertEqual((a["part"], a.get("passes"), s.get("passes")), (1, True, True))
+
+    def test_a_wheel_box_the_engine_takes_passes_beside_a_part_volume_box(self):
+        p = fx.part(0)
+        box(p, 0, 1, 55, -20)  # Part Volume: the part's level
+        box(p, 1, 1, 64, 30)  # element LFO depth: in the sound
+        (a,), (s,) = self.wheel(p)
+        self.assertEqual((a["part"], a.get("passes"), s.get("passes")), (1, True, True))
+        q = fx.part(0)
+        box(q, 1, 1, 64, 30)  # the engine's only: no assignment
+        self.assertEqual(self.wheel(q), ([], []))
+
+
 class Common(unittest.TestCase):
     def test_super_knob_drives_common_knobs_driving_part_knobs(self):
         q = fx.part(2)

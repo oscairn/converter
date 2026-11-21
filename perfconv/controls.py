@@ -53,6 +53,7 @@ PHYSICAL = {1: ("wheel:2", "Mod Wheel", 0.0), 3: ("pedal:1", "Foot Controller 1"
             2: ("aftertouch:1", "Aftertouch", 0.0), 7: ("breath:1", "Breath", 0.0),
             16: ("button:1", "Assign Switch 1", 0.0), 17: ("button:2", "Assign Switch 2", 0.0)}
 KNOB_FIRST = 8  # sources 8-15: Assignable Knobs 1-8
+MOD_WHEEL = 1
 # Oscairn's target curves (MacroTarget::shape).
 CURVES = {"linear": lambda x: x, "exponential": lambda x: math.expm1(4 * x) / math.expm1(4),
           "logarithmic": lambda x: math.log1p(math.expm1(4) * x) / 4, "s-curve": lambda x: x * x * (3 - 2 * x)}
@@ -137,6 +138,10 @@ class Part:
         self.send_rest = {}  # bus kind -> the boxes' summed offset at rest, as a fraction of the send's range
         sends = sends or {}
         self.assignments = []  # (physical, source)
+        # the source's mod wheel also reaches something the engine plays itself (a box it takes, or one dropped for an engine
+        # destination): its wheel assignment then passes CC 1 on to the engine
+        self.wheel_engine = False
+        from . import pcm  # here: pcm imports awm2, which imports this module
         self.level = level_of(self.volume)  # with the boxes at rest
         rest = {}  # param -> summed rest offset
         volume_boxes = []
@@ -152,10 +157,12 @@ class Part:
             b.skip("Controller Set Curve Parameter 1")
             b.skip("Controller Set Curve Parameter 2")
             if (src, dst) in handled:  # the engine takes this box itself
+                self.wheel_engine |= src == MOD_WHEEL
                 add(section, CONVERTED, b.label, "box")
                 continue
             if analog is not None and dst in analog.destinations:
                 if not analog.reaches(k, dst):
+                    self.wheel_engine |= src == MOD_WHEEL
                     add(section, DROPPED, b.label, "Controller Set Destination", "no sounding filter or oscillator takes this box", dst)
                     continue
                 control, x = self._source(src, b)
@@ -192,6 +199,7 @@ class Part:
                     f"the {sends[dst][0].capitalize()} type is not built yet, so it works once the effect exists", dst)
                 continue
             if params is None and dst != PART_VOLUME and dst not in sends:
+                self.wheel_engine |= src == MOD_WHEEL and dst not in pcm.HOST
                 add(section, DROPPED, b.label, "Controller Set Destination", "no measured law for this destination yet", dst)
                 continue
             control, x = self._source(src, b)
@@ -360,8 +368,9 @@ class Part:
             pcs.append({"id": pid, "part": part_id, "name": c["name"], "value": c["value"], "targets": pt})
             scs.append({"id": sid, "part": 0, "name": c["name"], "value": c["value"], "targets": st})
         for physical, src in self.assignments:
-            pas.append({"control": physical, "kind": "control", "id": ids[src], "part": part_id})
-            sas.append({"control": physical, "kind": "control", "id": list(self.controls).index(src) + 1})
+            passes = {"passes": True} if physical == "wheel:2" and self.wheel_engine else {}
+            pas.append({"control": physical, "kind": "control", "id": ids[src], "part": part_id, **passes})
+            sas.append({"control": physical, "kind": "control", "id": list(self.controls).index(src) + 1, **passes})
         return pcs, pas, scs, sas, ids
 
 
