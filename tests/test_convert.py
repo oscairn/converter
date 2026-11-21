@@ -151,6 +151,23 @@ class Receive(unittest.TestCase):
         self.assertIn("no per-part receive setting", items[1]["note"])
 
 
+class PerformanceControls(unittest.TestCase):
+    def convert(self, common):
+        from perfconv import performance
+        from perfconv.waves import Waves
+        perf = fx.performance(fx.part(3))
+        fx.set_values(perf, ("common", "c1"), "common.c1", _=common)
+        rep, (doc, _), _, _ = performance.convert(pfm.write(perf), "x.pfm", Waves(None, None, []), performance.Plugins(), None)
+        return [i["param"] for i in rep.items], doc
+
+    def test_a_momentary_assignable_switch_does_not_latch(self):
+        items, doc = self.convert({"Assignable Switch 2 Mode": 0})
+        self.assertEqual(doc["physicalControls"], {"button:2": {"latch": False}})
+        self.assertNotIn("Assignable Switch 2 Mode", items)
+        items, doc = self.convert({"Assignable Switch 1 Mode": 1, "Assignable Switch 2 Mode": 1})  # Latch, the default
+        self.assertNotIn("physicalControls", doc)
+
+
 class Plugins(unittest.TestCase):
     def test_hints_are_absolute(self):
         with tempfile.TemporaryDirectory() as d:

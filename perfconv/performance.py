@@ -153,6 +153,8 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
         c2.drop("Send Variation To Reverb", "the Variation's send to the Reverb is not converted yet" if fx["reverb"][1]
                 else "the Reverb type is not built yet")
     scene_select = c2["Scene Select"]
+    # Assignable Switch 1-2 Mode (0 Momentary, 1 Latch, the host's default)
+    physical = {f"button:{n}": {"latch": False} for n in (1, 2) if c1[f"Assignable Switch {n} Mode"] == 0}
     for b in (c1, c2):
         b.finish("not converted yet")
     carp.finish(_why("arp"), whole=True)
@@ -507,6 +509,8 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
                                   tempo, nodes, wires, parts)
     doc["controls"], doc["assignments"] = perf_controls, perf_assignments
     doc["master"] = {"level": master[0], "pan": master[1]}
+    if physical:
+        doc["physicalControls"] = physical
     doc["scenes"], doc["scene"] = perf_scenes, scene_select + 1 if perf_scenes else 0
     return rep, (doc, states), sounds, assets
 
