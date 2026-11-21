@@ -167,10 +167,10 @@ class PerformanceControls(unittest.TestCase):
         items, doc = self.convert({"Assignable Switch 1 Mode": 1, "Assignable Switch 2 Mode": 1})  # Latch, the default
         self.assertNotIn("physicalControls", doc)
 
-    def test_poly_aftertouch_is_written_and_channel_is_not(self):
-        items, doc = self.convert({"Keyboard After Touch Mode": 0})  # Poly, the source's default
-        self.assertEqual(doc["input"], {"aftertouch": "poly"})
+    def test_channel_aftertouch_is_written_and_poly_is_not(self):
         items, doc = self.convert({"Keyboard After Touch Mode": 1})
+        self.assertEqual(doc["input"], {"aftertouch": "channel"})
+        items, doc = self.convert({"Keyboard After Touch Mode": 0})  # Poly, the host's default
         self.assertNotIn("input", doc)
         self.assertNotIn("Keyboard After Touch Mode", items)
 

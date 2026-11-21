@@ -155,7 +155,7 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
     scene_select = c2["Scene Select"]
     # Assignable Switch 1-2 Mode (0 Momentary, 1 Latch, the host's default)
     physical = {f"button:{n}": {"latch": False} for n in (1, 2) if c1[f"Assignable Switch {n} Mode"] == 0}
-    poly_pressure = c1["Keyboard After Touch Mode"] == 0  # 0 Poly, 1 Channel (the host's default)
+    channel_pressure = c1["Keyboard After Touch Mode"] == 1  # 0 Poly (the host's default), 1 Channel
     for b in (c1, c2):
         b.finish("not converted yet")
     carp.finish(_why("arp"), whole=True)
@@ -512,8 +512,8 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
     doc["master"] = {"level": master[0], "pan": master[1]}
     if physical:
         doc["physicalControls"] = physical
-    if poly_pressure:
-        doc["input"] = {"aftertouch": "poly"}
+    if channel_pressure:
+        doc["input"] = {"aftertouch": "channel"}
     doc["scenes"], doc["scene"] = perf_scenes, scene_select + 1 if perf_scenes else 0
     return rep, (doc, states), sounds, assets
 
