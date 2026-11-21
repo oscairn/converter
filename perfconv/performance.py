@@ -83,6 +83,11 @@ PLUGIN_FILES = {fmx.PLUGIN_ID: "oscairn-fm.clap", anx.PLUGIN_ID: "oscairn-analog
                 effects.AMP_CHAIN_PLUGIN: effects.PLUGIN_FILE}
 ENGINE_NAMES = {fmx.PLUGIN_ID: "Octet", anx.PLUGIN_ID: "Oscairn Analog", awm2.PLUGIN_ID: "Oscairn Sampler", va.PLUGIN_ID: "Oscairn VA",
                 pcm.PLUGIN_ID: "Oscairn Sampler", fm2.PLUGIN_ID: "Oscairn FM"}
+# a Part's receive switches -> the classes of the host's `input.receive` they leave out when off (the host filters them
+# per part from every device, an external keyboard's too); aftertouch is the host's for channel and key pressure together
+RECEIVE = {"Receive Pitch Bend": ("pitchBend",), "Receive Modulation Wheel": ("modulation",), "Receive Breath Controller": ("breath",),
+           "Receive Volume / Expression": ("expression",), "Receive Portamento Switch": ("portamento",),
+           "Receive Sustain / Sostenuto": ("sustain", "sostenuto")}
 # a source engine's name as a Part name's suffix (the source's init Parts carry one): never written into a name
 SOURCE_ENGINE_SUFFIX = re.compile(r"\s*\((?:%s)\)\s*$" % "|".join(re.escape(pfm.ENGINES[e]) for e in (0, 2, 3)))
 
@@ -182,10 +187,17 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
             _finish_part(sec, p, pb, boxes_read=False)
             continue
         mute = bool(p1["Mute Switch"])
-        # The host filters the pedals per part on its input; its other receive switches have no setting yet.
-        receive = {} if p1["Receive Sustain / Sostenuto"] else {"sustain": "none", "sostenuto": "none"}
+        receive = {c: "none" for k, classes in RECEIVE.items() if not p1[k] for c in classes}
+        if not (p1["Receive After Touch"] or p1["Receive PAT"]):
+            receive["aftertouch"] = "none"
+        for k in ("Receive After Touch", "Receive PAT"):
+            if not p1[k] and "aftertouch" not in receive:
+                add(sec, DROPPED, "part.p1", k, "the host receives channel and key pressure together: both are received", 0)
+        if "expression" in receive:
+            add(sec, APPROXIMATED, "part.p1", "Receive Volume / Expression", "the host leaves out expression (CC 11) only: "
+                "volume (CC 7) still reaches the part", 0)
         for k in p1.values:
-            if k.startswith("Receive ") and k != "Receive Sustain / Sostenuto":
+            if k.startswith("Receive ") and k not in p1.seen:
                 p1.drop(k, "the host has no per-part receive setting for this yet")
         # The Zone limits the keys played, then its Octave Shift and Transpose move them; the Part's
         # own limits act on the moved note. Oscairn limits a zone before its transpose, so the Part's

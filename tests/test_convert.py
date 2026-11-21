@@ -124,14 +124,31 @@ class Receive(unittest.TestCase):
         self.assertEqual(got, [{"sustain": "none", "sostenuto": "none"}, None])
         self.assertFalse([i for p in rep.parts for i in p["items"] if "Sustain" in i["param"]])
 
-    def test_another_receive_switch_that_is_off_is_reported_and_one_that_is_on_is_not(self):
+    def test_the_host_functions_a_part_does_not_receive_are_left_out_and_not_reported(self):
         part = fx.part(3, "Part")
-        fx.set_values(part, ("p1",), "part.p1", _={"Receive Pitch Bend": 0})
+        fx.set_values(part, ("p1",), "part.p1", _={"Receive Pitch Bend": 0, "Receive Modulation Wheel": 0, "Receive Breath Controller": 0,
+                                                   "Receive Portamento Switch": 0, "Receive After Touch": 0, "Receive PAT": 0})
         rep, doc = self.convert(part)
-        items = [i for i in rep.parts[0]["items"] if i["param"].startswith("Receive ")]
-        self.assertEqual([(i["status"], i["param"]) for i in items], [("dropped", "Receive Pitch Bend")])
-        self.assertIn("no per-part receive setting", items[0]["note"])
+        self.assertEqual(doc["parts"][0]["input"]["receive"], {"pitchBend": "none", "modulation": "none", "breath": "none",
+                                                               "portamento": "none", "aftertouch": "none"})
+        self.assertFalse([i for i in rep.parts[0]["items"] if i["param"].startswith("Receive ")])
+
+    def test_volume_expression_off_leaves_out_expression_and_says_volume_still_reaches(self):
+        part = fx.part(3, "Part")
+        fx.set_values(part, ("p1",), "part.p1", _={"Receive Volume / Expression": 0})
+        rep, doc = self.convert(part)
+        self.assertEqual(doc["parts"][0]["input"]["receive"], {"expression": "none"})
+        (i,) = [i for i in rep.parts[0]["items"] if i["param"].startswith("Receive ")]
+        self.assertEqual((i["status"], i["param"]), ("approximated", "Receive Volume / Expression"))
+
+    def test_one_pressure_switch_off_or_an_unmapped_switch_off_is_reported_and_writes_nothing(self):
+        part = fx.part(3, "Part")
+        fx.set_values(part, ("p1",), "part.p1", _={"Receive PAT": 0, "Receive Ribbon Controller": 0})
+        rep, doc = self.convert(part)
         self.assertNotIn("receive", doc["parts"][0]["input"])
+        items = [i for i in rep.parts[0]["items"] if i["param"].startswith("Receive ")]
+        self.assertEqual([(i["status"], i["param"]) for i in items], [("dropped", "Receive PAT"), ("dropped", "Receive Ribbon Controller")])
+        self.assertIn("no per-part receive setting", items[1]["note"])
 
 
 class Plugins(unittest.TestCase):
