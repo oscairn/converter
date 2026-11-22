@@ -83,17 +83,23 @@ class Laws(unittest.TestCase):
     def test_tank_reverbs(self):
         # (type, mode, parameters 1-16) -> the plugin's nine values, from the fit's own mapping
         for t, mode, raw, want in (
-                (effects.REVERB_01_02, 4, "48,3,0,0,51,0,0,0,0,64,5,4,127,10,64", [5.5, 3, 0.1, 20, 7000, 7.97007874015748, 4, 63, 1.0]),
-                (effects.REVERB_01_02, 4, "32,10,63,23,43,0,0,0,0,26,29,4,68,9,70", [3.5, 10, 99.26299212598425, 280, 2800, 45.74645669291339, 4, 4, 0.9]),
-                (effects.REVERB_01_30, 5, "2,7,35,25,59,0,0,0,0,9,29,4,33,6,61", [0.5, 7, 55.190551181102364, 355, 18000, 45.74645669291339, 4, -31, 0.6]),
-                (effects.REVERB_01_01, 6, "69,0,127,52,34,0,0,0,0,127,0,0,1,1,64", [30, 0, 200.0, 8000, 1000, 0.1, 0, -63, 0.1]),
-                (effects.REVERB_01_01, 6, "18,10,8,13,49,0,0,0,0,0,0,4,50,8,64", [2.1, 10, 12.692125984251968, 90, 5600, 0.1, 4, -14, 0.8])):
+                (effects.REVERB_01_02, 4, "48,3,0,0,51,0,0,0,0,64,5,4,127,10,64", [5.5, 3, 0.1, 20, 7000, 7.97007874015748, 4, 63, 1.0, 0]),
+                (effects.REVERB_01_02, 4, "32,10,63,23,43,0,0,0,0,26,29,4,68,9,70", [3.5, 10, 99.26299212598425, 280, 2800, 45.74645669291339, 4, 4, 0.9, -38]),
+                (effects.REVERB_01_30, 5, "2,7,35,25,59,0,0,0,0,9,29,4,33,6,61", [0.5, 7, 55.190551181102364, 355, 18000, 45.74645669291339, 4, -31, 0.6, -55]),
+                (effects.REVERB_01_01, 6, "69,0,127,52,34,0,0,0,0,127,0,0,1,1,64", [30, 0, 200.0, 8000, 1000, 0.1, 0, -63, 0.1, 63]),
+                (effects.REVERB_01_01, 6, "18,10,8,13,49,0,0,0,0,1,0,4,50,8,64", [2.1, 10, 12.692125984251968, 90, 5600, 0.1, 4, -14, 0.8, -63])):
             plugin, m, _, fn = effects.BUILT[t]
             values, out = fn([int(v) for v in raw.split(",")] + [0])
             self.assertEqual((plugin, m, out), (effects.REVERB, mode, []))
             for got, w in zip(values, want):
                 self.assertAlmostEqual(got, w, places=9)
-            self.assertEqual(len(values), 9)
+            self.assertEqual(len(values), 10)
+
+    def test_tank_reverb_mix_is_the_dry_wet_on_the_delays_scale(self):
+        for stored, want in ((64, 0), (34, -30), (1, -63), (127, 63)):
+            raw = [0] * 16
+            raw[9] = stored
+            self.assertEqual(effects.tank_reverb(raw)[0][9], want)
 
     def law(self, t, raw):
         plugin, mode, _, fn = effects.BUILT[t]
@@ -515,6 +521,32 @@ class InThePerformance(unittest.TestCase):
         items = [(i["block"], i["param"], i["status"]) for i in rep.items]
         self.assertIn(("common.variation", "Variation Type", "approximated"), items)
         self.assertIn(("common.mfx", "Master Effect Type", "dropped"), items)
+
+    def test_tank_reverb_insertion_writes_the_mix_and_is_reported_approximated(self):
+        p = fx.part(2, "Lead")
+        ins(p, 0, effects.REVERB_01_02, **{"10": 34})
+        rep, doc, states, _ = self.convert(fx.performance(p))
+        text = states[doc["parts"][0]["chain"][1]].state
+        self.assertTrue(text.startswith("oscairn-effects-1 org.oscairn.effects.reverb\n1=4\n"))
+        self.assertEqual(len(text.splitlines()), 2 + 10)  # the mode and its ten parameters, Mix last (id 4 << 8 | 9)
+        self.assertIn("\n1033=-30.0\n", text)
+        self.assertEqual([i["status"] for i in rep.parts[0]["items"] if i["param"] == "Insertion-A Parameter 10"],
+                         ["approximated"])
+
+    def test_tank_reverb_buses_are_fully_wet_whatever_parameter_10_holds(self):
+        for kind, block, send in (("Reverb", "common.reverb", "Reverb Send"), ("Variation", "common.variation", "Variation Send")):
+            for stored in (0, 64, 100):
+                with self.subTest(bus=kind, stored=stored):
+                    p = fx.part(2, "Lead")
+                    fx.set_values(p, ("p2",), "part.p2", _={send: 100})
+                    perf = fx.performance(p)
+                    fx.set_values(perf["common"], (kind.lower(),), block, _={
+                        f"{kind} Type": effects.REVERB_01_01, f"{kind} Parameter 10": stored})
+                    rep, doc, states, _ = self.convert(perf)
+                    text = states[self.buses(doc)[kind]["chain"][0]].state
+                    self.assertTrue(text.startswith("oscairn-effects-1 org.oscairn.effects.reverb\n1=6\n"))
+                    self.assertIn("\n1545=63.0\n", text)  # 6 << 8 | 9
+                    self.assertFalse([i for i in rep.items if i["block"] == block and i["param"].endswith("Parameter 10")])
 
     def test_variation_delay_bus(self):
         p = fx.part(2, "Lead")
