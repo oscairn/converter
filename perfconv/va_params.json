@@ -1,4 +1,4 @@
-{"source": "oscairn/va core/params.inc (AGPL-3.0-or-later)", "commit": "a6e3041", "plugin": "0.11.4", "params_sha256": "e31e6acc7b29438c671838681a53c2ba74b208493f98f808f018bb633fe99972", "params": [
+{"source": "oscairn/va core/params.inc (AGPL-3.0-or-later)", "commit": "7662d0b", "plugin": "0.11.6", "params_sha256": "e31e6acc7b29438c671838681a53c2ba74b208493f98f808f018bb633fe99972", "params": [
 ["RandomPanDepth", "Random Pan Depth", 0, 127, 0],
 ["AlternatePanDepth", "Alternate Pan Depth", 0, 127, 64],
 ["ScalingPanDepth", "Scaling Pan Depth", 0, 127, 64],
