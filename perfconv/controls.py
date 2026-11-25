@@ -37,10 +37,10 @@ target on it adds an offset, and the sum is clamped. What a converted Performanc
   stored one (it does not add), and nothing moves at load: the stored Super Knob, common knob and Part knob
   values all stay as stored. The Super Knob is the Performance's first control (devices lay those out in order);
   a common box into a Part knob that moves nothing converted is reported;
-- each box on an insertion effect's parameter (effects.box_params: the plugin parameter the type's mapping moves) as the
-  host's controller box (docs/performance-format.md, "Controller boxes"): a relative target with the box's curve as a
+- each box on an insertion effect's parameter (effects.box_params: the plugin parameter the type's mapping moves) and on a send
+  as the host's controller box (docs/performance-format.md, "Controller boxes"): a relative target with the box's curve as a
   128-point table, start 0.5 and end 0.5 + ratio / 64 unipolar, 0.5 -+ ratio / 128 bipolar, the stored value as the base, the
-  parameter's whole range as the span (not measured: reported); a stepped parameter the host rounds;
+  parameter's or send's whole range as the span (neither is measured: reported); a stepped parameter the host rounds;
 - an AN-X Part's boxes on Filter1-2 Cutoff, Cutoff EG Depth and Oscillator1-3 Pitch LFO Depth (anxcontrols.py: the same law with
   its own s and its own curves; the plugin's parameter, the filter's fitted table and the cents law make the
   target's curve a fitted one).
@@ -301,7 +301,7 @@ class Part:
                 continue
             if dst == PART_VOLUME and box_curve(curve) is None:
                 add(section, APPROXIMATED, b.label, "Controller Set Curve Type", "the curve is not measured: taken as linear", ":".join(map(str, curve)))
-            elif dst != PART_VOLUME and curve[:3] != (0, 0, 5):
+            elif dst != PART_VOLUME and dst not in sends and curve[:3] != (0, 0, 5):
                 add(section, APPROXIMATED, b.label, "Controller Set Curve Type", "the curve is not applied on this destination: taken as linear",
                     ":".join(map(str, curve)))
             add(section, CONVERTED, b.label, "box")
@@ -310,11 +310,11 @@ class Part:
                 add(section, APPROXIMATED, b.label, "Controller Set Destination", "the send box law is not measured: the generic box law "
                     "over the send's whole range", dst)
                 self.send_kinds.add(kind)
-                k = ratio / 127
-                lo, hi = (-k, k) if bipolar else (0.0, 2 * k)
-                control["targets"].append(("send", kind, lo, hi, b.label))
+                start, end = box_ends(ratio, bipolar)
+                points = self._points(curve, b)
+                control["targets"].append(("send", kind, start, end, points))
                 if x is not None:
-                    self.send_rest[kind] = self.send_rest.get(kind, 0) + lo + (hi - lo) * x
+                    self.send_rest[kind] = self.send_rest.get(kind, 0) + start - 0.5 + (end - start) * table_at(points, x)
                 continue
             if dst == PART_VOLUME:
                 volume_boxes.append((control, x, ratio, bipolar, box_curve(curve) or (lambda t: t)))
@@ -467,8 +467,9 @@ class Part:
                                      node=effects[effect][0], param=param))
                     st.append({**pt[-1], "node": effects[effect][1]})
                 elif t[0] == "send":
-                    _, kind, lo, hi, _ = t
-                    pt.append(summed_target("sendLevel", self.send_base[kind], lo, hi, part=part_id, bus=kind))
+                    _, kind, start, end, points = t
+                    pt.append(target("sendLevel", start, end, relative=True, base=self.send_base[kind],
+                                     curve={"kind": "table", "points": points}, part=part_id, bus=kind))
                 else:
                     _, base, lo, hi, curve = t
                     pt.append(summed_target("partLevel", base, lo, hi, curve=curve, part=part_id))

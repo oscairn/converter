@@ -203,7 +203,8 @@ value, the box's curve as a 128-point table (the box law's linear curve too), st
 0.5 ∓ ratio / 128 bipolar; the span at a full box is not measured, so it is taken as the plugin parameter's whole range and
 reported. The host rounds a stepped parameter, such as Rotary A's Speed (Rotary Speaker 1's Speed Control, Parameter 16,
 as Jacob's organs drive it from the mod wheel): +60 from the mod wheel turns at wheel value 69 and +127 at 32, as on the
-reference. A parameter the plugin does not have, an insertion that is off or of a type not built, a system effect's
+reference. Boxes on a Part's Reverb or Variation Send are send level targets of the part's control in the same form, over
+the send's whole range (not measured, reported). A parameter the plugin does not have, an insertion that is off or of a type not built, a system effect's
 parameter, other sources (motion sequences, envelope followers) and other common boxes are reported. A Part Volume
 box with a curve other than the linear preset (bank 0, type 0, parameter 1 at 5) takes the curve measured on the reference
 in place of the source's position (`perfconv/box_curves.json`, copied by `tools/import_box_curves.py` from the sample
