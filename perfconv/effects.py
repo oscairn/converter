@@ -140,6 +140,45 @@ def type_name(t):
     return f"{t >> 7:02X} {t & 0x7F:02X}"
 
 
+# The effect types as the reference shows them, by type_name: the spellings of the MONTAGE M Data List's Effect Preset
+# List (its Effect Type List prints them in capitals). A converted effect's node is named by its type.
+TYPE_NAMES = {"01 03": "HD Hall", "01 00": "REV-X Hall", "01 01": "R3 Hall", "01 02": "SPX Hall", "01 13": "HD Room",
+              "01 10": "REV-X Room", "01 11": "R3 Room", "01 12": "SPX Room", "01 21": "HD Plate", "01 20": "R3 Plate",
+              "01 30": "SPX Stage", "01 40": "Space Simulator", "01 60": "Shimmer Reverb", "01 50": "Gated Reverb",
+              "01 58": "Reverse Reverb", "02 00": "Cross Delay", "02 10": "Tempo Cross Delay",
+              "02 20": "Tempo Delay Mono", "02 28": "Tempo Delay Stereo", "02 30": "Control Delay", "02 40": "Delay LR",
+              "02 50": "Delay LCR", "02 60": "Analog Delay Retro", "02 68": "Analog Delay Modern", "03 00": "G Chorus",
+              "03 10": "2 Modulator", "03 20": "SPX Chorus", "03 30": "Symphonic", "03 40": "Ensemble Detune",
+              "03 50": "GS1 Ensemble & Tremolo", "04 00": "VCM Flanger", "04 10": "Classic Flanger",
+              "04 20": "Tempo Flanger", "04 30": "Dynamic Flanger", "04 08": "Control Flanger",
+              "05 00": "VCM Phaser Mono", "05 10": "VCM Phaser Stereo", "05 20": "Tempo Phaser",
+              "05 30": "Dynamic Phaser", "05 18": "Control Phaser", "06 00": "Auto Pan", "06 10": "Tremolo",
+              "06 20": "Rotary Speaker 1", "06 30": "Rotary Speaker 2", "06 40": "VCM Rotary Speaker Classic",
+              "06 41": "VCM Rotary Speaker Overdrive", "06 42": "VCM Rotary Speaker Studio", "07 00": "Amp Simulator 1",
+              "07 10": "Amp Simulator 2", "07 20": "Comp Distortion", "07 30": "Comp Distortion Delay",
+              "07 40": "U.S. Combo", "07 41": "Jazz Combo", "07 42": "U.S. High Gain", "07 43": "British Lead",
+              "07 44": "Multi FX", "07 45": "Small Stereo", "07 46": "British Combo", "07 47": "British Legend",
+              "08 00": "VCM Compressor 376", "08 10": "Classic Compressor", "08 20": "Multi-band Comp",
+              "08 30": "Uni Comp Down", "08 38": "Uni Comp Up", "08 40": "Parallel Comp", "08 50": "M/S EQ Compressor",
+              "0A 00": "VCM Auto Wah", "0A 10": "VCM Touch Wah", "0A 20": "VCM Pedal Wah", "0B 00": "Lo-Fi",
+              "0B 10": "Noisy", "0B 20": "Digital Turntable", "0B 30": "Bit Crusher", "0C 00": "Ring Modulator",
+              "0C 08": "CS Ring Modulator", "0C 10": "Dynamic Ring Modulator", "0C 20": "Dynamic Filter",
+              "0C 30": "Auto Synth", "0C 38": "Spiralizer P", "0C 39": "Tempo Spiralizer P", "0C 3A": "Spiralizer F",
+              "0C 3B": "Tempo Spiralizer F", "0C 40": "Isolator", "0C 50": "Slice", "0C 60": "Tech Modulation",
+              "0C 28": "Control Filter", "0C 70": "Vinyl Break", "0C 78": "Beat Repeat (even)",
+              "0C 79": "Beat Repeat (triplet)", "0C 7A": "Beat Repeat (evn+tri.)", "0C 7B": "Beat Repeat (free)",
+              "0D 00": "VCM EQ 501", "0D 08": "Presence", "0D 10": "Harmonic Enhancer",
+              "0D 18": "Stereophonic Optimizer", "0D 20": "Talking Modulator", "0D 28": "Wave Folder",
+              "0D 29": "VCM Mini Filter", "0D 2A": "VCM Mini Booster", "0D 30": "Damper Resonance",
+              "0D 40": "Pitch Change", "0D 50": "Early Reflection", "0D 60": "Vocoder",
+              "0D 70": "NoiseGate + Comp + Eq"}
+
+
+def display_name(t):
+    """An effect type's name as the instrument shows it (its two bytes if the list does not have it)."""
+    return TYPE_NAMES.get(type_name(t), type_name(t))
+
+
 class Clamp:
     """Limits values to a parameter's range, remembering those that were outside it."""
 
@@ -700,7 +739,7 @@ def switches(p, p1):
 
 def part(sec, p, pb):
     """The Part's Insertion A and B and its Part EQs, in signal order (the insertions in the
-    Part's connection order, then the 3-band and 2-band EQs): [(name, state text)]. Insertion
+    Part's connection order, then the 3-band and 2-band EQs): [(label, state text, display name)]. Insertion
     types the plugins do not build yet are left out and reported."""
     p1, p3 = pb["p1"], pb["p3"]
     inserts = []
@@ -715,7 +754,7 @@ def part(sec, p, pb):
             b.finish(f"Insertion {letter} is switched off", whole=True)
         elif t in BUILT and not (why := unbuilt(t, b, f"Insertion-{letter}")):
             b.skip(f"Insertion-{letter} Type")
-            inserts.append((f"Insertion {letter}", build(sec, b, f"Insertion-{letter}", t)))
+            inserts.append((f"Insertion {letter}", build(sec, b, f"Insertion-{letter}", t), display_name(t)))
             side_chain(sec, p3, f"Insertion-{letter} Side Chain Part", t)
         else:
             b.finish(why if t in BUILT else f"type {type_name(t)} is not built in the effects plugins yet", whole=True)
@@ -737,7 +776,7 @@ def part(sec, p, pb):
     if any(p3.peek(k) != 64 for k in THREE_BAND_KEYS if "Gain" in k):
         values, out = three_band(*(p3[k] for k in THREE_BAND_KEYS))
         _clamped(sec, "part.p3", out)
-        chain.append(("3-band EQ", state(EQ, THREE_BAND, values)))
+        chain.append(("3-band EQ", state(EQ, THREE_BAND, values), "3-band EQ"))
     else:
         for k in THREE_BAND_KEYS:
             p3.skip(k)  # flat: transparent
@@ -746,7 +785,7 @@ def part(sec, p, pb):
         values, out = two_band(*([p3[f"2-band EQ {b} {what}"] for b in (1, 2)] for what in ("Type", "Frequency", "Gain", "Q")),
                                p3["2-band EQ Output Level"])
         _clamped(sec, "part.p3", out)
-        chain.append(("2-band EQ", state(EQ, TWO_BAND, values)))
+        chain.append(("2-band EQ", state(EQ, TWO_BAND, values), "2-band EQ"))
     else:
         for k in TWO_BAND_KEYS:
             p3.skip(k)
@@ -766,7 +805,7 @@ def send_gain(v):
 
 def common(sec, c, c1, c2):
     """The Performance's effects: {"master": master EQ state or None, "mfx": Master Effect state or
-    None, "reverb"/"variation": (type, state or None, return gain, pan value) or None}. Blocks are
+    None, "mfx_name": its display name, "reverb"/"variation": (type, state or None, return gain, pan value) or None}. Blocks are
     read and finished here."""
     out = {"master": None, "mfx": None, "reverb": None, "variation": None}
     meq = Block(sec, "common.meq", c["meq"])
@@ -781,7 +820,7 @@ def common(sec, c, c1, c2):
     if c1["Master Effect Switch"] and not why:
         mfx.skip("Master Effect Type")
         mfx.skip("Master Effect Preset Number")
-        out["mfx"] = build(sec, mfx, "Master Effect", t)
+        out["mfx"], out["mfx_name"] = build(sec, mfx, "Master Effect", t), display_name(t)
         side_chain(sec, c2, "Master Effect Side Chain Part", t)
         c2.skip("Master Effect Side Chain Part")
     elif c1["Master Effect Switch"]:

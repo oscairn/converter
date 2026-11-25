@@ -378,11 +378,8 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
                     f.write(awm2.sfz_text(f"{name}, part {index + 1}: {pname}", groups))
                 sfz_written.append(path)
                 rep.outputs.append(path)
-        def unique(base):  # node names are unique in a Performance
-            n, k = base, 2
-            while any(x["name"] == n for x in nodes):
-                n, k = f"{base} {k}", k + 1
-            return n
+        def unique(base, among=nodes):
+            return _unique(base, among)
         snodes, sstates = [], {}
         arp_part = arps is not None and arp.has_arpeggio(pb["arp"])
         if arp_part and arp_only_when_on and not arp.can_sound(pb["p1"].peek("Part Arp Switch"), perf_arp["master"], c["scenes"]):
@@ -439,12 +436,12 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
             fx_nodes = {}
             sends = boxes.sends(sends)  # before the controls: their send targets are based on these
             if with_effects:
-                for label, text in effects.part(sec, p, pb):
+                for label, text, ename in effects.part(sec, p, pb):
                     ekey, eskey = f"node-{len(nodes) + 1}", f"node-{len(snodes) + 1}"
                     fid, role = effects.plugin_of(text), effects.ROLES[label]
-                    nodes.append(oscairn.effect_node(ekey, unique(f"{pname} {label}"), fid, plugins.version(fid),
+                    nodes.append(oscairn.effect_node(ekey, unique(ename), fid, plugins.version(fid),
                                                      plugins.hint(fid), role=role))
-                    snodes.append(oscairn.effect_node(eskey, f"{pname} {label}", fid, plugins.version(fid), plugins.hint(fid),
+                    snodes.append(oscairn.effect_node(eskey, unique(ename, snodes), fid, plugins.version(fid), plugins.hint(fid),
                                                       role=role))
                     states[ekey] = sstates[eskey] = oscairn.NodeState(fid, text)
                     chain.append(ekey)
@@ -518,18 +515,27 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
     return rep, (doc, states), sounds, assets
 
 
+def _unique(base, among):
+    """base, or base 2, 3 ... : node names are unique in a Performance (and in a Sound)."""
+    n, k = base, 2
+    while any(x["name"] == n for x in among):
+        n, k = f"{base} {k}", k + 1
+    return n
+
+
 def _buses(fx, parts, part_sends, nodes, states, plugins):
     """Reverb and Variation as shared buses fed by the parts' sends, and the Master EQ on a bus every
     part and both of them play through (RFC 0016). A Reverb or Variation whose type is not built yet gets
     no bus: nothing sends to it (the parts' sends and the boxes on them are dropped and reported)."""
     def bus(name, effect_nodes, level=1.0, pan=0.0, mute=False):
-        """effect_nodes: [(label, state)] in signal order."""
+        """effect_nodes: [(label, display name, state)] in signal order."""
         part_id = len(parts) + 1
         chain = []
-        for label, state in effect_nodes:
+        for label, ename, state in effect_nodes:
             key = f"node-{len(nodes) + 1}"
             fid = effects.plugin_of(state)
-            nodes.append(oscairn.effect_node(key, label, fid, plugins.version(fid), plugins.hint(fid), role=effects.ROLES[label]))
+            nodes.append(oscairn.effect_node(key, _unique(ename, nodes), fid, plugins.version(fid), plugins.hint(fid),
+                                             role=effects.ROLES[label]))
             states[key] = oscairn.NodeState(fid, state)
             chain.append(key)
         p = oscairn.part(part_id, name, chain, [], level, pan)
@@ -544,11 +550,12 @@ def _buses(fx, parts, part_sends, nodes, states, plugins):
         if fx[kind] and fx[kind][1]:
             _, state, gain, pan_value = fx[kind]
             loud, pan = levels.pan(pan_value)
-            ids[kind] = bus(name, [(name, state)], gain * loud, pan)
+            ids[kind] = bus(name, [(name, effects.display_name(fx[kind][0]), state)], gain * loud, pan)
     for p in players:
         p["sends"] = [{"bus": ids[k], "level": g} for k, g in part_sends.get(p["id"], []) if k in ids]
     built = {k: v for k, v in ids.items() if fx[k][1]}
-    on_master = [(label, fx[k]) for label, k in (("Master Effect", "mfx"), ("Master EQ", "master")) if fx[k]]
+    on_master = [(label, ename, fx[k]) for label, ename, k in (("Master Effect", fx.get("mfx_name"), "mfx"),
+                                                              ("Master EQ", "Master EQ", "master")) if fx[k]]
     if on_master:  # the Master Effect, then the Master EQ
         master = bus("Master", on_master)
         for p in parts:

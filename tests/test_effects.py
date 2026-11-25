@@ -423,6 +423,11 @@ class InThePart(unittest.TestCase):
 class Roles(unittest.TestCase):
     convert = InThePart.convert
 
+    def test_every_built_type_has_its_name(self):
+        self.assertEqual([effects.type_name(t) for t in effects.BUILT if effects.type_name(t) not in effects.TYPE_NAMES], [])
+        self.assertEqual((effects.display_name(effects.REVERB_01_02), effects.display_name(effects.ROTARY_SPEAKER_1)),
+                         ("SPX Hall", "Rotary Speaker 1"))
+
     def test_effect_nodes_carry_their_roles(self):
         # RFC 0016's node roles, in the Performance and in the Sound
         p = fx.part(2, "Lead")
@@ -435,11 +440,14 @@ class Roles(unittest.TestCase):
         fx.set_values(perf["common"], ("variation",), "common.variation", _={"Variation Type": effects.VCM_EQ_501})
         _, doc, _, sounds = self.convert(perf)
         roles = {n["name"]: n.get("role") for n in doc["nodes"]}
-        self.assertEqual(roles, {"Lead": None, "Lead Insertion A": "insertion-a", "Lead Insertion B": "insertion-b",
-                                 "Lead 3-band EQ": "part-eq", "Lead 2-band EQ": "part-eq", "Reverb": "reverb",
-                                 "Variation": "variation", "Master EQ": "master-eq"})
-        self.assertEqual([n.get("role") for n in sounds[0][0]["nodes"]],
-                         [None, "insertion-a", "insertion-b", "part-eq", "part-eq"])
+        # named by the effect each is (the reference's type name), two of one numbered
+        self.assertEqual(roles, {"Lead": None, "VCM EQ 501": "insertion-a", "VCM EQ 501 2": "insertion-b",
+                                 "3-band EQ": "part-eq", "2-band EQ": "part-eq", "REV-X Hall": "reverb",
+                                 "VCM EQ 501 3": "variation", "Master EQ": "master-eq"})
+        self.assertEqual([(n["name"], n.get("role")) for n in sounds[0][0]["nodes"]],
+                         [("Lead", None), ("VCM EQ 501", "insertion-a"), ("VCM EQ 501 2", "insertion-b"),
+                          ("3-band EQ", "part-eq"), ("2-band EQ", "part-eq")])
+        self.assertEqual({p["name"] for p in doc["parts"] if p["input"]["kind"] == "bus"}, {"Reverb", "Variation", "Master"})
 
 
 class InThePerformance(unittest.TestCase):
@@ -505,6 +513,8 @@ class InThePerformance(unittest.TestCase):
         master = self.buses(doc)["Master"]
         roles = [next(n for n in doc["nodes"] if n["key"] == k)["role"] for k in master["chain"]]
         self.assertEqual(roles, ["master-effect", "master-eq"])
+        self.assertEqual([next(n for n in doc["nodes"] if n["key"] == k)["name"] for k in master["chain"]],
+                         ["VCM Compressor 376", "Master EQ"])
         self.assertTrue(states[master["chain"][0]].state.startswith("oscairn-effects-1 org.oscairn.effects.dynamics\n1=1\n"))
         self.assertNotIn("common.mfx", [i["block"] for i in rep.items])
 
