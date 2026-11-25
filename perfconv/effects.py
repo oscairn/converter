@@ -61,7 +61,9 @@ plan measured (section 15), written again for this converter:
 State is the plugins' text state: `oscairn-effects-1 <plugin id>`, then `id=value` lines, the Mode
 parameter (ID 1) first and each mode's parameter i as ID mode << 8 | i.
 """
+import json
 import math
+import os
 
 from . import pfm
 from .report import APPROXIMATED, DROPPED, Block, add
@@ -115,7 +117,6 @@ REV_X_HALL = 0x01 * 128 + 0x00
 REVERB_01_01 = 0x01 * 128 + 0x01  # Hall C
 REVERB_01_02 = 0x01 * 128 + 0x02  # Hall B
 REVERB_01_30 = 0x01 * 128 + 0x30  # Stage A
-SPEED_CONTROL = 16  # ROTARY SPEAKER 1's Parameter 16, Rotary A's Speed (its parameter 0)
 
 
 # Node roles (RFC 0016) by the names effects get here
@@ -725,15 +726,58 @@ def _clamped(sec, block, out):
 INS_PARAM_FIRST = (1, 25)  # controller box destinations of Insertion A and B Parameter 1
 
 
-def switches(p, p1):
-    """{controller box destination: (effect name, parameter ID, stored value)} for the effect
-    switch parameters boxes can drive: ROTARY SPEAKER 1's Speed Control in an insertion that is on."""
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "effect_params.json")) as _f:
+    # {plugin ID: {parameter ID: (min, max, stepped)}}, read from the published build (tools/import_effect_params.py)
+    PARAMS = {k: {r[0]: (r[3], r[4], r[5]) for r in v} for k, v in json.load(_f)["plugins"].items()}
+_PROBES = (*range(128), 1000, 16383)  # every 7-bit value (the option values too) and the delay times
+
+
+def plugin_param(t, n, raw):
+    """(plugin parameter index, its values) Parameter n (1-based) of built type t moves, by the type's own mapping:
+    the one value that changes as Parameter n does; None when none or several do."""
+    _, _, read, fn = BUILT[t]
+    if n not in read:
+        return None
+    values = fn(raw)[0]
+    moved = set()
+    for v in _PROBES + (raw[n - 1] - 1, raw[n - 1] + 1):
+        r = list(raw)
+        r[n - 1] = v
+        try:
+            moved |= {i for i, (a, b) in enumerate(zip(values, fn(r)[0])) if a != b}
+        except (KeyError, IndexError, ValueError, ArithmeticError):  # a value the type cannot take
+            pass
+    return (moved.pop(), values) if len(moved) == 1 else None
+
+
+def box_params(p, p1):
+    """{controller box destination 1-48 (Insertion A and B Parameter 1-24): (effect name, parameter ID, min, max, stepped,
+    stored value) or the reason a box on it is not converted}: the plugin parameter each insertion parameter maps to,
+    the stored value as the insertion's state holds it; only the destinations the Part's active boxes have."""
+    boxed = {b["Controller Set Destination"] for b in (pfm.decode(raw, "part.ctrlbox") for raw in p["ctrlbox"])
+             if b["Controller Set Switch"]}
     out = {}
     for i, letter in enumerate("AB"):
         v = pfm.decode(p["ins"][i], f"part.ins.{i}")
-        if v[f"Insertion-{letter} Type"] == ROTARY_SPEAKER_1 and p1.peek(f"Insertion FX {letter} Switch"):
-            out[INS_PARAM_FIRST[i] + SPEED_CONTROL - 1] = (f"Insertion {letter}", ROTARY_A << 8 | 0,
-                                                          min(1, max(0, v[f"Insertion-{letter} Parameter {SPEED_CONTROL}"])))
+        t, prefix = v[f"Insertion-{letter} Type"], f"Insertion-{letter}"
+        why = (f"Insertion {letter} is off" if not t or not p1.peek(f"Insertion FX {letter} Switch") else
+               f"type {type_name(t)} is not built in the effects plugins yet" if t not in BUILT else
+               amp_chain_unbuilt(prefix, v.__getitem__) if t == AMP_CHAIN else None)
+        raw = None if why else [v[f"{prefix} Parameter {n}"] for n in range(1, 17)]
+        for n in range(1, 25):
+            if INS_PARAM_FIRST[i] + n - 1 not in boxed:
+                continue
+            if not why and t == AMP_CHAIN and n in AMP_OPTIONS:
+                out[INS_PARAM_FIRST[i] + n - 1] = f"amp chain: the plugin builds only some {AMP_OPTIONS[n][0]} values"
+                continue
+            found = None if why or n > 16 else plugin_param(t, n, raw)
+            if found is None:
+                out[INS_PARAM_FIRST[i] + n - 1] = why or f"the {display_name(t)} plugin has no parameter for it"
+                continue
+            index, values = found
+            plugin, mode = BUILT[t][:2]
+            pid = mode << 8 | index
+            out[INS_PARAM_FIRST[i] + n - 1] = (f"Insertion {letter}", pid, *PARAMS[plugin][pid], values[index])
     return out
 
 

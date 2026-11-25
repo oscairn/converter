@@ -44,7 +44,7 @@ DESTINATIONS = 11  # parameters 14-24, the box destinations: offsets, 0 here
 MOD_WHEEL, ELFO = 1, {64: "elfo_pitch_ratio", 65: "elfo_amp_ratio"}  # the mod wheel's element LFO boxes are element ratios
 PART_VOLUME = 55  # a box on it is the part's level (controls.py), not the engine's
 # Box destinations outside the sound, the host's (controls.Part takes them as on the sfizz path): the insertion effects'
-# parameters (1-48; their switches become effect targets), the sends (50, 51), Part Volume, the reverb, variation and
+# parameters (1-48; they become effect targets), the sends (50, 51), Part Volume, the reverb, variation and
 # master effects' parameters (151-222), the part knobs (226-353) and the non-tone-generator parameters (354-374).
 HOST = frozenset(range(1, 49)) | {50, 51, PART_VOLUME} | frozenset(range(151, 223)) | frozenset(range(226, 375))
 _NON_TG = ("Performance Volume", "Performance Pan", "Part Pan", "Portamento Time", "Variation Return", "Reverb Return", "Tempo",
@@ -66,7 +66,7 @@ def host_name(dst):
 
 def host_missing(p, targets):
     """[(box number, destination)] for the Part's active boxes on HOST destinations the converter has no host target for
-    (`targets`: the destinations it has one for besides Part Volume, such as effect switches)."""
+    (`targets`: the destinations it has one for besides Part Volume, such as insertion parameters)."""
     return [(k, b["Controller Set Destination"]) for k, b in enumerate((pfm.decode(raw, "part.ctrlbox") for raw in p["ctrlbox"]), 1)
             if b["Controller Set Switch"] and b["Controller Set Destination"] in HOST - {PART_VOLUME} - set(targets)]
 

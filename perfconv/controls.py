@@ -37,6 +37,10 @@ target on it adds an offset, and the sum is clamped. What a converted Performanc
   stored one (it does not add), and nothing moves at load: the stored Super Knob, common knob and Part knob
   values all stay as stored. The Super Knob is the Performance's first control (devices lay those out in order);
   a common box into a Part knob that moves nothing converted is reported;
+- each box on an insertion effect's parameter (effects.box_params: the plugin parameter the type's mapping moves) as the
+  host's controller box (docs/performance-format.md, "Controller boxes"): a relative target with the box's curve as a
+  128-point table, start 0.5 and end 0.5 + ratio / 64 unipolar, 0.5 -+ ratio / 128 bipolar, the stored value as the base, the
+  parameter's whole range as the span (not measured: reported); a stepped parameter the host rounds;
 - an AN-X Part's boxes on Filter1-2 Cutoff, Cutoff EG Depth and Oscillator1-3 Pitch LFO Depth (anxcontrols.py: the same law with
   its own s and its own curves; the plugin's parameter, the filter's fitted table and the cents law make the
   target's curve a fitted one).
@@ -44,6 +48,7 @@ target on it adds an offset, and the sum is clamped. What a converted Performanc
 import json
 import math
 import os
+import re
 
 from .report import APPROXIMATED, CONVERTED, DROPPED, Block, add
 
@@ -117,15 +122,55 @@ def _wheel(v):
     return 8.0 * v if v <= 64 else float(512 + (v - 64) * 512 // 63)
 
 
+LINEAR_POINTS = [_wheel(v) / 1024 for v in range(128)]  # the box law's linear curve, which the host's "linear" is not
+
+
+def _measured(curve):
+    """A measured curve's 128 values (of 1024) at the wheel's values, or None."""
+    bank, kind, p1, p2 = curve
+    return _BOX_CURVES.get((kind, p1, p2 if kind == 2 else 0)) if bank == 0 else None
+
+
+def curve_points(curve):
+    """A box's curve as the points of a host table curve (2026-11-25: points[v] at controller value v), or None when it is
+    not measured."""
+    if tuple(curve[:3]) == (0, 0, 5):
+        return LINEAR_POINTS
+    y = _measured(curve)
+    return None if y is None else [v / 1024 for v in y]
+
+
+def table_at(points, x):
+    """A table curve at x (0-1): its points spread evenly over 0..1, straight between."""
+    u = min(1.0, max(0.0, x)) * (len(points) - 1)
+    i = min(int(u), len(points) - 2)
+    return points[i] + (points[i + 1] - points[i]) * (u - i)
+
+
+def box_ends(ratio, bipolar):
+    """A box's (start, end) on a relative target: the swing is ratio / 64 of the range (+127 read as +128, as the engines
+    do), unipolar from the base, bipolar around it."""
+    swing = (128 if ratio == 127 else ratio) / 64
+    return (0.5 - swing / 2, 0.5 + swing / 2) if bipolar else (0.5, 0.5 + swing)
+
+
+def source_reason(src):
+    """Why no control stands for a box's source."""
+    if 18 <= src <= 21:
+        return "a motion sequence lane: no Oscairn control stands for it"
+    if 22 <= src <= 39:
+        return "an envelope follower: no Oscairn control stands for it"
+    return "no Oscairn control stands for this source"
+
+
 def box_curve(curve):
     """A box's curve (bank, type, parameter 1, parameter 2) as a function of the source's position x (0-1) to the value
     that takes x's place in the box law (1 at the top; negative for the falling types), or None when it is not measured.
     As the sample engine reads it (core/measured.cpp boxCurveAt): the source at round(1023 x) (1024 at the top), straight
     between the wheel's values."""
-    bank, kind, p1, p2 = curve
-    if (bank, kind, p1) == (0, 0, 5):
+    if tuple(curve[:3]) == (0, 0, 5):
         return lambda x: x
-    y = _BOX_CURVES.get((kind, p1, p2 if kind == 2 else 0)) if bank == 0 else None
+    y = _measured(curve)
     if y is None:
         return None
 
@@ -161,14 +206,15 @@ class Part:
     """One Part's boxes. `values`/`ranges`: the engine's parameters (Octet's values by ID) or None;
     `level_of(volume)`: the part's level at a Part Volume."""
 
-    def __init__(self, section, boxes, p2, opsw, values, ranges, level_of, handled=(), switches=None, analog=None, sends=None):
-        """`switches`: {destination: (effect name, parameter ID, stored value)}, effect switch
-        parameters (0 or 1) whose boxes become targets on that effect's node. `analog`: an
+    def __init__(self, section, boxes, p2, opsw, values, ranges, level_of, handled=(), fx_params=None, analog=None, sends=None):
+        """`fx_params`: effects.box_params, the insertion parameters' destinations, whose boxes become targets on that
+        effect's node (or are dropped with its reason). `analog`: an
         anxcontrols.Boxes, which takes the boxes on its destinations (a filter's cutoff and the vibrato's depth).
         `sends`: {50 or 51: (bus kind, whether its effect is built)} for the Part Reverb and Variation Send, whose boxes
         become send targets on the part's own control (the bus is named by its kind until the buses exist)."""
         self.section, self.p2, self.values, self.ranges, self.level_of = section, p2, values, ranges, level_of
-        switches = switches or {}
+        fx_params = fx_params or {}
+        self.fx_rest = {}  # (effect, parameter ID) -> (min, max, stepped, stored value, the boxes' summed offset at rest)
         self.volume = p2.peek("Volume")
         self.controls = {}  # source -> control
         self.send_kinds = set()  # the buses its boxes reach
@@ -205,7 +251,7 @@ class Part:
                     continue
                 control, x = self._source(src, b)
                 if control is None:
-                    add(section, DROPPED, b.label, "Controller Set Source", "no Oscairn control stands for this source", src)
+                    add(section, DROPPED, b.label, "Controller Set Source", source_reason(src), src)
                     continue
                 if curve[:3] != (0, 0, 5):
                     add(section, APPROXIMATED, b.label, "Controller Set Curve Type", "the curve is not applied on this destination: taken as linear",
@@ -214,21 +260,29 @@ class Part:
                 add(section, CONVERTED, b.label, "box")
                 continue
             params = self._params(dst, k, opsw)
-            if dst in switches:
+            if dst in fx_params:
+                if isinstance(fx_params[dst], str):
+                    add(section, DROPPED, b.label, "Controller Set Destination", f"{pcm.host_name(dst)}: {fx_params[dst]}", dst)
+                    continue
                 control, x = self._source(src, b)
                 if control is None:
-                    add(section, DROPPED, b.label, "Controller Set Source", "no Oscairn control stands for this source", src)
+                    add(section, DROPPED, b.label, "Controller Set Source", source_reason(src), src)
                     continue
-                effect, param, stored = switches[dst]
-                # measured: the unipolar box adds 2 ratio x / 127 to the switch (the generic box law) and the
-                # switch turns at 0.5, wherever it started, in both directions; bipolar boxes are not measured
-                if bipolar:
-                    add(section, APPROXIMATED, b.label, "Controller Set Destination", f"{effect} switch: the reference's "
-                        "switch point of a bipolar box is not measured; it turns at half-way", dst)
-                if x is not None and x > 0.5 and ratio and (bipolar or 2 * abs(ratio) / 127 * x >= 0.5):
-                    add(section, APPROXIMATED, b.label, "Controller Set Source", "the source rests past the switch point: "
-                        "the stored switch position is kept until it moves", round(x, 3))
-                control["targets"].append(("effect", effect, param, stored, ratio, bipolar, b.label))
+                effect, param, lo, hi, stepped, value = fx_params[dst]
+                start, end = box_ends(ratio, bipolar)
+                points = self._points(curve, b)
+                add(section, CONVERTED, b.label, "box")
+                add(section, APPROXIMATED, b.label, "Controller Set Destination", f"{pcm.host_name(dst)}: the span of an effect "
+                    "parameter at a full box is not measured: taken as the plugin parameter's whole range", dst)
+                control["targets"].append(("effect", effect, param, (value - lo) / (hi - lo), start, end, points))
+                rested = self.fx_rest.get((effect, param), (lo, hi, stepped, value, 0.0))
+                if x is not None:
+                    rested = rested[:4] + (rested[4] + start - 0.5 + (end - start) * table_at(points, x),)
+                self.fx_rest[(effect, param)] = rested
+                continue
+            if 151 <= dst <= 222:
+                add(section, DROPPED, b.label, "Controller Set Destination", f"{pcm.host_name(dst)}: a system effect's parameter "
+                    "(the host's controller boxes are written for insertion parameters and sends only)", dst)
                 continue
             if dst in (50, 51) and dst not in sends:
                 add(section, DROPPED, b.label, "Controller Set Destination", "the effect it sends to is off", dst)
@@ -243,7 +297,7 @@ class Part:
                 continue
             control, x = self._source(src, b)
             if control is None:
-                add(section, DROPPED, b.label, "Controller Set Source", "no Oscairn control stands for this source", src)
+                add(section, DROPPED, b.label, "Controller Set Source", source_reason(src), src)
                 continue
             if dst == PART_VOLUME and box_curve(curve) is None:
                 add(section, APPROXIMATED, b.label, "Controller Set Curve Type", "the curve is not measured: taken as linear", ":".join(map(str, curve)))
@@ -290,6 +344,24 @@ class Part:
         for kind in self.send_kinds:
             self.send_base.setdefault(kind, 0.0)
         return [(k, _clamp01(g + self.send_rest.get(k, 0))) for k, g in self.send_base.items()]
+
+    def _points(self, curve, b):
+        """The table points of a box's curve; the linear curve's, reported, when it is not measured."""
+        points = curve_points(curve)
+        if points is None:
+            add(self.section, APPROXIMATED, b.label, "Controller Set Curve Type", "the curve is not measured: taken as linear",
+                ":".join(map(str, curve)))
+        return points or LINEAR_POINTS
+
+    def effect_state(self, effect, text):
+        """An insertion's state (effects.state) with its boxes' offsets at their sources' rest positions (controls are not
+        applied when a Performance loads): each moved parameter at its base plus the offsets, clamped, a stepped one
+        rounded as the host rounds it."""
+        for (name, param), (lo, hi, stepped, value, off) in self.fx_rest.items():
+            if name == effect and off:
+                v = min(hi, max(lo, value + off * (hi - lo)))
+                text = re.sub(rf"^{param}=.*$", f"{param}={float(math.floor(v + 0.5) if stepped else v)!r}", text, flags=re.M)
+        return text
 
     def _params(self, dst, box, opsw):
         """[(engine parameter, lo, hi)] a destination moves, or None."""
@@ -388,18 +460,11 @@ class Part:
                     pt.append(target("parameter", 0.0, 1.0, node=node[0], param=t[1]))
                     st.append({**pt[-1], "node": node[1]})
                 elif t[0] == "effect":
-                    _, effect, param, stored, ratio, bipolar, label = t
+                    _, effect, param, base, start, end, points = t
                     if not effects or effect not in effects:
                         continue  # the effect was left out (off, or not converted)
-                    if bipolar:  # half-way: from the stored position to the far end in the box's direction
-                        lo, hi = (-stored, 1 - stored) if ratio >= 0 else (1 - stored, -stored)
-                    else:  # the box adds 2 ratio / 127 at full travel, to the end of the range at most
-                        reach = 2 * ratio / 127
-                        lo, hi = 0.0, max(-stored, min(1 - stored, reach))
-                        if abs(reach) > abs(hi) > 0:
-                            add(self.section, APPROXIMATED, label, "Controller Set Ratio", "the box passes the switch's "
-                                "range before full travel: it turns at half-way instead of earlier", ratio)
-                    pt.append(summed_target("parameter", stored, lo, hi, node=effects[effect][0], param=param))
+                    pt.append(target("parameter", start, end, relative=True, base=base, curve={"kind": "table", "points": points},
+                                     node=effects[effect][0], param=param))
                     st.append({**pt[-1], "node": effects[effect][1]})
                 elif t[0] == "send":
                     _, kind, lo, hi, _ = t

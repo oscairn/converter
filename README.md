@@ -195,10 +195,16 @@ Every box's effect at its source's stored position (knobs) or resting position (
 breath and switches at 0, ribbon centred) is already in the converted state and level, so a Part a knob fades in
 starts where the knob stands. The Performance's Assignable Knobs that drive Part knobs through
 the default box, and the Super Knob with its left and right values, become Performance controls
-driving them. Boxes on Rotary Speaker 1's Speed Control (Insertion A or B Parameter 16, as Jacob's organs drive
-it from the mod wheel) become targets of their source's control on Rotary A's Speed, as the reference does: the box adds 2 x ratio / 127 of the switch's
-range, which turns at half-way (+60 from the mod wheel: the reference turns at wheel value 69, this at 68; ratios past 63
-reach it before full travel, reported); bipolar boxes are not measured and turn at half-way of the travel (reported). Other destinations, other sources (motion sequences, envelope followers) and other common boxes are reported. A Part Volume
+driving them. Boxes on an insertion effect's parameter (Insertion A or B Parameter 1-16 of a built type: the plugin
+parameter the type's mapping in `perfconv/effects.py` moves, its range from `perfconv/effect_params.json`, read from the
+published effects build by `tools/import_effect_params.py`) become targets of their source's control on that parameter in
+the host's controller box form (Oscairn's `docs/performance-format.md`, "Controller boxes"): relative around the stored
+value, the box's curve as a 128-point table (the box law's linear curve too), start 0.5 and end 0.5 + ratio / 64 unipolar,
+0.5 ∓ ratio / 128 bipolar; the span at a full box is not measured, so it is taken as the plugin parameter's whole range and
+reported. The host rounds a stepped parameter, such as Rotary A's Speed (Rotary Speaker 1's Speed Control, Parameter 16,
+as Jacob's organs drive it from the mod wheel): +60 from the mod wheel turns at wheel value 69 and +127 at 32, as on the
+reference. A parameter the plugin does not have, an insertion that is off or of a type not built, a system effect's
+parameter, other sources (motion sequences, envelope followers) and other common boxes are reported. A Part Volume
 box with a curve other than the linear preset (bank 0, type 0, parameter 1 at 5) takes the curve measured on the reference
 in place of the source's position (`perfconv/box_curves.json`, copied by `tools/import_box_curves.py` from the sample
 engine's `core/curves.inc`); a curve not measured there, and other curves on the other destinations here, are taken as

@@ -3,7 +3,7 @@ import os
 import tempfile
 import unittest
 
-from perfconv import effects, oscairn, performance, pfm, published
+from perfconv import controls, effects, oscairn, performance, pfm, published
 from perfconv.waves import Waves
 from tests import fixtures as fx
 
@@ -279,49 +279,85 @@ class InThePart(unittest.TestCase):
                                             "264=6.0\n265=4000.0\n266=-12.0\n")
         self.assertFalse([i for i in rep.parts[0]["items"] if i["block"] == "part.ins.1"])
 
-    def test_rotary_speed_from_the_mod_wheel(self):
-        # Jacob's organs: the mod wheel's box (+60, unipolar) on Insertion A Parameter 16 (Speed
-        # Control) becomes the wheel's target on Rotary A's Speed, slow at rest; measured on the reference: the
-        # box adds 2 x 60 / 127 of the switch at the top and the speed turns at 0.5, wheel value 68-69
+    def organ(self, stored=0, boxes=((1, 16, 64, False),), knob=None, t=None):
+        """A Part with Rotary A in Insertion A (Speed stored `stored`) and boxes (source, destination, ratio, bipolar)."""
         p = fx.part(2, "Organ")
-        raw = [16, 21, 93, 96, 36, 23, 38, 39, 65, 0, 20, 73, 47, 67, 60, 0]
-        ins(p, 0, effects.ROTARY_SPEAKER_1, **{str(n): v for n, v in enumerate(raw, 1)})
-        fx.set_values(p, ("ctrlbox", 0), "part.ctrlbox", _={
-            "Controller Set Switch": 1, "Controller Set Source": 1, "Controller Set Destination": 16,
-            "Controller Set Polarity": 0, "Controller Set Ratio": 128 + 60})
-        rep, doc, states, sounds = self.convert(fx.performance(p))
+        raw = [16, 21, 93, 96, 36, 23, 38, 39, 65, 0, 20, 73, 47, 67, 60, stored]
+        ins(p, 0, t or effects.ROTARY_SPEAKER_1, **{str(n): v for n, v in enumerate(raw, 1)})
+        for k, (src, dst, ratio, bipolar) in enumerate(boxes):
+            fx.set_values(p, ("ctrlbox", k), "part.ctrlbox", _={
+                "Controller Set Switch": 1, "Controller Set Source": src, "Controller Set Destination": dst,
+                "Controller Set Polarity": int(bipolar), "Controller Set Ratio": 128 + ratio})
+        if knob is not None:
+            fx.set_values(p, ("p2",), "part.p2", _={"Assignable Knob 1 Value": knob})
+        return self.convert(fx.performance(p))
+
+    def test_rotary_speed_from_the_mod_wheel_is_the_documents_organ(self):
+        # docs/performance-format.md (Oscairn 83503140), "Controller boxes": the wheel's +64 unipolar box on Insertion A
+        # Parameter 16 (Speed Control), linear curve, is this target on Rotary A's Speed (the document names it parameter 0
+        # of the mode; its ID is 256, mode 1 << 8 | 0)
+        rep, doc, states, sounds = self.organ()
         key = doc["parts"][0]["chain"][1]
         self.assertTrue(states[key].state.startswith("oscairn-effects-1 org.oscairn.effects.tremolo-rotary\n1=1\n256=0.0\n"))
-        wheel = [c for c in doc["controls"] if c["name"] == "Mod Wheel"]
-        self.assertEqual(len(wheel), 1)
-        self.assertEqual(wheel[0]["value"], 0.0)
-        t = wheel[0]["targets"][0]
-        self.assertEqual((t["kind"], t["node"], t["param"], t["start"], t["end"], t["relative"], t["base"]),
-                         ("parameter", key, 256, 0.0, 120 / 127, False, 0.0))
-        self.assertIn({"control": "wheel:2", "kind": "control", "id": wheel[0]["id"], "part": 1}, doc["assignments"])
+        (wheel,) = [c for c in doc["controls"] if c["name"] == "Mod Wheel"]
+        self.assertEqual((wheel["part"], wheel["value"]), (1, 0.0))
+        self.assertEqual(wheel["targets"], [
+            {"kind": "parameter", "node": key, "param": 256, "start": 0.5, "end": 1.5, "relative": True, "base": 0, "offIn": [],
+             "curve": {"kind": "table", "points": DOCUMENT_LINEAR}}])
+        self.assertIn({"control": "wheel:2", "kind": "control", "id": wheel["id"], "part": 1}, doc["assignments"])
         sdoc, _ = sounds[0]
-        skey = sdoc["nodes"][1]["key"]
-        self.assertEqual(sdoc["controls"][0]["targets"][0]["node"], skey)
+        self.assertEqual(sdoc["controls"][0]["targets"][0]["node"], sdoc["nodes"][1]["key"])
         items = [(i["status"], i["param"]) for i in rep.parts[0]["items"] if i["block"] == "part.ctrlbox[1]"]
-        self.assertEqual(items, [])
+        self.assertEqual(items, [("approximated", "Controller Set Destination")])  # the span: not measured
 
     def test_rotary_speed_other_ratios_and_stored_speeds(self):
-        # measured: +127 from slow turns at wheel 32 (past the range's end by half-way: reported), -60 from fast
-        # runs down from the stored 1, +60 from fast and -60 from slow stay where they are (a relative target of 0)
-        raw = [16, 21, 93, 96, 36, 23, 38, 39, 65, 0, 20, 73, 47, 67, 60, 0]
-        for stored, ratio, start, end, items in ((0, 127, 0.0, 1.0, [("approximated", "Controller Set Ratio")]),
-                                                 (1, -60, 1.0, 1 - 120 / 127, []), (1, 60, 0.5, 0.5, []),
-                                                 (0, -60, 0.5, 0.5, [])):  # no reach: a relative zero
-            p = fx.part(2, "Organ")
-            ins(p, 0, effects.ROTARY_SPEAKER_1, **{str(n): v for n, v in enumerate(raw[:15] + [stored], 1)})
-            fx.set_values(p, ("ctrlbox", 0), "part.ctrlbox", _={
-                "Controller Set Switch": 1, "Controller Set Source": 1, "Controller Set Destination": 16,
-                "Controller Set Polarity": 0, "Controller Set Ratio": 128 + ratio})
-            rep, doc, _, _ = self.convert(fx.performance(p))
-            t = [c for c in doc["controls"] if c["name"] == "Mod Wheel"][0]["targets"][0]
-            self.assertEqual((t["start"], t["end"]), (start, end), (stored, ratio))
-            self.assertEqual([(i["status"], i["param"]) for i in rep.parts[0]["items"] if i["block"] == "part.ctrlbox[1]"],
-                             items, (stored, ratio))
+        # measured on the reference: +60 from slow turns at wheel 68-69, +127 from slow at wheel 32, -60 from fast runs down
+        # from the stored 1, +60 from fast and -60 from slow stay where they are; the host rounds the switch
+        for stored, ratio, end, turns in ((0, 60, 1.4375, 69), (0, 127, 2.5, 32), (1, -60, -0.4375, 69),
+                                          (1, 60, 1.4375, None), (0, -60, -0.4375, None)):
+            _, doc, _, _ = self.organ(stored, ((1, 16, ratio, False),))
+            (t,) = [c for c in doc["controls"] if c["name"] == "Mod Wheel"][0]["targets"]
+            self.assertEqual((t["start"], t["end"], t["base"]), (0.5, end, stored), (stored, ratio))
+            speed = [math.floor(min(1, max(0, stored + (t["end"] - 0.5) * t["curve"]["points"][v])) + 0.5) for v in range(128)]
+            self.assertEqual(speed.index(1 - stored) if turns else None, turns, (stored, ratio))
+
+    def test_a_bipolar_knob_box_on_a_depth_rests_at_the_knob(self):
+        # Assignable Knob 1 at 512, bipolar +32, on Parameter 8 (Horn Depth, 100 x 39 / 127 %, the plugin's 0..100)
+        rep, doc, states, _ = self.organ(boxes=((8, 8, 32, True),), knob=512)
+        key = doc["parts"][0]["chain"][1]
+        (t,) = [c for c in doc["controls"] if c["name"] == "Assign 1"][0]["targets"]
+        self.assertEqual((t["param"], t["start"], t["end"], t["relative"]), (264, 0.25, 0.75, True))
+        self.assertAlmostEqual(t["base"], 39 / 127)
+        at_rest = 100 * 39 / 127 + 100 * (-0.25 + 0.5 * controls.table_at(controls.LINEAR_POINTS, 512 / 1023))
+        self.assertAlmostEqual(float(dict(ln.split("=") for ln in states[key].state.splitlines()[1:])["264"]), at_rest)
+
+    def test_two_boxes_on_one_parameter_are_two_targets_on_it(self):
+        # the wheel +64 and Assignable Knob 1 (at 0) -32, both unipolar, on Parameter 7 (Rotor Depth): one base, the offsets
+        # add and the sum is clamped to the range
+        _, doc, _, _ = self.organ(boxes=((1, 7, 64, False), (8, 7, -32, False)), knob=0)
+        ts = {c["name"]: c["targets"] for c in doc["controls"]}
+        (w,), (k,) = ts["Mod Wheel"], ts["Assign 1"]
+        self.assertEqual((w["param"], k["param"]), (263, 263))
+        self.assertEqual(w["base"], k["base"])
+        self.assertEqual(((w["start"], w["end"]), (k["start"], k["end"])), ((0.5, 1.5), (0.5, 0.0)))
+        total = lambda x, y: min(1, max(0, w["base"] + (w["end"] - 0.5) * x + (k["end"] - 0.5) * y))  # noqa: E731
+        self.assertEqual((total(1, 0), total(0, 1)), (1, 0))
+        self.assertAlmostEqual(total(1, 1), min(1, w["base"] + 0.5))
+
+    def test_unbuilt_types_bus_effects_and_unconvertible_sources_stay_dropped(self):
+        # an effect type not built, a system effect's parameter, a motion sequence lane and an envelope follower
+        rep, doc, _, _ = self.organ(boxes=((1, 3, 64, False),), t=0x04 * 128)
+        self.assertFalse([c for c in doc["controls"] if c["targets"]])
+        self.assertIn(("dropped", "Controller Set Destination",
+                       "Insertion Effect A Parameter 3: type 04 00 is not built in the effects plugins yet"),
+                      [(i["status"], i["param"], i["note"]) for i in rep.parts[0]["items"] if i["block"] == "part.ctrlbox[1]"])
+        rep, doc, _, _ = self.organ(boxes=((1, 151, 64, False), (18, 16, 64, False), (22, 16, 64, False), (1, 24, 64, False)))
+        notes = [i["note"] for i in rep.parts[0]["items"] if i["block"].startswith("part.ctrlbox") and i["status"] == "dropped"]
+        self.assertEqual(notes, ["Reverb Effect Parameter 1: a system effect's parameter (the host's controller boxes are "
+                                 "written for insertion parameters and sends only)",
+                                 "a motion sequence lane: no Oscairn control stands for it",
+                                 "an envelope follower: no Oscairn control stands for it",
+                                 "Insertion Effect A Parameter 24: the Rotary Speaker 1 plugin has no parameter for it"])
 
     def test_rotary_speed_box_without_the_rotary(self):
         # the same box with the insertion off has nothing to drive
@@ -653,3 +689,21 @@ class InThePerformance(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# the box law's linear curve as docs/performance-format.md (Oscairn 83503140) writes it for the organ
+DOCUMENT_LINEAR = [
+    0,0.0078125,0.015625,0.0234375,0.03125,0.0390625,0.046875,0.0546875,0.0625,0.0703125,0.078125,0.0859375,
+    0.09375,0.1015625,0.109375,0.1171875,0.125,0.1328125,0.140625,0.1484375,0.15625,0.1640625,0.171875,
+    0.1796875,0.1875,0.1953125,0.203125,0.2109375,0.21875,0.2265625,0.234375,0.2421875,0.25,0.2578125,
+    0.265625,0.2734375,0.28125,0.2890625,0.296875,0.3046875,0.3125,0.3203125,0.328125,0.3359375,0.34375,
+    0.3515625,0.359375,0.3671875,0.375,0.3828125,0.390625,0.3984375,0.40625,0.4140625,0.421875,0.4296875,
+    0.4375,0.4453125,0.453125,0.4609375,0.46875,0.4765625,0.484375,0.4921875,0.5,0.5078125,0.515625,
+    0.5234375,0.53125,0.5390625,0.546875,0.5546875,0.5634765625,0.5712890625,0.5791015625,0.5869140625,
+    0.5947265625,0.6025390625,0.6103515625,0.6181640625,0.626953125,0.634765625,0.642578125,0.650390625,
+    0.658203125,0.666015625,0.673828125,0.681640625,0.6904296875,0.6982421875,0.7060546875,0.7138671875,
+    0.7216796875,0.7294921875,0.7373046875,0.7451171875,0.75390625,0.76171875,0.76953125,0.77734375,
+    0.78515625,0.79296875,0.80078125,0.80859375,0.8173828125,0.8251953125,0.8330078125,0.8408203125,
+    0.8486328125,0.8564453125,0.8642578125,0.8720703125,0.880859375,0.888671875,0.896484375,0.904296875,
+    0.912109375,0.919921875,0.927734375,0.935546875,0.9443359375,0.9521484375,0.9599609375,0.9677734375,
+    0.9755859375,0.9833984375,0.9912109375,1]
