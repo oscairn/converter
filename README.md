@@ -198,8 +198,11 @@ the default box, and the Super Knob with its left and right values, become Perfo
 driving them. Boxes on Rotary Speaker 1's Speed Control (Insertion A or B Parameter 16, as Jacob's organs drive
 it from the mod wheel) become targets of their source's control on Rotary A's Speed, as the reference does: the box adds 2 x ratio / 127 of the switch's
 range, which turns at half-way (+60 from the mod wheel: the reference turns at wheel value 69, this at 68; ratios past 63
-reach it before full travel, reported); bipolar boxes are not measured and turn at half-way of the travel (reported). Other destinations, other sources (motion sequences, envelope followers) and other common boxes are reported; boxes with a curve other
-than the linear preset are taken as linear and reported.
+reach it before full travel, reported); bipolar boxes are not measured and turn at half-way of the travel (reported). Other destinations, other sources (motion sequences, envelope followers) and other common boxes are reported. A Part Volume
+box with a curve other than the linear preset (bank 0, type 0, parameter 1 at 5) takes the curve measured on the reference
+in place of the source's position (`perfconv/box_curves.json`, copied by `tools/import_box_curves.py` from the sample
+engine's `core/curves.inc`); a curve not measured there, and other curves on the other destinations here, are taken as
+linear and reported.
 
 ### Fitted tables
 

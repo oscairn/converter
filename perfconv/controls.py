@@ -6,9 +6,12 @@ the knob stored at 0-1023, ratios -128..+127): a box moves its destination by
 s x ratio x c(x) in the destination's own units, x being the source's position from 0 to 1 and
 c = 2x for a unipolar box and 2x - 1 for a bipolar one; the boxes on one destination add, and the
 result stops at the destination's range. s is measured per destination (SCALE); destinations
-without one are reported, not guessed. Only the linear preset curve was measured; boxes with
-other curves are taken as linear and reported (on the whole-sound comparison that was much
-closer than leaving them out).
+without one are reported, not guessed. A preset curve other than the linear one (bank 0, type 0,
+parameter 1 at 5) puts its value at x in place of x: the curves measured on the reference are the
+sample engine's (perfconv/box_curves.json, tools/import_box_curves.py). Part Volume boxes take them
+(measured: Standard at parameter 7, +48 from a knob stored at 406, plays as Part Volume 33 + 17, not
+33 + 38). Boxes on the other destinations here with another curve, or a curve not measured, are taken
+as linear and reported (on the whole-sound comparison that was much closer than leaving them out).
 
 Oscairn sums controls the same way (RFC 0011's summing rule): each destination has a base, every
 target on it adds an offset, and the sum is clamped. What a converted Performance holds:
@@ -38,7 +41,9 @@ target on it adds an offset, and the sum is clamped. What a converted Performanc
   its own s and its own curves; the plugin's parameter, the filter's fitted table and the cents law make the
   target's curve a fitted one).
 """
+import json
 import math
+import os
 
 from .report import APPROXIMATED, CONVERTED, DROPPED, Block, add
 
@@ -102,6 +107,38 @@ def parameter_target(node, param, lo, hi, p0, k_units, bipolar, section, label):
                          what=str(param), node=node, param=param)
 
 
+# The box curves measured on the reference: (type, parameter 1, parameter 2) -> the value (of 1024) at the wheel's 128 values.
+_BOX_CURVES = {(t, p1, p2): y for t, p1, p2, y in
+               json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "box_curves.json")))["curves"]}
+
+
+def _wheel(v):
+    """The sample engine's box source at wheel value v (core/measured.cpp boxSource): 8 a step to 64, then 512 / 63."""
+    return 8.0 * v if v <= 64 else float(512 + (v - 64) * 512 // 63)
+
+
+def box_curve(curve):
+    """A box's curve (bank, type, parameter 1, parameter 2) as a function of the source's position x (0-1) to the value
+    that takes x's place in the box law (1 at the top; negative for the falling types), or None when it is not measured.
+    As the sample engine reads it (core/measured.cpp boxCurveAt): the source at round(1023 x) (1024 at the top), straight
+    between the wheel's values."""
+    bank, kind, p1, p2 = curve
+    if (bank, kind, p1) == (0, 0, 5):
+        return lambda x: x
+    y = _BOX_CURVES.get((kind, p1, p2 if kind == 2 else 0)) if bank == 0 else None
+    if y is None:
+        return None
+
+    def at(x):
+        c = 1024.0 if x >= 1 else float(round(1023 * max(0.0, x)))
+        v = max(0, min(126, int(c * 0.125 if c <= 512 else 64 + (c - 512) * 63 / 512)))
+        if v < 126 and c >= _wheel(v + 1):
+            v += 1
+        u = max(0.0, min(1.0, (c - _wheel(v)) / (_wheel(v + 1) - _wheel(v))))
+        return (y[v] + (y[v + 1] - y[v]) * u) / 1024
+    return at
+
+
 def shape(curve, x):
     """Oscairn's MacroTarget::shape for the curves written here."""
     if not isinstance(curve, dict):
@@ -153,7 +190,8 @@ class Part:
                 continue
             src, dst, bipolar, ratio = (b["Controller Set Source"], b["Controller Set Destination"],
                                         bool(b["Controller Set Polarity"]), b["Controller Set Ratio"] - 128)
-            curve = (b["Controller Set Curve Bank"], b["Controller Set Curve Type"])
+            curve = (b["Controller Set Curve Bank"], b["Controller Set Curve Type"], b.peek("Controller Set Curve Parameter 1"),
+                     b.peek("Controller Set Curve Parameter 2"))
             b.skip("Controller Set Curve Parameter 1")
             b.skip("Controller Set Curve Parameter 2")
             if (src, dst) in handled:  # the engine takes this box itself
@@ -169,8 +207,9 @@ class Part:
                 if control is None:
                     add(section, DROPPED, b.label, "Controller Set Source", "no Oscairn control stands for this source", src)
                     continue
-                if curve != (0, 0):
-                    add(section, APPROXIMATED, b.label, "Controller Set Curve Type", "only the linear preset curve is measured: taken as linear", f"{curve[0]}:{curve[1]}")
+                if curve[:3] != (0, 0, 5):
+                    add(section, APPROXIMATED, b.label, "Controller Set Curve Type", "the curve is not applied on this destination: taken as linear",
+                        ":".join(map(str, curve)))
                 analog.add(k, dst, control, x, ratio, bipolar, b.label)
                 add(section, CONVERTED, b.label, "box")
                 continue
@@ -206,8 +245,11 @@ class Part:
             if control is None:
                 add(section, DROPPED, b.label, "Controller Set Source", "no Oscairn control stands for this source", src)
                 continue
-            if curve != (0, 0):
-                add(section, APPROXIMATED, b.label, "Controller Set Curve Type", "only the linear preset curve is measured: taken as linear", f"{curve[0]}:{curve[1]}")
+            if dst == PART_VOLUME and box_curve(curve) is None:
+                add(section, APPROXIMATED, b.label, "Controller Set Curve Type", "the curve is not measured: taken as linear", ":".join(map(str, curve)))
+            elif dst != PART_VOLUME and curve[:3] != (0, 0, 5):
+                add(section, APPROXIMATED, b.label, "Controller Set Curve Type", "the curve is not applied on this destination: taken as linear",
+                    ":".join(map(str, curve)))
             add(section, CONVERTED, b.label, "box")
             if dst in sends:
                 kind = sends[dst][0]
@@ -221,7 +263,7 @@ class Part:
                     self.send_rest[kind] = self.send_rest.get(kind, 0) + lo + (hi - lo) * x
                 continue
             if dst == PART_VOLUME:
-                volume_boxes.append((control, x, ratio, bipolar))
+                volume_boxes.append((control, x, ratio, bipolar, box_curve(curve) or (lambda t: t)))
                 continue
             for node_param, lo, hi in params:
                 p0 = values[node_param]
@@ -305,14 +347,14 @@ class Part:
             return
         v0 = self.volume
         base = self.level_of(v0)
-        self.volume = min(127, max(0, round(v0 + sum(offset(1.0, r, x, bi) for _, x, r, bi in boxes))))
+        self.volume = min(127, max(0, round(v0 + sum(offset(1.0, r, cv(x), bi) for _, x, r, bi, cv in boxes))))
         if len(boxes) > 1:
             add(self.section, APPROXIMATED, "part.ctrlbox", "Part Volume",
                 "several boxes move it: Oscairn adds their levels, the reference their volumes", len(boxes))
         level = base
-        for control, x, ratio, bipolar in boxes:
-            def f(t, ratio=ratio, bipolar=bipolar):  # the level this box adds at t
-                return self.level_of(min(127, max(0, round(v0 + offset(1.0, ratio, t, bipolar))))) - base
+        for control, x, ratio, bipolar, cv in boxes:
+            def f(t, ratio=ratio, bipolar=bipolar, cv=cv):  # the level this box adds at t
+                return self.level_of(min(127, max(0, round(v0 + offset(1.0, ratio, cv(t), bipolar))))) - base
             lo, hi = f(0.0), f(1.0)
             curve, worst = fit_curve((lambda t: (f(t) - lo) / (hi - lo)) if hi != lo else (lambda t: t))
             if worst > 0.02:

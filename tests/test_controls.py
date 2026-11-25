@@ -18,11 +18,11 @@ def octet_values(states, key="node-1"):
     return {int(a): int(b) for a, b in (ln.split()[1:] for ln in text.splitlines() if ln.startswith("p "))}
 
 
-def box(part, k, source, dest, ratio, bipolar=False, curve=(0, 0)):
+def box(part, k, source, dest, ratio, bipolar=False, curve=(0, 0), p1=5):
     fx.set_values(part, ("ctrlbox", k), "part.ctrlbox", _={
         "Controller Set Switch": 1, "Controller Set Source": source, "Controller Set Destination": dest,
         "Controller Set Polarity": int(bipolar), "Controller Set Ratio": ratio + 128,
-        "Controller Set Curve Bank": curve[0], "Controller Set Curve Type": curve[1]})
+        "Controller Set Curve Bank": curve[0], "Controller Set Curve Type": curve[1], "Controller Set Curve Parameter 1": p1})
 
 
 def shape(t, x):
@@ -373,6 +373,22 @@ class PartVolume(unittest.TestCase):
         for x in (0.25, 0.5, 0.75):  # within 1 dB of the Part Volume law along the knob
             want = levels.part_level(round(32 + 80 * x), 127, 64)[0]
             self.assertAlmostEqual(20 * math.log10(drive((t, x)) / want), 0, delta=1.0)
+
+    def test_a_part_volume_box_takes_its_curve(self):
+        # measured: Part Volume 33, a +48 box from knob 1 stored at 406 through Standard at parameter 7 plays as
+        # Part Volume 50 (the box taken as linear would be 71, 6 dB louder; the same box at parameter 5 plays as 71)
+        for p1, volume in ((7, 50), (5, 71)):
+            p = fx.part(2)
+            fx.set_values(p, ("p2",), "part.p2", _={"Volume": 33, "Assignable Knob 1 Value": 406})
+            box(p, 0, 8, 55, 48, p1=p1)
+            rep, doc, _, _ = convert(fx.performance(p))
+            # within the fit of Oscairn's level curve to the box (0.31 dB here)
+            self.assertAlmostEqual(20 * math.log10(doc["parts"][0]["level"] / levels.part_level(volume, 127, 64)[0]), 0, delta=0.5)
+            t = doc["controls"][0]["targets"][0]
+            self.assertAlmostEqual(drive((t, 406 / 1023)), doc["parts"][0]["level"], delta=0.01)
+            self.assertAlmostEqual(drive((t, 1.0)), levels.part_level(127, 127, 64)[0], delta=0.01)
+            items = {(i["block"], i["param"]) for i in rep.parts[0]["items"]}
+            self.assertNotIn(("part.ctrlbox[1]", "Controller Set Curve Type"), items)
 
     def test_volume_boxes_sum_around_the_stored_volume(self):
         p = fx.part(2)
