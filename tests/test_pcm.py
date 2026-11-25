@@ -281,7 +281,7 @@ class Choice(Base):
         self.assertEqual(node["assets"], [])  # the plugin reports its dependencies, sample:<id> and waveform:<id>
         self.assertEqual([re.fullmatch(r"(Samples/[0-9a-f]{64}\.osp|Waveforms/[0-9a-f]{64}\.owf)", a) is not None for a in assets], [True] * 3)
         self.assertEqual([a.split("/")[0] for a in assets], ["Samples", "Samples", "Waveforms"])
-        self.assertEqual(node["plugin"]["version"], "0.9.11")
+        self.assertEqual(node["plugin"]["version"], "0.9.12")
 
     def test_too_many_layers_on_a_note_drop_elements_until_the_engine_takes_the_sound(self):
         p = fx.part(0, "Keys", elements=12)
