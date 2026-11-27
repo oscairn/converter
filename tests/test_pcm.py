@@ -73,9 +73,9 @@ class Base(unittest.TestCase):
             fx.set_values(p, ("ctrlbox", n - 1), "part.ctrlbox", Controller_Set_Switch=1, **v)
         return p
 
-    def convert(self, part, mode="pcm", coverage=COVERED, contexts=False, library="test", **kw):
+    def convert(self, part, mode="pcm", coverage=COVERED, contexts=False, library="test", version=None, **kw):
         """(report, the Part's NodeState or None, the Performance doc, assets)"""
-        plugins = performance.Plugins(contexts={pcm.PLUGIN_ID: contexts})
+        plugins = performance.Plugins(contexts={pcm.PLUGIN_ID: contexts}, versions={pcm.PLUGIN_ID: version} if version else None)
         rep, (doc, states), _, assets = performance.convert(pfm.write(fx.performance(part)), "t.pfm", self.waves, plugins, None, None,
                                                             pack_samples=library, sample_engine=mode, pcm_coverage=coverage, pcm_packs=self.packs, **kw)
         node = next((n for n in doc["nodes"] if n["plugin"]["id"] in (pcm.PLUGIN_ID, "org.oscairn.sfizz")), None)
@@ -270,18 +270,19 @@ class Choice(Base):
         self.assertEqual((sec["target"], sec["pcm_blocked"]), ("Oscairn Sampler", []))
         self.assertEqual(ns.plugin_id, pcm.PLUGIN_ID)
         lines = ns.state.decode().split("\n")
-        self.assertEqual(lines[0], "oscairn-sampler-state 3")
+        self.assertEqual(lines[0], "oscairn-sampler-state 4")
         shell = lines[1].split(" ")
         self.assertEqual(shell[1:15], ["1", "0", "64"] + ["0.500488758"] * 8 + ["0", "0", "0"])
         self.assertEqual(shell[15:26], ["0"] * 11)
-        self.assertEqual(shell[26:29], ["0", '""', '""'])  # the Output Bus (Main), then every reference is an id: no base asset
-        blob = base64.b64decode(shell[29])
+        self.assertEqual(shell[26:59], ["0"] * 33)  # the Output Bus (Main), then the 32 element levels at 0
+        self.assertEqual(shell[59:61], ['""', '""'])  # every reference is an id: no base asset
+        blob = base64.b64decode(shell[61])
         self.assertEqual((blob[:4], struct.unpack_from("<H", blob, 4)[0]), (b"OSMP", 1))  # sound format 1 is the only one
         node = doc["nodes"][0]
         self.assertEqual(node["assets"], [])  # the plugin reports its dependencies, sample:<id> and waveform:<id>
         self.assertEqual([re.fullmatch(r"(Samples/[0-9a-f]{64}\.osp|Waveforms/[0-9a-f]{64}\.owf)", a) is not None for a in assets], [True] * 3)
         self.assertEqual([a.split("/")[0] for a in assets], ["Samples", "Samples", "Waveforms"])
-        self.assertEqual(node["plugin"]["version"], "0.9.15")
+        self.assertEqual(node["plugin"]["version"], "0.9.17")
 
     def test_too_many_layers_on_a_note_drop_elements_until_the_engine_takes_the_sound(self):
         p = fx.part(0, "Keys", elements=12)
@@ -297,9 +298,20 @@ class Choice(Base):
     def test_a_build_with_its_own_contexts_gets_the_contexts_snapshot(self):
         _, ns, _, _ = self.convert(self.part(), contexts=True)
         lines = ns.state.decode().split("\n")
-        self.assertEqual(lines[0], "oscairn-sampler-contexts/3")
+        self.assertEqual(lines[0], "oscairn-sampler-contexts/4")
         self.assertTrue(lines[1].startswith('1 "Keys" 1 0 64 0.5004887580871582 '))
+        self.assertEqual(len(lines[1].split(" ")), 2 + 58 + 3)  # used flag, name, the 58 shell values, two references, the blob
         self.assertEqual(lines[2:], ["0"] * 7 + ["0 " * 16, ""])
+
+    def test_a_sampler_pinned_before_0_9_16_gets_format_3_without_the_element_levels(self):
+        _, ns, _, _ = self.convert(self.part(), version="0.9.15")
+        lines = ns.state.decode().split("\n")
+        self.assertEqual(lines[0], "oscairn-sampler-state 3")
+        self.assertEqual(lines[1].split(" ")[26:29], ["0", '""', '""'])
+        _, ns, _, _ = self.convert(self.part(), contexts=True, version="0.9.15")
+        lines = ns.state.decode().split("\n")
+        self.assertEqual(lines[0], "oscairn-sampler-contexts/3")
+        self.assertEqual(len(lines[1].split(" ")), 2 + 26 + 3)
 
     def test_a_part_with_an_unsupported_feature_still_converts_and_the_report_lists_it(self):
         p = self.part(filter={"Filter Type": 1}, osc={"Velocity Cross Fade": 10})

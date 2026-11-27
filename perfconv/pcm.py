@@ -38,7 +38,9 @@ from . import awm2, oscairn, pfm
 PLUGIN_ID = "org.oscairn.sampler"
 PLUGIN_FILE = "oscairn-sampler.clap"
 CONTEXTS = 8  # the plugin's sound contexts: its snapshot has a line for each
-HEADER, SNAPSHOT = "oscairn-sampler-state 3", "oscairn-sampler-contexts/3"
+HEADER, SNAPSHOT = "oscairn-sampler-state 4", "oscairn-sampler-contexts/4"
+HEADER3, SNAPSHOT3 = "oscairn-sampler-state 3", "oscairn-sampler-contexts/3"  # 0.9.15 and before: no element levels
+ELEMENT_LEVELS = 32  # format 4 (0.9.16 on): Element 1-32 Level after the Output Bus, 0
 POLYPHONY = 64  # the shell's default
 DESTINATIONS = 11  # parameters 14-24, the box destinations: offsets, 0 here
 MOD_WHEEL, ELFO = 1, {64: "elfo_pitch_ratio", 65: "elfo_amp_ratio"}  # the mod wheel's element LFO boxes are element ratios
@@ -502,27 +504,32 @@ def to_v1(snd, waves, packs):
     return findings
 
 
-def _shell(knobs, precision, ribbon=0.0):
+def _v4(version):
+    """Whether a Sampler of this version reads and writes format 4 (0.9.16 or later)."""
+    return tuple(int(x) for x in version.split(".")) >= (0, 9, 16)
+
+
+def _shell(knobs, precision, ribbon=0.0, levels=ELEMENT_LEVELS):
     """The shell's values as it writes them (C++ stream of a float, `precision` digits): Level, Pan, Polyphony Limit, the 8
     knobs at the sound's own values (raw / 1023), the ribbon (`ribbon`, 0..1), the two switches (off), the box destinations, the Output Bus (0, Main: the host sets it)."""
-    vals = (1, 0, POLYPHONY, *(k / 1023 for k in knobs), ribbon, 0, 0, *[0] * DESTINATIONS, 0)
+    vals = (1, 0, POLYPHONY, *(k / 1023 for k in knobs), ribbon, 0, 0, *[0] * DESTINATIONS, 0, *[0] * levels)
     return " ".join(f"{struct.unpack('f', struct.pack('f', x))[0]:.{precision}g}" for x in vals)
 
 
-def _patch(snd, precision, ribbon):
+def _patch(snd, precision, ribbon, version):
     knobs = [snd["part"][f"knob{n}"] for n in range(1, 9)]
-    return f'{_shell(knobs, precision, ribbon)} {oscairn._quoted(snd["library"])} {oscairn._quoted(snd["path"])} ' + \
+    return f'{_shell(knobs, precision, ribbon, ELEMENT_LEVELS if _v4(version) else 0)} {oscairn._quoted(snd["library"])} {oscairn._quoted(snd["path"])} ' + \
         base64.b64encode(snd["blob"]).decode()
 
 
-def state(snd, ribbon=0.0):
+def state(snd, ribbon=0.0, version="0.9.17"):
     """The plugin's CLAP state with one sound: its shell values, the base asset reference, the blob in base64."""
-    return f"{HEADER}\n {_patch(snd, 9, ribbon)}\n".encode()
+    return f"{HEADER if _v4(version) else HEADER3}\n {_patch(snd, 9, ribbon, version)}\n".encode()
 
 
-def snapshot(snd, name, ribbon=0.0):
+def snapshot(snd, name, ribbon=0.0, version="0.9.17"):
     """The plugin's sound-contexts snapshot as it saves one: the sound in slot 0, every channel on it, the other slots free."""
-    return (f"{SNAPSHOT}\n1 {oscairn._quoted(name)} {_patch(snd, 17, ribbon)}\n" + "0\n" * (CONTEXTS - 1) + "0 " * 16 + "\n").encode()
+    return (f"{SNAPSHOT if _v4(version) else SNAPSHOT3}\n1 {oscairn._quoted(name)} {_patch(snd, 17, ribbon, version)}\n" + "0\n" * (CONTEXTS - 1) + "0 " * 16 + "\n").encode()
 
 
 class Coverage:
