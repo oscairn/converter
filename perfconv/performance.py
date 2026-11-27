@@ -212,18 +212,20 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
         dry, pan_value = p2["Dry Level"], p2["Pan"]
         level_of = lambda v: levels.part_level(v, dry, pan_value)[0]  # noqa: E731
         level, pan = levels.part_level(p2["Volume"], dry, pan_value)
-        sends = []
+        sends, send_raw = [], {}
         if fx:  # Oscairn's sends are after the part's fader, which holds its Dry Level and pan
             dry_pan = levels.part_level(127, dry, pan_value)[0]
             for kind, key in (("reverb", "Reverb Send"), ("variation", "Variation Send")):
+                send_raw[kind] = (0, dry_pan or 1.0)
                 if not fx[kind] or not fx[kind][1]:
                     p2.drop(key, f"the {kind.capitalize()} is off" if not fx[kind] else
                             f"the {kind.capitalize()} type is not built yet")
                 elif p2[key] and not dry_pan:
                     add(sec, DROPPED, "part.p2", key, "at Dry Level 0 Oscairn's send after the fader is silent", p2.peek(key))
                 elif p2.peek(key):
-                    sends.append((kind, effects.send_gain(p2.peek(key)) / dry_pan))
-                    add(sec, APPROXIMATED, "part.p2", key, "the send law is not measured yet", p2.peek(key))
+                    send_raw[kind] = (p2.peek(key), dry_pan)  # the boxes on the send move the raw value, then the law applies
+                    if effects.send_gain(p2.peek(key)):
+                        sends.append((kind, effects.send_gain(p2.peek(key)) / dry_pan))
         if not levels.measured_dry_level(p2.peek("Dry Level")):
             add(sec, APPROXIMATED, "part.p2", "Dry Level", "between its measured values (0, 64, 100, 127)", p2.peek("Dry Level"))
         shift = p3["Note Shift"] - 64 + perf_shift if p["engine"] != 2 else 0  # Octet holds Note Shift itself
@@ -436,7 +438,7 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
                                        assets=node_assets, outputs=plugins.outputs.get(plugin_id)))
             sstates[skey] = ns
             fx_nodes = {}
-            sends = boxes.sends(sends)  # before the controls: their send targets are based on these
+            sends = boxes.sends(sends, send_raw)  # before the controls: their send targets are based on these
             if with_effects:
                 for label, text, ename in effects.part(sec, p, pb):
                     ekey, eskey = f"node-{len(nodes) + 1}", f"node-{len(snodes) + 1}"
@@ -458,7 +460,7 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
             sounds.append((sdoc, sstates))
             origin = {"sound": sid, "revision": sinfo["revision"], "name": pname, "modified": False}
         if not plugin_id:
-            sends = boxes.sends(sends)  # no Sound: only part level targets
+            sends = boxes.sends(sends, send_raw)  # no Sound: only part level targets
             pcs, pas, _, _, knob_ids[index] = boxes.documents((None, None), part_id, len(perf_controls) + 1)
             perf_controls += pcs
             perf_assignments += pas

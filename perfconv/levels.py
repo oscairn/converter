@@ -23,6 +23,15 @@ import math
 PERFORMANCE_VOLUME = {8: -48.80, 16: -36.76, 32: -24.01, 48: -17.25, 64: -12.00, 80: -8.25, 96: -4.87,
                       100: -4.50, 112: -2.62, 120: -1.13, 127: 0.0}
 DRY_LEVEL = {64: -6.02, 100: -2.26, 127: 0.0}
+# Part Reverb/Variation Send and the Reverb/Variation Return, dB against 127: energy of a steady saw's wet signal (data/measurements/
+# send-law-2026-11-28), the same on Reverb (HD Plate, HD Hall) and Variation (Delay LR) within 0.05 dB. A send of 0 or 1 is silent, a
+# return of 0 is silent; linear in dB between these points (leaving a point out and interpolating it misses by up to 0.6 dB above 8, median 0.2).
+SEND = {2: -42.15, 3: -36.14, 4: -32.76, 5: -30.10, 6: -28.23, 7: -26.73, 8: -25.21, 10: -22.94, 11: -22.21, 12: -21.45,
+        16: -18.45, 20: -16.58, 24: -15.06, 28: -13.54, 32: -12.42, 40: -10.16, 48: -8.65, 49: -8.65, 56: -7.15, 64: -6.03,
+        72: -4.88, 80: -4.15, 96: -2.63, 105: -1.89, 112: -1.13, 120: -0.75, 127: 0.0}
+RETURN = {1: -42.15, 2: -36.13, 3: -32.75, 4: -30.10, 5: -28.23, 6: -26.74, 7: -25.21, 8: -24.08, 10: -22.22, 11: -21.46,
+          12: -20.70, 16: -18.07, 20: -16.18, 24: -14.68, 28: -13.15, 32: -12.04, 40: -10.17, 48: -8.66, 49: -8.28, 56: -7.14,
+          64: -6.02, 72: -4.91, 80: -4.15, 96: -2.29, 105: -1.51, 112: -1.12, 120: -0.39, 127: 0.0}
 
 
 def _law(v, measured, law):
@@ -36,6 +45,25 @@ def _law(v, measured, law):
         lo = max(k for k in keys if k <= v)
         d = dev[lo] if hi == lo else dev[lo] + (dev[hi] - dev[lo]) * (v - lo) / (hi - lo)
     return law(v) + d
+
+
+def _knots(v, table):
+    """dB at v: straight between the measured points; None below the first (silent)."""
+    keys = sorted(table)
+    if v < keys[0]:
+        return None
+    v = min(v, keys[-1])
+    lo = max(k for k in keys if k <= v)
+    hi = next(k for k in keys if k >= v)
+    return table[lo] if hi == lo else table[lo] + (table[hi] - table[lo]) * (v - lo) / (hi - lo)
+
+
+def send_db(v):
+    return _knots(v, SEND)
+
+
+def return_db(v):
+    return _knots(v, RETURN)
 
 
 def part_volume_db(v):

@@ -69,7 +69,7 @@ import json
 import math
 import os
 
-from . import pfm
+from . import levels, pfm
 from .report import APPROXIMATED, DROPPED, Block, add
 
 PLUGIN_FILE = "oscairn-effects.clap"
@@ -866,9 +866,15 @@ MASTER_KEYS = [("Master EQ Low Gain", "Master EQ Low Frequency", "Master EQ Low 
 
 
 def send_gain(v):
-    """A send or return level as a gain. shortcut: not measured; taken as the Part Volume's law,
-    40 log10(v / 127) dB, until the send and return laws are measured."""
-    return (v / 127) ** 2
+    """A Part's Reverb or Variation Send as a gain (levels.SEND, measured)."""
+    db = levels.send_db(v)
+    return 0.0 if db is None else 10 ** (db / 20)
+
+
+def return_gain(v):
+    """A Reverb or Variation Return as a gain (levels.RETURN, measured)."""
+    db = levels.return_db(v)
+    return 0.0 if db is None else 10 ** (db / 20)
 
 
 def common(sec, c, c1, c2):
@@ -912,7 +918,7 @@ def common(sec, c, c1, c2):
     for kind, name in (("reverb", "Reverb"), ("variation", "Variation")):
         b = Block(sec, "common." + kind, c[kind])
         t = b.peek(f"{name} Type")
-        gain, pan = send_gain(c2[f"{name} Return"]), c2[f"{name} Pan"]
+        gain, pan = return_gain(c2[f"{name} Return"]), c2[f"{name} Pan"]
         if not c1[f"{name} Switch"] or not t:
             for key in b.values:
                 b.skip(key)
@@ -923,8 +929,6 @@ def common(sec, c, c1, c2):
             b.skip(f"{name} Type")
             b.skip(f"{name} Preset Number")
             built = build(sec, b, name, t)
-            add(sec, APPROXIMATED, "common.c2", f"{name} Return", "the send and return laws are not measured yet",
-                c2.peek(f"{name} Return"))
             if t == REV_X_HALL:
                 add(sec, APPROXIMATED, b.label, "Reverb Type", "REV-X Hall as Hall A, a first version whose decay "
                     "is off for some settings (the effects fork's known difference 23)", t)

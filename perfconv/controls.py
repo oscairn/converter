@@ -50,6 +50,7 @@ import math
 import os
 import re
 
+from .effects import send_gain as effects_send_gain
 from .report import APPROXIMATED, CONVERTED, DROPPED, Block, add
 
 # Destination number -> s (destination units per ratio unit at c = 1).
@@ -307,8 +308,8 @@ class Part:
             add(section, CONVERTED, b.label, "box")
             if dst in sends:
                 kind = sends[dst][0]
-                add(section, APPROXIMATED, b.label, "Controller Set Destination", "the send box law is not measured: the generic box law "
-                    "over the send's whole range", dst)
+                add(section, APPROXIMATED, b.label, "Controller Set Destination", "the box's step on the send is not measured: the generic box law "
+                    "over the send's whole range, through the send law", dst)
                 self.send_kinds.add(kind)
                 start, end = box_ends(ratio, bipolar)
                 points = self._points(curve, b)
@@ -335,15 +336,23 @@ class Part:
             values[param] = min(hi, max(lo, round(v)))
         self._volume(volume_boxes)
 
-    def sends(self, sends):
+    def sends(self, sends, raw):
         """The part's [(bus kind, level)] with a level 0 send for every bus its boxes reach (a target needs one of the part's
-        sends) and the boxes' offsets at rest added; the levels without them are kept as the targets' bases."""
+        sends) and the boxes' offsets at rest added; the levels without them are kept as the targets' bases. `raw`: {bus kind:
+        (the send's stored value, the part's dry level and pan gain)}: the boxes move the stored value and the send law then
+        gives the level, so the offsets at rest go through it."""
         self.send_base = dict(sends)
+        self.send_raw = raw
         if not self.send_kinds:
             return sends
         for kind in self.send_kinds:
             self.send_base.setdefault(kind, 0.0)
-        return [(k, _clamp01(g + self.send_rest.get(k, 0))) for k, g in self.send_base.items()]
+        return [(k, self._send_level(k, self.send_rest.get(k, 0)) if k in self.send_kinds else g) for k, g in self.send_base.items()]
+
+    def _send_level(self, kind, fraction):
+        """The send's level (gain after the fader) with a box offset of `fraction` of the range on its stored value."""
+        v, dry_pan = self.send_raw.get(kind, (0, 1.0))
+        return _clamp01(effects_send_gain(min(127.0, max(0.0, v + 127 * fraction))) / dry_pan)
 
     def _points(self, curve, b):
         """The table points of a box's curve; the linear curve's, reported, when it is not measured."""
@@ -468,8 +477,11 @@ class Part:
                     st.append({**pt[-1], "node": effects[effect][1]})
                 elif t[0] == "send":
                     _, kind, start, end, points = t
-                    pt.append(target("sendLevel", start, end, relative=True, base=self.send_base[kind],
-                                     curve={"kind": "table", "points": points}, part=part_id, bus=kind))
+                    # an absolute target: its curve is the send law over the box's travel (a table of the level at each controller value)
+                    gains = [self._send_level(kind, start - 0.5 + (end - start) * q) for q in points]
+                    lo, hi = min(gains), max(gains)
+                    pt.append(target("sendLevel", lo, hi, base=self.send_base[kind], part=part_id, bus=kind,
+                                     curve={"kind": "table", "points": [(g - lo) / (hi - lo) if hi > lo else 0.0 for g in gains]}))
                 else:
                     _, base, lo, hi, curve = t
                     pt.append(summed_target("partLevel", base, lo, hi, curve=curve, part=part_id))

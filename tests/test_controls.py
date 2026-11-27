@@ -595,22 +595,25 @@ class SendBoxes(unittest.TestCase):
         self.assertEqual((tr["kind"], tr["part"], tr["bus"]), ("sendLevel", 1, buses["Reverb"]))
         self.assertEqual((tv["kind"], tv["part"], tv["bus"]), ("sendLevel", 1, buses["Variation"]))
         self.assertEqual(knob["part"], 1)
-        # the host's controller box over the send's range: a swing of ratio / 64, unipolar from the base, bipolar around it,
-        # through the box law's linear curve as a table
-        self.assertTrue(tr["relative"] and tr["start"] == 0.5)
-        self.assertEqual(tr["end"], 0.5 + 20 / 64)
-        self.assertEqual(tr["curve"], {"kind": "table", "points": controls.LINEAR_POINTS})
-        self.assertAlmostEqual(tr["base"] + 20 / 64 * controls.table_at(controls.LINEAR_POINTS, knob["value"]),
-                               sends[buses["Reverb"]])  # the send at rest holds the box at the knob
-        self.assertEqual((tv["start"], tv["end"]), (0.5 + 15 / 64, 0.5 - 15 / 64))
+        # the box moves the stored send over the send's range (a swing of ratio / 64, unipolar from the base, bipolar around it), and the
+        # send law gives the level: an absolute target whose table is the level at each controller value
+        def at(t, x):
+            return t["start"] + (t["end"] - t["start"]) * controls.table_at(t["curve"]["points"], x)
+        self.assertFalse(tr["relative"])
+        self.assertAlmostEqual(tr["base"], effects.send_gain(100))
+        self.assertAlmostEqual(at(tr, 0), effects.send_gain(100))  # no offset with the knob at 0
+        self.assertAlmostEqual(at(tr, 1), effects.send_gain(min(127, 100 + 127 * 20 / 64)))  # unipolar: the full swing, ratio / 64 of the range
+        self.assertAlmostEqual(at(tr, knob["value"]), sends[buses["Reverb"]], places=3)  # the send at rest holds the box at the knob
+        self.assertAlmostEqual(at(tr, 64 / 127), effects.send_gain(100 + 127 * 10 / 64), places=3)  # controller value 64: half on the linear curve
         self.assertEqual(tv["base"], 0.0)  # no send without the box
         self.assertIn(buses["Variation"], sends)  # a target needs one of the part's sends
-        self.assertAlmostEqual(sends[buses["Variation"]], 15 / 64)  # the wheel rests at 0: a bipolar box of -30 there adds 30 / 128
+        self.assertAlmostEqual(sends[buses["Variation"]], effects.send_gain(127 * 15 / 64))  # the wheel rests at 0: a bipolar box of -30 there adds 30 / 128
+        self.assertAlmostEqual(at(tv, 0), sends[buses["Variation"]])
         self.assertFalse(sounds[0][0]["controls"][0]["targets"])  # a Sound has no sends
         items = [(i["status"], i["block"], i["note"]) for i in rep.parts[0]["items"] if "ctrlbox" in i["block"]]
         self.assertEqual([s for s, _, _ in items], ["approximated", "approximated"])
-        self.assertIn("send box law is not measured", items[0][2])
-        self.assertIn("send box law is not measured", items[1][2])
+        self.assertIn("step on the send is not measured", items[0][2])
+        self.assertIn("step on the send is not measured", items[1][2])
 
     def test_a_box_on_an_unbuilt_effect_has_no_send_no_target_and_no_bus(self):
         perf = self.perf()
@@ -630,10 +633,12 @@ class SendBoxes(unittest.TestCase):
         base = convert(self.perf(None, None))[1]["parts"][0]["sends"][0]["level"]
         _, doc, _, _ = convert(perf)
         t = doc["controls"][0]["targets"][0]
-        self.assertEqual((t["start"], t["end"]), (0.5, 0.5 - 20 / 64))
         sends = doc["parts"][0]["sends"]
         self.assertAlmostEqual(t["base"], base)
-        self.assertAlmostEqual(sends[0]["level"], base - 20 / 64 * controls.table_at(controls.LINEAR_POINTS, 512 / 1023))
+        rest = 512 / 1023  # the knob's stored position; a ratio of -20 lowers the stored send by 2 x 20 / 64 of the range at the top
+        v = 100 - 127 * 20 / 64 * controls.table_at(controls.LINEAR_POINTS, rest)
+        self.assertAlmostEqual(sends[0]["level"], effects.send_gain(v), places=2)  # the send law, not a gain offset
+        self.assertLess(t["curve"]["points"][127], t["curve"]["points"][0])  # reversed: more knob, less send
 
     def test_without_the_effect_the_box_is_still_dropped(self):
         perf = self.perf((8, 20, False), None)

@@ -1,7 +1,7 @@
 import math
 import unittest
 
-from perfconv import levels, performance, pfm
+from perfconv import effects, levels, performance, pfm
 from perfconv.waves import Waves
 from tests import fixtures as fx
 
@@ -25,6 +25,20 @@ class Levels(unittest.TestCase):
         law = 40 * math.log10(106 / 127)
         self.assertAlmostEqual(levels.performance_volume_db(106), law + (-4.50 - 40 * math.log10(100 / 127)) * 0.5
                                + (-2.62 - 40 * math.log10(112 / 127)) * 0.5)
+
+    def test_send_and_return_laws_at_the_measured_points(self):
+        # data/measurements/send-law-2026-11-28: dB against 127, the same on the Reverb and the Variation
+        for v, want in {2: -42.15, 3: -36.14, 5: -30.10, 11: -22.21, 49: -8.65, 64: -6.03, 96: -2.63, 120: -0.75, 127: 0.0}.items():
+            self.assertAlmostEqual(levels.send_db(v), want, delta=0.005)
+        for v, want in {1: -42.15, 3: -32.75, 5: -28.23, 11: -21.46, 49: -8.28, 64: -6.02, 96: -2.29, 120: -0.39, 127: 0.0}.items():
+            self.assertAlmostEqual(levels.return_db(v), want, delta=0.005)
+        self.assertIsNone(levels.send_db(0))
+        self.assertIsNone(levels.send_db(1))  # a send of 1 is silent on the reference, a return of 1 is not
+        self.assertIsNone(levels.return_db(0))
+        self.assertAlmostEqual(levels.send_db(9), (-25.21 - 22.94) / 2)  # straight in dB between the points
+        self.assertAlmostEqual(effects.send_gain(64), 10 ** (-6.03 / 20))
+        self.assertEqual(effects.send_gain(1), 0.0)
+        self.assertAlmostEqual(effects.return_gain(127), 1.0)
 
     def test_dry_level(self):
         self.assertAlmostEqual(levels.dry_level_db(64), -6.02)
