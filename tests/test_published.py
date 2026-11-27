@@ -147,11 +147,11 @@ class Published(unittest.TestCase):
         _, version, _, entry = self.repository().find("org.oscairn.fm")
         self.assertEqual((version["version"], entry["version"]), ("0.6.1", "0.6.1"))
         _, version, _, entry = self.repository().find("org.oscairn.effects.eq")  # under its package's ID
-        self.assertEqual((version["version"], entry["version"]), ("0.3.7", "0.1.11"))
-        for plugin, want in (("chorus", "0.2.6"), ("amp-chain", "0.2.4"), ("dynamics", "0.3.3"), ("reverb", "0.6.1"),
-                             ("delay", "0.2.9"), ("tremolo-rotary", "0.2.9")):  # in the converter's series
+        self.assertEqual((version["version"], entry["version"]), ("0.3.8", "0.1.12"))
+        for plugin, want in (("chorus", "0.2.7"), ("amp-chain", "0.2.5"), ("dynamics", "0.3.4"), ("reverb", "0.7.0"),
+                             ("delay", "0.2.10"), ("tremolo-rotary", "0.2.10")):  # in the converter's series
             _, version, _, entry = self.repository().find("org.oscairn.effects." + plugin)
-            self.assertEqual((version["version"], entry["version"]), ("0.3.7", want))
+            self.assertEqual((version["version"], entry["version"]), ("0.3.8", want))
 
     def test_a_pinned_version_is_taken(self):
         _, _, doc = self.archive(self.convert(fx.part(2, "FM"), args=("--plugin-version", "org.oscairn.fm=0.6.0")))
@@ -203,7 +203,7 @@ class Published(unittest.TestCase):
                 used = {n["plugin"]["id"] for n in doc["nodes"]}
                 self.assertIn(effects.REVERB, used)  # the default Reverb type: two plugins from one package, named once
                 self.assertEqual(manifest["dependencies"], {"assets": [], "packages": [
-                    {"id": "org.oscairn.effects", "version": "0.3.7"}, {"id": "org.oscairn.fm", "version": "0.6.1"}]})
+                    {"id": "org.oscairn.effects", "version": "0.3.8"}, {"id": "org.oscairn.fm", "version": "0.6.1"}]})
 
     def test_pack_published_carries_every_platform_s_signed_build(self):
         z, manifest, doc = self.archive(self.convert(fx.part(2, "FM"), args=("--pack-published",)))

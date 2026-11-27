@@ -79,14 +79,14 @@ release org.oscairn.fm 0.6.1 null stable org.oscairn.fm-cartridges oscairn-fm.cl
 release org.oscairn.fm 0.6.2 '"broken"' stable org.oscairn.fm-cartridges oscairn-fm.clap org.oscairn.fm "Oscairn FM"
 release org.oscairn.fm 0.6.3 null beta org.oscairn.fm-cartridges oscairn-fm.clap org.oscairn.fm "Oscairn FM"
 release org.oscairn.fm 0.7.0 null stable org.oscairn.fm-cartridges oscairn-fm.clap org.oscairn.fm "Oscairn FM"
-# The effects: seven plugins in one bundle, each with its own version (as org.oscairn.effects 0.3.7 holds them).
-release org.oscairn.effects 0.3.7 null stable "" oscairn-effects.clap \
-    org.oscairn.effects.reverb@0.6.1,org.oscairn.effects.eq@0.1.11,org.oscairn.effects.delay@0.2.9,org.oscairn.effects.dynamics@0.3.3,org.oscairn.effects.tremolo-rotary@0.2.9,org.oscairn.effects.chorus@0.2.6,org.oscairn.effects.amp-chain@0.2.4 \
+# The effects: seven plugins in one bundle, each with its own version (as org.oscairn.effects 0.3.8 holds them).
+release org.oscairn.effects 0.3.8 null stable "" oscairn-effects.clap \
+    org.oscairn.effects.reverb@0.7.0,org.oscairn.effects.eq@0.1.12,org.oscairn.effects.delay@0.2.10,org.oscairn.effects.dynamics@0.3.4,org.oscairn.effects.tremolo-rotary@0.2.10,org.oscairn.effects.chorus@0.2.7,org.oscairn.effects.amp-chain@0.2.5 \
     "Oscairn Effects" \
-    --plugin org.oscairn.effects.reverb@0.6.1 Reverb --plugin org.oscairn.effects.eq@0.1.11 EQ \
-    --plugin org.oscairn.effects.delay@0.2.9 Delay --plugin org.oscairn.effects.dynamics@0.3.3 Dynamics \
-    --plugin org.oscairn.effects.tremolo-rotary@0.2.9 "Tremolo & Rotary" \
-    --plugin org.oscairn.effects.chorus@0.2.6 Chorus --plugin org.oscairn.effects.amp-chain@0.2.4 "Amp Chain"
+    --plugin org.oscairn.effects.reverb@0.7.0 Reverb --plugin org.oscairn.effects.eq@0.1.12 EQ \
+    --plugin org.oscairn.effects.delay@0.2.10 Delay --plugin org.oscairn.effects.dynamics@0.3.4 Dynamics \
+    --plugin org.oscairn.effects.tremolo-rotary@0.2.10 "Tremolo & Rotary" \
+    --plugin org.oscairn.effects.chorus@0.2.7 Chorus --plugin org.oscairn.effects.amp-chain@0.2.5 "Amp Chain"
 
 # A plugin with a build for macos-arm64 only.
 PLATFORMS=macos-arm64 release org.oscairn.sfizz 0.8.1 null stable "" oscairn-sampler.clap org.oscairn.sfizz "Oscairn Sampler"
