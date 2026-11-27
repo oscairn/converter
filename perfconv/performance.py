@@ -63,7 +63,7 @@ class Plugins:
 
 
 DEFAULT_VERSION = "0.1.0"  # for an engine whose build is not here, or not loadable on this machine
-RELEASED = {anx.PLUGIN_ID: "0.2.0", awm2.PLUGIN_ID: "0.6.0", va.PLUGIN_ID: "0.11.6", pcm.PLUGIN_ID: "0.9.12",
+RELEASED = {anx.PLUGIN_ID: "0.2.0", awm2.PLUGIN_ID: "0.6.0", va.PLUGIN_ID: "0.11.6", pcm.PLUGIN_ID: "0.9.15",
             fm2.PLUGIN_ID: "0.6.6",  # engines whose current release is past DEFAULT_VERSION
             # the effect plugins as org.oscairn.effects 0.3.8 holds them
             effects.REVERB: "0.7.0", effects.EQ: "0.1.12", effects.DELAY: "0.2.10", effects.DYNAMICS: "0.3.4",
@@ -71,7 +71,7 @@ RELEASED = {anx.PLUGIN_ID: "0.2.0", awm2.PLUGIN_ID: "0.6.0", va.PLUGIN_ID: "0.11
 # The plugin versions whose formats the converter writes, by series (0.x: a new minor version may
 # change them): --published takes the newest published release in its plugin's series.
 SUPPORTED = {fmx.PLUGIN_ID: "0.5", anx.PLUGIN_ID: "0.4", awm2.PLUGIN_ID: "0.8", arp.PLUGIN_ID: "0.1", va.PLUGIN_ID: "0.11.6",
-             pcm.PLUGIN_ID: "0.9.12", fm2.PLUGIN_ID: "0.6",
+             pcm.PLUGIN_ID: "0.9.15", fm2.PLUGIN_ID: "0.6",
              effects.EQ: "0.1", effects.DELAY: "0.2", effects.DYNAMICS: effects.DYNAMICS_SERIES, effects.REVERB: "0.7",
              effects.TREMOLO_ROTARY: "0.2", effects.CHORUS: effects.CHORUS_SERIES,
              effects.AMP_CHAIN_PLUGIN: effects.AMP_CHAIN_SERIES}

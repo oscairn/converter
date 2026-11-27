@@ -1,5 +1,5 @@
 {
- "source": "github.com/oscairn/packages be91a01",
+ "source": "github.com/oscairn/packages 265f70b",
  "rootKey": "6a7eceba0a34104fea44e99e8c904fc53f410b4ad7ee615bbb51bf6876630841",
  "releases": [
   {
@@ -17,14 +17,14 @@
   },
   {
    "id": "org.oscairn.sampler",
-   "release": "0.9.12",
+   "release": "0.9.15",
    "channel": "stable",
    "yanked": null,
    "kind": "plugin",
    "plugins": [
     [
      "org.oscairn.sampler",
-     "0.9.12"
+     "0.9.15"
     ]
    ]
   },
@@ -56,38 +56,38 @@
   },
   {
    "id": "org.oscairn.effects",
-   "release": "0.3.7",
+   "release": "0.3.8",
    "channel": "stable",
    "yanked": null,
    "kind": "plugin",
    "plugins": [
     [
      "org.oscairn.effects.reverb",
-     "0.6.1"
+     "0.7.0"
     ],
     [
      "org.oscairn.effects.eq",
-     "0.1.11"
+     "0.1.12"
     ],
     [
      "org.oscairn.effects.delay",
-     "0.2.9"
+     "0.2.10"
     ],
     [
      "org.oscairn.effects.dynamics",
-     "0.3.3"
+     "0.3.4"
     ],
     [
      "org.oscairn.effects.tremolo-rotary",
-     "0.2.9"
+     "0.2.10"
     ],
     [
      "org.oscairn.effects.chorus",
-     "0.2.6"
+     "0.2.7"
     ],
     [
      "org.oscairn.effects.amp-chain",
-     "0.2.4"
+     "0.2.5"
     ]
    ]
   },

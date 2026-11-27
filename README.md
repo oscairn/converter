@@ -124,7 +124,7 @@ that is not applied here, since a run reads one repository. A repository in the 
 pieces are fetched rather than the ready-made per-platform archives under `exports/` because the
 signed hashes reach each piece and nothing signed names an export. For each plugin a converted item needs it takes the
 newest stable release, not yanked, whose plugin version is in the series the converter writes
-(`performance.SUPPORTED`: FM 0.6, Analog 0.4, VA 0.11.6, the sfizz fork (org.oscairn.sfizz) 0.8, Sampler (org.oscairn.sampler) 0.9.12, Arpeggiator 0.1, FX EQ 0.1, Delay 0.2,
+(`performance.SUPPORTED`: FM 0.6, Analog 0.4, VA 0.11.6, the sfizz fork (org.oscairn.sfizz) 0.8, Sampler (org.oscairn.sampler) 0.9.15, Arpeggiator 0.1, FX EQ 0.1, Delay 0.2,
 Dynamics 0.3, Reverb 0.7, Tremolo & Rotary 0.2), or the version `--plugin-version` pins. A plugin is found in the
 package of its own ID or one it is under (`org.oscairn.effects` holds `org.oscairn.effects.eq`).
 Its capabilities (sound contexts draft 5, audio outputs) are read from the published build for
