@@ -33,6 +33,10 @@ plan measured (section 15), written again for this converter:
   Master EQ's frequency scale; ER/Rev balance v - 64; high damp v / 10; Dry/Wet v - 64 as the
   delays' (Mix, from Reverb 0.6.1; on the Reverb and Variation buses it is fully wet, +63). Feedback Level
   has no target.
+* Types 01 03, 01 13 and 01 21 (HD Hall, HD Room and HD Plate as Hall D, Room A and Plate A, Reverb 0.7.0; Reverb Bus
+  only): reverb time as the tank types'; room size (plate type) as stored, to 4 (plate 2); initial delay as Hall's; high
+  damp frequency and the EQ frequencies on the Master EQ's scale; high ratio v / 10; EQ gains v - 64 dB. Parameters 5
+  and 7-12 are always 0 and have no target; the plugin has no Mix, so a bus needs no Dry/Wet handling.
 * The delays (Cross, Tempo Cross, Tempo Mono, Tempo Stereo, L/R and L/C/R Delay): times in ms
   v / 10 (0.1-1,638.3 ms), the tempo types' times as Table #13's note index (0-19, as stored);
   feedback, lag, L/R diffusion and dry/wet v - 64 (-63..+63; dry/wet D63>W..D<W63); input select
@@ -92,6 +96,7 @@ CIRCUIT_COMPRESSOR, COMPRESSOR_A_MODE = 1, 2  # the dynamics plugin's modes
 # and the test repository's packages in tests/make_repository.sh follow it by hand); nothing else names it.
 DYNAMICS_SERIES = "0.3"
 HALL_A, HALL_B, STAGE_A, HALL_C = 3, 4, 5, 6  # the reverb plugin's modes (4-6 from Reverb 0.6.0, with a Mix from 0.6.1)
+HD_HALL, HD_ROOM, HD_PLATE = 7, 8, 9  # Hall D, Room A and Plate A, from Reverb 0.7.0 (no Mix)
 ROTARY_A, AUTO_PAN_MODE, TREMOLO_MODE = 1, 2, 3  # the tremolo & rotary plugin's modes
 CHORUS_A_MODE, CHORUS_B_MODE, DUAL_MODULATOR_MODE, CHORUS_C_MODE, ENSEMBLE_DETUNE_MODE = 1, 2, 3, 4, 5  # the chorus plugin's
 VCM_EQ_501 = 0x0D * 128 + 0x00  # effect type numbers are MSB x 128 + LSB
@@ -115,6 +120,9 @@ VCM_COMPRESSOR_376 = 0x08 * 128 + 0x00
 CLASSIC_COMPRESSOR = 0x08 * 128 + 0x10
 REV_X_HALL = 0x01 * 128 + 0x00
 REVERB_01_01 = 0x01 * 128 + 0x01  # Hall C
+REVERB_01_03 = 0x01 * 128 + 0x03  # HD Hall
+REVERB_01_13 = 0x01 * 128 + 0x13  # HD Room
+REVERB_01_21 = 0x01 * 128 + 0x21  # HD Plate
 REVERB_01_02 = 0x01 * 128 + 0x02  # Hall B
 REVERB_01_30 = 0x01 * 128 + 0x30  # Stage A
 
@@ -495,6 +503,19 @@ def tank_reverb(p):
             c("High Damp", p[13] / 10, 0.1, 1), c("Mix", p[9] - 64, -63, 63)], c.out
 
 
+def hd_reverb(size_max):
+    """Parameters 1-4, 6 and 13-16 (raw) -> reverb time, room size (plate type), initial delay, high damp frequency,
+    high ratio, EQ low frequency and gain, EQ high frequency and gain."""
+    def law(p):
+        c = Clamp()
+        return [TANK_SECONDS[min(69, max(0, p[0]))], c("Room Size", p[1], 0, size_max),
+                c("Initial Delay", initial_delay_ms(p[2]), 0.1, 200), c("High Damp Freq", master_hz(p[3]), 1000, 20000),
+                c("High Ratio", p[5] / 10, 0, 1), c("EQ Low Freq", master_hz(p[12]), 22, 1000),
+                c("EQ Low Gain", p[13] - 64, -12, 12), c("EQ High Freq", master_hz(p[14]), 500, 18000),
+                c("EQ High Gain", p[15] - 64, -12, 12)], c.out
+    return law
+
+
 # Amp Chain A (plan section 15): the option values the plugin builds, by raw parameter number: stored value -> plugin option
 AMP_OPTIONS = {2: ("wah mode", {0: 0}), 4: ("distortion type", {0: 0, 4: 1, 5: 2}), 6: ("pre-EQ type", {0: 0, 5: 1}),
                11: ("speaker type", {0: 0, 2: 1, 1: 2}), 13: ("phaser mode", {0: 0}), 14: ("delay mode", {0: 0, 10: 1, 1: 2})}
@@ -564,7 +585,10 @@ BUILT = {VCM_EQ_501: (EQ, FIVE_BAND, range(1, 15), lambda p: five_band(p[:14])),
          REV_X_HALL: (REVERB, HALL_A, range(1, 10), rev_x_hall),
          REVERB_01_02: (REVERB, HALL_B, (1, 2, 3, 4, 5, 10, 11, 12, 13, 14), tank_reverb),
          REVERB_01_30: (REVERB, STAGE_A, (1, 2, 3, 4, 5, 10, 11, 12, 13, 14), tank_reverb),
-         REVERB_01_01: (REVERB, HALL_C, (1, 2, 3, 4, 5, 10, 11, 12, 13, 14), tank_reverb)}
+         REVERB_01_01: (REVERB, HALL_C, (1, 2, 3, 4, 5, 10, 11, 12, 13, 14), tank_reverb),
+         REVERB_01_03: (REVERB, HD_HALL, (1, 2, 3, 4, 6, 13, 14, 15, 16), hd_reverb(4)),
+         REVERB_01_13: (REVERB, HD_ROOM, (1, 2, 3, 4, 6, 13, 14, 15, 16), hd_reverb(4)),
+         REVERB_01_21: (REVERB, HD_PLATE, (1, 2, 3, 4, 6, 13, 14, 15, 16), hd_reverb(2))}
 
 TANK_REVERBS = (REVERB_01_02, REVERB_01_30, REVERB_01_01)
 DELAYS = (CROSS_DELAY, TEMPO_CROSS_DELAY, TEMPO_DELAY_STEREO, TEMPO_DELAY_MONO, DELAY_LR, DELAY_LCR)

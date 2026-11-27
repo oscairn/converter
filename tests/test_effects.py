@@ -95,6 +95,22 @@ class Laws(unittest.TestCase):
                 self.assertAlmostEqual(got, w, places=9)
             self.assertEqual(len(values), 10)
 
+    def test_hd_reverbs(self):
+        # (type, mode, parameters 1-16) -> the plugin's nine values: the reference's defaults give the plugin's own,
+        # then values off the defaults (size and the shelf gains past the plugin's ranges are limited)
+        for t, mode, raw, want in (
+                (effects.REVERB_01_03, 7, "21,2,24,50,0,8,0,0,0,0,0,0,7,65,58,66", [2.4, 2, 37.87, 6300, 0.8, 45, 1, 16000, 2]),
+                (effects.REVERB_01_13, 8, "9,2,4,50,0,6,0,0,0,0,0,0,6,65,59,66", [1.2, 2, 6.4, 6300, 0.6, 40, 1, 18000, 2]),
+                (effects.REVERB_01_21, 9, "21,1,8,52,0,8,0,0,0,0,0,0,12,63,42,65", [2.4, 1, 12.7, 8000, 0.8, 80, -1, 2500, 1]),
+                (effects.REVERB_01_03, 7, "69,4,127,60,0,10,0,0,0,0,0,0,34,76,28,52", [30, 4, 200, 20000, 1, 1000, 12, 500, -12]),
+                (effects.REVERB_01_21, 9, "0,4,0,34,0,0,0,0,0,0,0,0,1,64,59,127", [0.3, 2, 0.1, 1000, 0, 22, 0, 18000, 12])):
+            plugin, m, read, fn = effects.BUILT[t]
+            values, out = fn([int(v) for v in raw.split(",")])
+            self.assertEqual((plugin, m, len(values), read), (effects.REVERB, mode, 9, (1, 2, 3, 4, 6, 13, 14, 15, 16)))
+            for got, w in zip(values, want):
+                self.assertAlmostEqual(got, w, delta=0.01)
+        self.assertEqual([n for n, _ in out], ["Room Size", "EQ High Gain"])  # plate type 4 and gain +63
+
     def test_tank_reverb_mix_is_the_dry_wet_on_the_delays_scale(self):
         for stored, want in ((64, 0), (34, -30), (1, -63), (127, 63)):
             raw = [0] * 16
@@ -578,6 +594,23 @@ class InThePerformance(unittest.TestCase):
         self.assertIn("\n1033=-30.0\n", text)
         self.assertEqual([i["status"] for i in rep.parts[0]["items"] if i["param"] == "Insertion-A Parameter 10"],
                          ["approximated"])
+
+    def test_hd_reverb_buses_are_unmuted_with_their_sends_and_round_trip(self):
+        for t, mode in ((effects.REVERB_01_03, 7), (effects.REVERB_01_13, 8), (effects.REVERB_01_21, 9)):
+            with self.subTest(type=t):
+                p = fx.part(2, "Lead")
+                fx.set_values(p, ("p2",), "part.p2", _={"Reverb Send": 100})
+                perf = fx.performance(p)
+                fx.set_values(perf["common"], ("reverb",), "common.reverb", _={
+                    "Reverb Type": t, "Reverb Parameter 1": 30, "Reverb Parameter 2": 1, "Reverb Parameter 14": 70})
+                rep, doc, states, _ = self.convert(perf)
+                bus = self.buses(doc)["Reverb"]
+                text = states[bus["chain"][0]].state
+                self.assertTrue(text.startswith(f"oscairn-effects-1 org.oscairn.effects.reverb\n1={mode}\n"))
+                self.assertEqual(len(text.splitlines()), 2 + 9)  # the mode and its nine parameters, no Mix
+                self.assertIn(f"\n{mode << 8 | 6}=6.0\n", text)  # EQ Low Gain: 70 - 64
+                self.assertFalse(bus["mute"])
+                self.assertEqual(doc["parts"][0]["sends"][0]["bus"], bus["id"])
 
     def test_tank_reverb_buses_are_fully_wet_whatever_parameter_10_holds(self):
         for kind, block, send in (("Reverb", "common.reverb", "Reverb Send"), ("Variation", "common.variation", "Variation Send")):
