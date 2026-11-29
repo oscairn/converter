@@ -123,6 +123,9 @@ def _main(argv=None):
                    help="testing only: a folder holding local builds of the engines' .clap files")
     c.add_argument("--plugin-version", action="append", default=[], metavar="ID=VERSION",
                    help="pin a plugin's published version; with local builds, the version of one not here or not loadable")
+    c.add_argument("--pin-newest", action="store_true",
+                   help="with --published: take every plugin's newest stable published version, whatever its series "
+                        "(--plugin-version still pins one), as a re-issue of a library on newer plugins wants")
     c.add_argument("--factory-arps", default=arp.FACTORY, metavar="DIR",
                    help="the instrument plugin's factory arpeggio folder (default: where it installs them)")
     c.add_argument("--user-arps", default=arp.USER, metavar="DIR",
@@ -244,6 +247,8 @@ def _main(argv=None):
     waves = Waves(args.waves, args.user_waves, indexes)
     if args.no_carry and not args.pack_published:
         ap.error("--no-carry goes with --pack-published")
+    if args.pin_newest and (args.plugin_dir or args.pack_plugins):
+        ap.error("--pin-newest goes with published plugins, not local builds")
     if args.plugin_dir or args.pack_plugins:
         if args.published or args.pack_published:
             ap.error("--plugin-dir and --pack-plugins (local builds, for testing) go with neither --published nor --pack-published")
@@ -253,7 +258,8 @@ def _main(argv=None):
         plugins = performance.Plugins(found, versions, packed=args.pack_plugins, contexts=contexts, outputs=outputs)
     else:
         plugins = published.Plugins(published.Repository(args.repository, args.repository_key, args.package_cache),
-                                    pins(args.plugin_version), no_carry=args.no_carry)
+                                    pins(args.plugin_version), no_carry=args.no_carry,
+                                    newest=args.pin_newest)
     arps = None if args.no_arps else arp.Library(args.factory_arps, args.user_arps)
     reports, items, made, packs_used = [], [], {}, {}  # packs_used: item path -> its Samples/ and Waveforms/ files in order
     for n, f in enumerate(files, 1):

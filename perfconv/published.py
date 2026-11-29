@@ -273,10 +273,11 @@ class Repository:
         self._releases[key].unpacked = os.path.join(self.cache, "unpacked", lib["sha256"])
         return self._releases[key]
 
-    def find(self, plugin_id, pinned=None):
+    def find(self, plugin_id, pinned=None, newest=False):
         """The release holding the CLAP plugin: (package, version, Release, its manifest entry).
         The newest stable release not yanked or withdrawn whose plugin version the converter
-        supports, or with `pinned`, the newest holding that plugin version. The package is the
+        supports (with `newest`, the newest stable one, whatever its series), or with `pinned`, the
+        newest holding that plugin version. The package is the
         plugin's ID or one it is under (org.oscairn.effects for org.oscairn.effects.eq)."""
         packages = [p for p in self.index.get("packages", []) if holds(p["id"], plugin_id)]
         releases = sorted(((p, v) for p in packages for v in p["versions"]),
@@ -290,7 +291,7 @@ class Repository:
             entry = next((e for e in release.manifest.get("plugins", []) if e.get("format") == "clap" and e.get("id") == plugin_id), None)
             if entry:
                 seen.append(entry["version"])
-                if entry["version"] == pinned if pinned else supported(plugin_id, entry["version"]):
+                if entry["version"] == pinned if pinned else newest or supported(plugin_id, entry["version"]):
                     return p, v, release, entry
         want = f"version {pinned}" if pinned else f"version in {performance.SUPPORTED.get(plugin_id, 'no series')}.x (the series the converter writes)"
         raise Unavailable(f"{plugin_id}: {self.address} publishes no {want}"
@@ -338,15 +339,15 @@ class Plugins(performance.Plugins):
     """performance.Plugins from a repository: each plugin's release chosen when a node first
     needs it (`pins`: {plugin ID: version})."""
 
-    def __init__(self, repository, pins=None, no_carry=()):
+    def __init__(self, repository, pins=None, no_carry=(), newest=False):
         super().__init__(packed=True)
-        self.repository, self.pins, self.chosen = repository, dict(pins or {}), {}
+        self.repository, self.pins, self.chosen, self.newest = repository, dict(pins or {}), {}, newest
         self.no_carry = frozenset(no_carry)  # package IDs `packer` leaves out: named as when not carried
 
     def _need(self, plugin_id):
         if plugin_id in self.chosen:
             return self.chosen[plugin_id]
-        package, version, release, entry = self.repository.find(plugin_id, self.pins.get(plugin_id))
+        package, version, release, entry = self.repository.find(plugin_id, self.pins.get(plugin_id), self.newest)
         what = f"{plugin_id} {entry['version']} ({release.name})"
         builds = {}
         for b in entry.get("builds", []):

@@ -135,6 +135,10 @@ class Published(unittest.TestCase):
         self.assertEqual(code, 0)
         return out
 
+    def convert_again(self, *parts, args=()):
+        shutil.rmtree(os.path.join(self.tmp.name, "out"))
+        return self.convert(*parts, args=args)
+
     def archive(self, out):
         z = zipfile.ZipFile(os.path.join(out, "Converted Performances.olib"))
         self.addCleanup(z.close)
@@ -158,6 +162,15 @@ class Published(unittest.TestCase):
         self.assertEqual({n["plugin"]["version"] for n in doc["nodes"] if n["plugin"]["id"] == "org.oscairn.fm"}, {"0.6.0"})
         with self.assertRaisesRegex(published.Unavailable, r"no version 0\.6\.2"):  # yanked
             self.repository().find("org.oscairn.fm", "0.6.2")
+
+    def test_pin_newest_takes_the_newest_stable_version_and_a_pin_still_wins(self):
+        self.assertEqual(self.repository().find("org.oscairn.fm", newest=True)[3]["version"], "0.7.0")  # past the series, not beta 0.6.3
+        out = self.convert(fx.part(2, "FM"), args=("--pin-newest",))
+        z, manifest, doc = self.archive(out)
+        self.assertEqual({n["plugin"]["version"] for n in doc["nodes"] if n["plugin"]["id"] == "org.oscairn.fm"}, {"0.7.0"})
+        again = self.archive(self.convert_again(fx.part(2, "FM"), args=("--pin-newest", "--plugin-version", "org.oscairn.fm=0.6.0")))
+        self.assertEqual({n["plugin"]["version"] for n in again[2]["nodes"] if n["plugin"]["id"] == "org.oscairn.fm"}, {"0.6.0"})
+        self.assertEqual(again[1]["id"], manifest["id"])  # a re-issue keeps the library's ID
 
     def test_an_unpublished_plugin_stops_the_run(self):
         with self.assertRaisesRegex(SystemExit, r"org.oscairn.analog: .*\(no release holds it\)"):
