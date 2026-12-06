@@ -41,6 +41,10 @@ class Unavailable(Exception):
     """A plugin, a version or a repository that cannot be used as published."""
 
 
+class NotPublished(Unavailable):
+    """No release in the repository holds the plugin at all."""
+
+
 def _sha256_file(path):
     h = hashlib.sha256()
     with open(path, "rb") as f:
@@ -294,8 +298,8 @@ class Repository:
                 if entry["version"] == pinned if pinned else newest or supported(plugin_id, entry["version"]):
                     return p, v, release, entry
         want = f"version {pinned}" if pinned else f"version in {performance.SUPPORTED.get(plugin_id, 'no series')}.x (the series the converter writes)"
-        raise Unavailable(f"{plugin_id}: {self.address} publishes no {want}"
-                          + (f" (published: {', '.join(seen)})" if seen else " (no release holds it)"))
+        raise (Unavailable if seen else NotPublished)(f"{plugin_id}: {self.address} publishes no {want}"
+                                                      + (f" (published: {', '.join(seen)})" if seen else " (no release holds it)"))
 
     def unpack(self, release, path):
         """Extracts the piece at `path` into the cache and returns {entry: file}. Each entry must
@@ -379,6 +383,14 @@ class Plugins(performance.Plugins):
     def version(self, plugin_id):
         self._need(plugin_id)
         return super().version(plugin_id)
+
+    def available(self, plugin_id):
+        """Whether a release holds the plugin; any other failure to take it still stops the run."""
+        try:
+            self._need(plugin_id)
+        except NotPublished:
+            return False
+        return True
 
     def pooled(self, plugin_id):
         self._need(plugin_id)

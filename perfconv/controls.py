@@ -269,6 +269,17 @@ class Part:
                 if control is None:
                     add(section, DROPPED, b.label, "Controller Set Source", source_reason(src), src)
                     continue
+                if fx_params[dst][0] == "vcm-speed":  # the VCM Rotary's Speed Control: Speed and Stop as tables
+                    _, effect, stored = fx_params[dst]
+                    from .effects import vcm_speed_states
+                    states = vcm_speed_states(stored, ratio, bipolar, self._points(curve, b))
+                    add(section, CONVERTED, b.label, "box")
+                    if ratio != 63 or bipolar:
+                        add(section, APPROXIMATED, b.label, "Controller Set Ratio", "the VCM Rotary's Speed Control by a box is "
+                            "measured at +63 unipolar only: the thirds of the source taken at this ratio", ratio)
+                    control["targets"].append(("effect-table", effect, 24, [1.0 if v == 2 else 0.0 for v in states]))
+                    control["targets"].append(("effect-table", effect, 25, [1.0 if v == 1 else 0.0 for v in states]))
+                    continue
                 effect, param, lo, hi, stepped, value = fx_params[dst]
                 start, end = box_ends(ratio, bipolar)
                 points = self._points(curve, b)
@@ -468,6 +479,13 @@ class Part:
                 elif t[0] == "switch":
                     pt.append(target("parameter", 0.0, 1.0, node=node[0], param=t[1]))
                     st.append({**pt[-1], "node": node[1]})
+                elif t[0] == "effect-table":  # an absolute target whose table is the parameter's value (0-1) at each point
+                    _, effect, param, points = t
+                    if not effects or effect not in effects:
+                        continue
+                    pt.append(target("parameter", 0.0, 1.0, base=points[0], curve={"kind": "table", "points": points},
+                                     node=effects[effect][0], param=param))
+                    st.append({**pt[-1], "node": effects[effect][1]})
                 elif t[0] == "effect":
                     _, effect, param, base, start, end, points = t
                     if not effects or effect not in effects:

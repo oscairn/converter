@@ -30,6 +30,10 @@ class Plugins:
     def version(self, plugin_id):
         return self.versions.get(plugin_id, RELEASED.get(plugin_id, DEFAULT_VERSION))
 
+    def available(self, plugin_id):
+        """Whether a node may use the plugin: local builds are named whether installed here or not."""
+        return True
+
     def pooled(self, plugin_id):
         """Whether Oscairn wraps this instrument in a pool: unless its build hosts its own sound
         contexts (for a build not read here, oscairn.NATIVE_CONTEXTS says)."""
@@ -74,13 +78,13 @@ SUPPORTED = {fmx.PLUGIN_ID: "0.5", anx.PLUGIN_ID: "0.4", awm2.PLUGIN_ID: "0.8", 
              pcm.PLUGIN_ID: "0.9.17", fm2.PLUGIN_ID: "0.6",
              effects.EQ: "0.1", effects.DELAY: "0.2", effects.DYNAMICS: effects.DYNAMICS_SERIES, effects.REVERB: "0.7",
              effects.TREMOLO_ROTARY: "0.2", effects.CHORUS: effects.CHORUS_SERIES,
-             effects.AMP_CHAIN_PLUGIN: effects.AMP_CHAIN_SERIES}
+             effects.AMP_CHAIN_PLUGIN: effects.AMP_CHAIN_SERIES, effects.ROTARY: effects.ROTARY_SERIES}
 PLUGIN_FILES = {fmx.PLUGIN_ID: "oscairn-fm.clap", anx.PLUGIN_ID: "oscairn-analog.clap", arp.PLUGIN_ID: arp.PLUGIN_FILE,
                 va.PLUGIN_ID: va.PLUGIN_FILE, pcm.PLUGIN_ID: pcm.PLUGIN_FILE, fm2.PLUGIN_ID: fm2.PLUGIN_FILE,
                 awm2.PLUGIN_ID: awm2.PLUGIN_FILE, effects.EQ: effects.PLUGIN_FILE,
                 effects.DELAY: effects.PLUGIN_FILE, effects.DYNAMICS: effects.PLUGIN_FILE, effects.REVERB: effects.PLUGIN_FILE,
                 effects.TREMOLO_ROTARY: effects.PLUGIN_FILE, effects.CHORUS: effects.PLUGIN_FILE,
-                effects.AMP_CHAIN_PLUGIN: effects.PLUGIN_FILE}
+                effects.AMP_CHAIN_PLUGIN: effects.PLUGIN_FILE, effects.ROTARY: effects.PLUGIN_FILE}
 ENGINE_NAMES = {fmx.PLUGIN_ID: "Octet", anx.PLUGIN_ID: "Oscairn Analog", awm2.PLUGIN_ID: "Oscairn Sampler", va.PLUGIN_ID: "Oscairn VA",
                 pcm.PLUGIN_ID: "Oscairn Sampler", fm2.PLUGIN_ID: "Oscairn FM"}
 # a Part's receive switches -> the classes of the host's `input.receive` they leave out when off (the host filters them
@@ -233,7 +237,11 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
                             (p2["Note Limit Low"], p2["Note Limit High"]), velocities, zone_shift, shift)
         part_id = len(parts) + 1
         chain, origin, node_assets = [], None, []
-        fx_params = effects.box_params(p, p1) if with_effects else {}
+        rotary_entry, rotary_why = effects.rotary_part(sec, fx, index, p1, plugins.available(effects.ROTARY)) \
+            if with_effects and fx and fx.get("rotary") and index == 0 else (None, None)
+        fx_params = effects.box_params(p, p1, vcm=bool(rotary_entry)) if with_effects else {}
+        if with_effects:
+            fx_params.update(effects.rotary_box_params(fx, index, rotary_why))
         send_map = {dst: (kind, bool(fx[kind][1])) for dst, kind in ((50, "reverb"), (51, "variation")) if fx and fx[kind]}  # boxes on the sends
         pcm_sound = unplayable = None
         if p["engine"] in (0, 1) and sample_engine == "pcm":
@@ -440,9 +448,9 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
             fx_nodes = {}
             sends = boxes.sends(sends, send_raw)  # before the controls: their send targets are based on these
             if with_effects:
-                for label, text, ename in effects.part(sec, p, pb):
+                for label, text, ename in effects.part(sec, p, pb, rotary_entry):
                     ekey, eskey = f"node-{len(nodes) + 1}", f"node-{len(snodes) + 1}"
-                    fid, role = effects.plugin_of(text), effects.ROLES[label]
+                    fid, role = effects.plugin_of(text), effects.ROLES.get(label)
                     nodes.append(oscairn.effect_node(ekey, unique(ename), fid, plugins.version(fid),
                                                      plugins.hint(fid), role=role))
                     snodes.append(oscairn.effect_node(eskey, unique(ename, snodes), fid, plugins.version(fid), plugins.hint(fid),
