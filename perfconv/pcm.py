@@ -58,7 +58,7 @@ _NON_TG = ("Performance Volume", "Performance Pan", "Part Pan", "Portamento Time
 def host_name(dst):
     """A HOST destination's name."""
     for first, what in ((1, "Insertion Effect A"), (25, "Insertion Effect B"), (151, "Reverb Effect"), (175, "Variation Effect"),
-                        (199, "Master Effect")):
+                        (199, "Master Effect"), (377, "VCM Rotary")):
         if first <= dst < first + 24:
             return f"{what} Parameter {dst - first + 1}"
     if 226 <= dst <= 353:
