@@ -784,7 +784,8 @@ class VcmRotary(unittest.TestCase):
         want = {1: 2, 2: 1, 24: 0, 25: 0, 13: 400.0, 14: 0.7, 15: 0.7, 16: 0.42, 19: 1.0, 20: 0.0, 22: 1.0, 23: 1.0,
                 5: 45.4 / 60, 6: 413.8 / 60, 9: 44.8 / 60, 10: 373.5 / 60,  # Speeds 64 (tables #65-68)
                 7: 1 / (0.56 * 1.30), 8: 1 / (0.919 * 1.30), 11: 1 / 0.12, 12: 1 / 0.228,  # 83 is x1.30, 64 x1.00
-                3: (81 / 127) ** 2, 4: 0.7071067811865476 * (72 / 127) ** 2, 17: 90, 18: 92 / 127, 21: 18 / 127}
+                3: (81 / 127) ** 2, 4: 0.7071067811865476 * (72 / 127) ** 2, 17: 90, 18: 92 / 127, 21: 18 / 127,
+                26: 20 * math.log10(32 / 30048)}  # Background Noise Level 48 on: the level table's 32 against its 30048 at 127
         self.assertEqual(set(values), set(want))
         for k, v in want.items():
             self.assertAlmostEqual(values[k], v, msg=k)
@@ -811,8 +812,8 @@ class VcmRotary(unittest.TestCase):
         self.assertEqual((speed["param"], stop["param"], speed["node"], speed["relative"]), (24, 25, chain[-1], False))
         state = [2 if speed["curve"]["points"][v] else 1 if stop["curve"]["points"][v] else 0 for v in range(128)]
         self.assertEqual((state.index(1), state.index(2), state[127]), (46, 91, 2))
-        self.assertIn(("dropped", "VCM Rotary Speaker Parameter 17", "the rotary has no background noise (the reference's is "
-                       "about -96 dBFS at level 48)"), self.items(rep, "common.rotary"))
+        self.assertAlmostEqual(values[26], 20 * math.log10(32 / 30048))
+        self.assertEqual(self.items(rep, "common.rotary"), [])
 
     def test_it_takes_insertion_b_s_slot(self):
         # measured: while the VCM Rotary is on, Part 1's Insertion B (here Rotary A, the owner's Fake Plastic Trees has it)
@@ -860,11 +861,90 @@ class VcmRotary(unittest.TestCase):
         plugins = published.Plugins(Repository())
         self.assertFalse(plugins.available(effects.ROTARY))
 
-    def test_classic_is_voiced_as_studio(self):
-        rep, doc, _ = self.convert(self.perf(t=0x06 * 128 + 0x40))
-        self.assertIn(effects.ROTARY, [n["plugin"]["id"] for n in doc["nodes"]])
-        self.assertIn(("approximated", "VCM Rotary Speaker Type", "Classic voiced as Studio, the type the rotary's Yamaha VCM "
-                       "model is measured from"), self.items(rep, "common.rotary"))
+    def test_each_type_takes_its_own_model(self):
+        for t, model in ((0x06 * 128 + 0x40, 3), (0x06 * 128 + 0x41, 4), (0x06 * 128 + 0x42, 2)):
+            rep, doc, states = self.convert(self.perf(t=t))
+            (key,) = [n["key"] for n in doc["nodes"] if n["plugin"]["id"] == effects.ROTARY]
+            self.assertEqual(oscs(states[key].state)[1][1], model)
+            self.assertEqual(self.items(rep, "common.rotary"), [])
+
+    def test_the_background_noise_follows_the_level_table(self):
+        # measured (oscairn/effects data/measurements/vcm-rotary-gaps): -95.1 dBFS at 48, -58.9 at 96, -35.7 at 127 (Stop)
+        self.assertEqual([round(effects.vcm_noise_db(v, 1), 2) for v in (1, 48, 64, 96, 127)], [-89.56, -59.45, -47.41, -23.33, 0.0])
+        self.assertEqual(effects.vcm_noise_db(127, 0), -120.0)
+
+    def speed(self, stored, ratio, bipolar=0):
+        """The Speed Control states (0 Slow, 1 Stop, 2 Fast) over the wheel's 128 values with one box on it."""
+        raw = list(FAKE_PLASTIC_TREES)
+        raw[2] = stored
+        perf = self.perf(raw=raw, box_ratio=ratio)
+        fx.set_values(perf["parts"][0], ("ctrlbox", 0), "part.ctrlbox", _={"Controller Set Polarity": bipolar})
+        _, doc, _ = self.convert(perf)
+        speed, stop = [c for c in doc["controls"] if c["name"] == "Mod Wheel"][0]["targets"]
+        return [2 if speed["curve"]["points"][v] else 1 if stop["curve"]["points"][v] else 0 for v in range(128)]
+
+    def test_the_speed_box_at_every_measured_ratio(self):
+        # box_speed_* (the wheel up in steps of 4 every 2.5 s): each change falls between the last step that held the old
+        # state and the first that took the new one. (stored, ratio, bipolar, [(state, after step, by step)])
+        for stored, ratio, bipolar, changes in ((0, 127, 0, [(1, 20, 24), (2, 40, 44)]), (0, 64, 0, [(1, 40, 44), (2, 84, 88)]),
+                                                (0, 32, 0, [(1, 84, 88)]), (0, 60, 0, [(1, 44, 48), (2, 88, 92)]),
+                                                (2, -48, 0, [(1, 56, 60), (0, 112, 116)]), (1, 64, 1, [(1, 20, 24), (2, 104, 108)])):
+            states = self.speed(stored, ratio, bipolar)
+            for state, after, by in changes:
+                first = next(v for v in range(128) if states[v] == state and (state != stored or v > 0))
+                self.assertTrue(after < first <= by, f"{stored} {ratio:+d}{' bipolar' if bipolar else ''}: state {state} from {first}")
+        self.assertEqual(self.speed(0, 32)[127], 1)  # +32 never reaches Fast
+
+    def box(self, dst, ratio, bipolar=0, raw=FAKE_PLASTIC_TREES):
+        perf = self.perf(raw=raw, box_ratio=None)
+        fx.set_values(perf["parts"][0], ("ctrlbox", 0), "part.ctrlbox", _={
+            "Controller Set Switch": 1, "Controller Set Source": 1, "Controller Set Destination": dst,
+            "Controller Set Polarity": bipolar, "Controller Set Ratio": 128 + ratio})
+        rep, doc, states = self.convert(perf)
+        (target,) = [c for c in doc["controls"] if c["name"] == "Mod Wheel"][0]["targets"]
+        return target, rep, doc, states
+
+    def test_a_box_on_another_parameter_moves_it_as_measured(self):
+        # box_hlvl_* (Horn Level 78, the wheel in steps of 8): the effective level at wheel values, its law (v / 127)^2
+        raw = list(FAKE_PLASTIC_TREES)
+        raw[8] = 78
+        for ratio, bipolar, points in ((32, 0, [(0, 78), (64, 110), (104, 127)]), (64, 1, [(0, 14), (8, 22), (64, 78), (112, 126)]),
+                                       (-64, 0, [(64, 14), (72, 6), (80, 0)]), (127, 0, [(8, 94), (24, 126)])):
+            target, rep, _, _ = self.box(385, ratio, bipolar, raw)
+            self.assertEqual((target["param"], target["relative"]), (3, False))
+            for v, level in points:
+                self.assertAlmostEqual(target["curve"]["points"][v], (level / 127) ** 2, msg=f"{ratio} {v}")
+        # box_drive_p64 (Drive 0, +64): the 220 Hz level at each step is the drive grid's at v = the wheel value
+        target, _, _, _ = self.box(377, 64, 0, [0] + FAKE_PLASTIC_TREES[1:])
+        self.assertEqual(target["param"], 21)
+        self.assertEqual([round(target["curve"]["points"][v] * 127) for v in (24, 64, 96, 127)], [24, 64, 96, 127])
+        # box_noise_p32 (Background Noise Level 32, +32): 48 at wheel 32, 64 at 64, 96 at 127
+        raw = list(FAKE_PLASTIC_TREES)
+        raw[15] = 32
+        target, _, _, _ = self.box(392, 32, 0, raw)
+        self.assertEqual(target["param"], 26)
+        self.assertEqual([round(-120 + 120 * target["curve"]["points"][v], 2) for v in (32, 64, 127)], [-59.45, -47.41, -23.33])
+        # the noise switched off: a box on its level is dropped
+        raw[16] = 0
+        perf = self.perf(raw=raw, box_ratio=None)
+        fx.set_values(perf["parts"][0], ("ctrlbox", 0), "part.ctrlbox", _={
+            "Controller Set Switch": 1, "Controller Set Source": 1, "Controller Set Destination": 392, "Controller Set Ratio": 160})
+        rep, _, _ = self.convert(perf)
+        self.assertIn(("dropped", "Controller Set Destination", "VCM Rotary Parameter 16: VCM Rotary Parameter 16 (Background Noise "
+                       "Level): the background noise is switched off"), self.items(rep, "part.ctrlbox[1]"))
+
+    def test_a_bipolar_box_s_rest_is_in_the_state(self):
+        # a knob resting at its middle holds a bipolar box at the stored value; at its top the state holds that value
+        raw = list(FAKE_PLASTIC_TREES)
+        raw[8] = 78
+        perf = self.perf(raw=raw, box_ratio=None)
+        fx.set_values(perf["parts"][0], ("p2",), "part.p2", _={"Assignable Knob 1 Value": 1023})
+        fx.set_values(perf["parts"][0], ("ctrlbox", 0), "part.ctrlbox", _={
+            "Controller Set Switch": 1, "Controller Set Source": controls.KNOB_FIRST, "Controller Set Destination": 385,
+            "Controller Set Polarity": 1, "Controller Set Ratio": 128 + 32})
+        _, doc, states = self.convert(perf)
+        (key,) = [n["key"] for n in doc["nodes"] if n["plugin"]["id"] == effects.ROTARY]
+        self.assertAlmostEqual(oscs(states[key].state)[1][3], (110 / 127) ** 2)  # 78 + trunc(128 x 32 / 64 x 0.5)
 
 
 @unittest.skipUnless(os.path.isdir(cli_factory := "/Library/Audio/Plug-Ins/Components/Expanded Softsynth Plugin for MONTAGE M.component/"
