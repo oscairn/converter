@@ -216,6 +216,7 @@ class Part:
         self.section, self.p2, self.values, self.ranges, self.level_of = section, p2, values, ranges, level_of
         fx_params = fx_params or {}
         self.fx_rest = {}  # (effect, parameter ID) -> (min, max, stepped, stored value, the boxes' summed offset at rest)
+        self.fx_rest_values = {}  # binary-state effect -> {parameter ID: its value with its boxes at rest}
         self.volume = p2.peek("Volume")
         self.controls = {}  # source -> control
         self.send_kinds = set()  # the buses its boxes reach
@@ -268,6 +269,32 @@ class Part:
                 control, x = self._source(src, b)
                 if control is None:
                     add(section, DROPPED, b.label, "Controller Set Source", source_reason(src), src)
+                    continue
+                if fx_params[dst][0] == "vcm-speed":  # the VCM Rotary's Speed Control: Speed and Stop as tables
+                    _, effect, stored = fx_params[dst]
+                    from .effects import vcm_speed_states
+                    points = self._points(curve, b)
+                    states = vcm_speed_states(stored, ratio, bipolar, points)
+                    add(section, CONVERTED, b.label, "box")
+                    control["targets"].append(("effect-table", effect, 24, [1.0 if v == 2 else 0.0 for v in states]))
+                    control["targets"].append(("effect-table", effect, 25, [1.0 if v == 1 else 0.0 for v in states]))
+                    if x is not None:
+                        at = vcm_speed_states(stored, ratio, bipolar, [table_at(points, x)])[0]
+                        self._rest_state(effect, {24: 1.0 if at == 2 else 0.0, 25: 1.0 if at == 1 else 0.0, 2: (1.0, 0.0, 2.0)[at]})
+                    continue
+                if fx_params[dst][0] == "vcm-param":  # another VCM Rotary parameter: its value as a table
+                    _, effect, n, raw = fx_params[dst]
+                    from .effects import VCM_BOX_PARAMS, vcm_boxed
+                    pid, lo, hi, law = VCM_BOX_PARAMS[n]
+                    points = self._points(curve, b)
+                    norm = lambda v: min(1.0, max(0.0, (law(v) - lo) / (hi - lo)))  # noqa: E731
+                    add(section, CONVERTED, b.label, "box")
+                    if any(t[0] == "effect-table" and t[1] == effect and t[2] == pid for c in self.controls.values() for t in c["targets"]):
+                        add(section, APPROXIMATED, b.label, "Controller Set Destination", f"{pcm.host_name(dst)}: another box moves it "
+                            "too; each control sets it on its own (how the reference adds two is not measured)", dst)
+                    control["targets"].append(("effect-table", effect, pid, [norm(v) for v in vcm_boxed(n, raw[n - 1], ratio, bipolar, points)]))
+                    if x is not None:
+                        self._rest_state(effect, {pid: min(hi, max(lo, law(vcm_boxed(n, raw[n - 1], ratio, bipolar, [table_at(points, x)])[0])))})
                     continue
                 effect, param, lo, hi, stepped, value = fx_params[dst]
                 start, end = box_ends(ratio, bipolar)
@@ -362,10 +389,17 @@ class Part:
                 ":".join(map(str, curve)))
         return points or LINEAR_POINTS
 
+    def _rest_state(self, effect, values):
+        """Parameters of a binary-state effect (the VCM Rotary) to write at their boxes' rest positions."""
+        self.fx_rest_values.setdefault(effect, {}).update(values)
+
     def effect_state(self, effect, text):
         """An insertion's state (effects.state) with its boxes' offsets at their sources' rest positions (controls are not
         applied when a Performance loads): each moved parameter at its base plus the offsets, clamped, a stepped one
-        rounded as the host rounds it."""
+        rounded as the host rounds it. A binary state (the VCM Rotary's) takes its boxes' values at rest."""
+        if isinstance(text, bytes):
+            from .effects import oscs_patch
+            return oscs_patch(text, self.fx_rest_values.get(effect, {}))
         for (name, param), (lo, hi, stepped, value, off) in self.fx_rest.items():
             if name == effect and off:
                 v = min(hi, max(lo, value + off * (hi - lo)))
@@ -468,6 +502,13 @@ class Part:
                 elif t[0] == "switch":
                     pt.append(target("parameter", 0.0, 1.0, node=node[0], param=t[1]))
                     st.append({**pt[-1], "node": node[1]})
+                elif t[0] == "effect-table":  # an absolute target whose table is the parameter's value (0-1) at each point
+                    _, effect, param, points = t
+                    if not effects or effect not in effects:
+                        continue
+                    pt.append(target("parameter", 0.0, 1.0, base=points[0], curve={"kind": "table", "points": points},
+                                     node=effects[effect][0], param=param))
+                    st.append({**pt[-1], "node": effects[effect][1]})
                 elif t[0] == "effect":
                     _, effect, param, base, start, end, points = t
                     if not effects or effect not in effects:

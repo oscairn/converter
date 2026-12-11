@@ -57,6 +57,22 @@ plan measured (section 15), written again for this converter:
   Pan's; phase difference 3 (v - 64) degrees from 64 up, 180 (v - 62.5) / 58.5 below, snapped to
   the nearest of 90 q + 0, 30, 45 or 60 degrees (-180..180, a tie to the one nearer 0, -180 as 180).
 
+* VCM ROTARY SPEAKER (the Performance's Rotary Speaker block, types 06 40-42) -> Oscairn Rotary (`org.oscairn.rotary`,
+  oscairn/effects) with the Yamaha VCM model of its type (Studio 2, Classic 3, Overdrive 4), measured from the reference
+  (oscairn/effects data/measurements/vcm-rotary and vcm-rotary-gaps): speeds the Data List's rpm tables #65-68 / 60 Hz;
+  time constants 1 / (c m) s, m table #49 at the Acceleration or Deceleration value, c 0.12 (rotor up), 0.228 (rotor
+  down), 0.56 (horn up), 0.919 (horn down); Rotor Level as the drum's level 0.7071 (v / 127)^2 and Horn Level as the
+  horn's (v / 127)^2 (the reference's 0.7071 (v / 64)^2 and (v / 64)^2 over its largest gain, which the model's band
+  gains carry); Tone and Drive v / 127 (the model holds their laws); Mic L-R Angle 3 v degrees; Speed Control 0 Slow,
+  1 Stop, 2 Fast as Speed and Stop; Background Noise Level as the rotary's Noise in dB, 20 log10(t(v) / t(127)) with
+  the reference's level table t(v) = max(1, round(128 x 2^((v - 64) / 8))), -120 (off) with its switch off. Measured: it
+  takes Part 1's Insertion B slot (Insertion B's own type is not heard while it is on) and plays only while that slot's
+  switch is on.
+  A controller box on a VCM Rotary parameter (Part 1 only) moves it as the reference does, measured on Speed Control,
+  Horn Level, Drive and Background Noise Level: the stored value plus N x ratio / 64 x the box's source (its source
+  minus a half when bipolar), truncated toward zero and limited to the parameter's range, N the number of its values
+  (3 for Speed Control, 128 for a 0-127 parameter). Each becomes an absolute table target over the source's travel
+  (Speed Control two, on Speed and on Stop: with a +63 box on Slow the wheel is Slow, Stop from 44, Fast from 87).
 * The chorus family (plan section 15): speed s(v) as the tremolo's but not held to 39.7 Hz; depths as stored; feedback
   v - 64; delay offsets in ms by Table #2 (0.1 ms steps to 10 ms, then 1.1 to 1.6 ms steps to 50 ms); the EQ as the
   tremolo's; Mix clamp(v - 64, -63, 63), always +63 on the Variation bus (the reference plays the family wet only
@@ -68,6 +84,7 @@ parameter (ID 1) first and each mode's parameter i as ID mode << 8 | i.
 import json
 import math
 import os
+import struct
 
 from . import levels, pfm
 from .report import APPROXIMATED, DROPPED, Block, add
@@ -125,16 +142,69 @@ REVERB_01_13 = 0x01 * 128 + 0x13  # HD Room
 REVERB_01_21 = 0x01 * 128 + 0x21  # HD Plate
 REVERB_01_02 = 0x01 * 128 + 0x02  # Hall B
 REVERB_01_30 = 0x01 * 128 + 0x30  # Stage A
+ROTARY = "org.oscairn.rotary"  # Oscairn Rotary (oscairn/effects): its own plugin, the SDK's binary state
+ROTARY_SERIES = "0.1"
+ROTARY_STATE_VERSION = 3
+VCM_ROTARY_TYPES = {0x06 * 128 + 0x40: "Classic", 0x06 * 128 + 0x41: "Overdrive", 0x06 * 128 + 0x42: "Studio"}
+VCM_MODELS = {0x06 * 128 + 0x40: 3, 0x06 * 128 + 0x41: 4, 0x06 * 128 + 0x42: 2}  # the rotary's Yamaha VCM model per type
+VCM_SPEED_CONTROL_DEST = 379  # controller box destination VCM Rotary Parameter 3 (377-400: parameters 1-24, Part 1 only)
+VCM_NOISE_OFF = -120.0  # the rotary's Noise at which it is off (dB)
 
 
 # Node roles (RFC 0016) by the names effects get here
 ROLES = {"Insertion A": "insertion-a", "Insertion B": "insertion-b", "3-band EQ": "part-eq", "2-band EQ": "part-eq",
-         "Reverb": "reverb", "Variation": "variation", "Master Effect": "master-effect", "Master EQ": "master-eq"}
+         "Reverb": "reverb", "Variation": "variation", "Master Effect": "master-effect", "Master EQ": "master-eq",
+         "VCM Rotary": "insertion-b"}  # the VCM Rotary takes Part 1's Insertion B slot (measured)
 
 
 def plugin_of(text):
-    """The plugin a state is for (its first line names it)."""
-    return text.split("\n", 1)[0].split()[1]
+    """The plugin a state is for (its first line names it; the rotary's binary state is the rotary's)."""
+    return ROTARY if isinstance(text, bytes) else text.split("\n", 1)[0].split()[1]
+
+
+def rotary_part(sec, fx, index, p1, available):
+    """Part `index`'s VCM Rotary as a chain entry (label, state, display name) for Insertion B's slot (Part 1 only, with
+    that slot's switch on and the rotary available) or None, and the reason it is left out (None when it is in or there
+    is none)."""
+    if not fx or not fx.get("rotary") or index != 0:
+        return None, None
+    r = fx["rotary"]
+    if not p1.peek("Insertion FX B Switch"):
+        why = "the VCM Rotary plays only while Part 1's Insertion B switch is on (measured), and it is off"
+    elif not available:
+        why = f"{ROTARY} is not published yet (a local build with --plugin-dir includes it)"
+    else:
+        return ("VCM Rotary", r["state"], display_name(r["type"])), None
+    add(sec, DROPPED, "common.rotary", "VCM Rotary Speaker Type", why, r["type"])
+    return None, why
+
+
+def rotary_box_params(fx, index, why):
+    """{controller box destination 377-400: the VCM Rotary's box spec or the reason a box on it is not converted}: Speed
+    Control's spec is ("vcm-speed", effect name, stored Speed Control), another parameter's ("vcm-param", effect name,
+    parameter number, the block's raw parameters)."""
+    if not fx or not fx.get("rotary"):
+        reason = "the VCM Rotary is off or not built"
+    elif index != 0:
+        reason = "the VCM Rotary takes Part 1 only"
+    else:
+        reason = why
+    out = {}
+    for dst in range(377, 401):
+        n = dst - 376
+        if reason:
+            out[dst] = reason
+        elif dst == VCM_SPEED_CONTROL_DEST:
+            out[dst] = ("vcm-speed", "VCM Rotary", fx["rotary"]["speed"])
+        elif n in VCM_BOX_PARAMS and not (n == 16 and not fx["rotary"]["raw"][16]):
+            out[dst] = ("vcm-param", "VCM Rotary", n, fx["rotary"]["raw"])
+        elif n == 16:
+            out[dst] = "VCM Rotary Parameter 16 (Background Noise Level): the background noise is switched off"
+        elif n == 17:
+            out[dst] = "VCM Rotary Parameter 17 (Background Noise Switch): a box on the switch is not measured"
+        else:
+            out[dst] = f"VCM Rotary Parameter {n}: not a parameter of this type"
+    return out
 
 
 def state(plugin_id, mode, values):
@@ -399,6 +469,145 @@ def phase_degrees(v):
     a = 3 * (v - 64) if v >= 64 else 180 * (v - 62.5) / 58.5
     best = min(PHASES, key=lambda p: (abs(p - a), abs(p)))
     return 180 if best == -180 else best
+
+
+VCM_ROTOR_SLOW_RPM = (  # Data List table #65, raw 0-127
+    0.0, 22.7, 23.0, 23.3, 23.7, 24.0, 24.3, 24.6, 24.9, 25.2, 25.5, 25.9, 26.2, 26.5, 26.8, 27.1,
+    27.4, 27.8, 28.1, 28.4, 28.7, 29.0, 29.3, 29.7, 30.0, 30.3, 30.6, 30.9, 31.2, 31.5, 31.9, 32.2,
+    32.5, 32.8, 33.1, 33.4, 33.8, 34.1, 34.4, 34.7, 35.0, 35.3, 35.6, 36.0, 36.3, 36.6, 36.9, 37.2,
+    37.5, 37.9, 38.2, 38.5, 38.8, 39.1, 39.4, 39.7, 40.1, 40.4, 41.0, 41.6, 42.3, 42.9, 43.5, 44.2,
+    44.8, 45.4, 46.1, 46.7, 47.3, 47.9, 48.6, 49.2, 49.8, 50.5, 51.1, 51.7, 52.4, 53.0, 53.6, 54.3,
+    54.9, 55.5, 56.1, 56.8, 57.4, 58.0, 58.7, 59.3, 59.9, 60.6, 61.2, 61.8, 62.5, 63.1, 63.7, 64.3,
+    65.0, 65.6, 66.2, 66.9, 67.5, 68.1, 68.8, 69.4, 70.0, 70.7, 71.3, 71.9, 72.5, 73.2, 73.8, 74.4,
+    75.1, 75.7, 76.3, 77.0, 77.6, 78.2, 78.9, 79.5, 80.1, 80.7, 82.0, 83.3, 84.5, 85.8, 87.1, 88.3,
+)
+VCM_HORN_SLOW_RPM = (  # table #66, raw 0-127
+    0.0, 23.0, 23.3, 23.7, 24.0, 24.3, 24.6, 24.9, 25.2, 25.5, 25.9, 26.2, 26.5, 26.8, 27.1, 27.4,
+    27.8, 28.1, 28.4, 28.7, 29.0, 29.3, 29.7, 30.0, 30.3, 30.6, 30.9, 31.2, 31.5, 31.9, 32.2, 32.5,
+    32.8, 33.1, 33.4, 33.8, 34.1, 34.4, 34.7, 35.0, 35.3, 35.6, 36.0, 36.3, 36.6, 36.9, 37.2, 37.5,
+    37.9, 38.2, 38.5, 38.8, 39.1, 39.4, 39.7, 40.1, 40.4, 41.0, 41.6, 42.3, 42.9, 43.5, 44.2, 44.8,
+    45.4, 46.1, 46.7, 47.3, 47.9, 48.6, 49.2, 49.8, 50.5, 51.1, 51.7, 52.4, 53.0, 53.6, 54.3, 54.9,
+    55.5, 56.1, 56.8, 57.4, 58.0, 58.7, 59.3, 59.9, 60.6, 61.2, 61.8, 62.5, 63.1, 63.7, 64.3, 65.0,
+    65.6, 66.2, 66.9, 67.5, 68.1, 68.8, 69.4, 70.0, 70.7, 71.3, 71.9, 72.5, 73.2, 73.8, 74.4, 75.1,
+    75.7, 76.3, 77.0, 77.6, 78.2, 78.9, 79.5, 80.1, 80.7, 82.0, 83.3, 84.5, 85.8, 87.1, 88.3, 89.6,
+)
+VCM_ROTOR_FAST_RPM = (  # table #67, raw 1-127
+    189.3, 191.8, 194.3, 196.8, 199.4, 201.9, 204.4, 206.9, 209.4, 212.0, 214.5, 217.0, 219.5, 222.1, 224.6, 227.1,
+    229.6, 232.2, 234.7, 237.2, 239.7, 242.2, 244.8, 247.3, 249.8, 252.3, 254.9, 257.4, 259.9, 262.4, 265.0, 267.5,
+    270.0, 272.5, 275.1, 277.6, 280.1, 282.6, 285.1, 287.7, 290.2, 292.7, 295.2, 297.8, 300.3, 302.8, 305.3, 307.9,
+    310.4, 312.9, 315.4, 318.0, 320.5, 323.0, 328.0, 333.1, 338.1, 343.2, 348.2, 353.3, 358.3, 363.4, 368.4, 373.5,
+    378.5, 383.6, 388.6, 393.7, 398.7, 403.7, 408.8, 413.8, 418.9, 423.9, 429.0, 434.0, 439.1, 444.1, 449.2, 454.2,
+    459.3, 464.3, 469.4, 474.4, 479.5, 484.5, 489.5, 494.6, 499.6, 504.7, 509.7, 514.8, 519.8, 524.9, 529.9, 535.0,
+    540.0, 545.1, 550.1, 555.2, 560.2, 565.2, 570.3, 575.3, 580.4, 585.4, 590.5, 595.5, 600.6, 605.6, 610.7, 615.7,
+    620.8, 625.8, 630.9, 635.9, 640.9, 646.0, 656.1, 666.2, 676.3, 686.4, 696.5, 706.6, 716.7, 726.7, 736.8,
+)
+VCM_HORN_FAST_RPM = (  # table #68, raw 1-127
+    209.4, 212.0, 214.5, 217.0, 219.5, 222.1, 224.6, 227.1, 229.6, 232.2, 234.7, 237.2, 239.7, 242.2, 244.8, 247.3,
+    249.8, 252.3, 254.9, 257.4, 259.9, 262.4, 265.0, 267.5, 270.0, 272.5, 275.1, 277.6, 280.1, 282.6, 285.1, 287.7,
+    290.2, 292.7, 295.2, 297.8, 300.3, 302.8, 305.3, 307.9, 310.4, 312.9, 315.4, 318.0, 320.5, 323.0, 328.0, 333.1,
+    338.1, 343.2, 348.2, 353.3, 358.3, 363.4, 368.4, 373.5, 378.5, 383.6, 388.6, 393.7, 398.7, 403.7, 408.8, 413.8,
+    418.9, 423.9, 429.0, 434.0, 439.1, 444.1, 449.2, 454.2, 459.3, 464.3, 469.4, 474.4, 479.5, 484.5, 489.5, 494.6,
+    499.6, 504.7, 509.7, 514.8, 519.8, 524.9, 529.9, 535.0, 540.0, 545.1, 550.1, 555.2, 560.2, 565.2, 570.3, 575.3,
+    580.4, 585.4, 590.5, 595.5, 600.6, 605.6, 610.7, 615.7, 620.8, 625.8, 630.9, 635.9, 640.9, 646.0, 656.1, 666.2,
+    676.3, 686.4, 696.5, 706.6, 716.7, 726.7, 736.8, 746.9, 757.0, 767.1, 777.2, 787.3, 797.4, 807.5, 817.6,
+)
+VCM_MULTIPLIER = (  # table #49, raw 14-127
+    0.21, 0.22, 0.24, 0.25, 0.27, 0.29, 0.30, 0.32, 0.33, 0.35, 0.37, 0.38, 0.40, 0.41, 0.43, 0.44,
+    0.46, 0.48, 0.49, 0.51, 0.52, 0.54, 0.56, 0.57, 0.59, 0.60, 0.62, 0.63, 0.65, 0.67, 0.68, 0.70,
+    0.71, 0.73, 0.75, 0.76, 0.78, 0.79, 0.81, 0.83, 0.84, 0.86, 0.87, 0.89, 0.90, 0.92, 0.94, 0.95,
+    0.97, 0.98, 1.00, 1.02, 1.03, 1.05, 1.06, 1.08, 1.10, 1.11, 1.13, 1.14, 1.16, 1.17, 1.19, 1.21,
+    1.22, 1.24, 1.25, 1.27, 1.29, 1.30, 1.32, 1.33, 1.35, 1.37, 1.38, 1.40, 1.41, 1.43, 1.44, 1.46,
+    1.48, 1.49, 1.51, 1.52, 1.54, 1.56, 1.57, 1.59, 1.60, 1.62, 1.63, 1.65, 1.67, 1.68, 1.70, 1.71,
+    1.73, 1.75, 1.76, 1.78, 1.79, 1.81, 1.83, 1.84, 1.86, 1.87, 1.89, 1.90, 1.92, 1.94, 1.95, 1.97,
+    1.98, 2.00,
+)
+
+
+def vcm_multiplier(v):
+    """Table #49: the acceleration and deceleration multiplier at raw v (14-127)."""
+    return VCM_MULTIPLIER[min(127, max(14, v)) - 14]
+
+
+def oscs_state(version, values):
+    """The SDK's plugin state (oscairn-plugin): OSCS, format 1, the plugin's state version, the (ID, value) pairs, no body."""
+    out = b"OSCS" + bytes([1]) + struct.pack("<II", version, len(values))
+    for pid in sorted(values):
+        out += struct.pack("<Id", pid, float(values[pid]))
+    return out + struct.pack("<I", 0)
+
+
+def vcm_noise_db(level, switch):
+    """The rotary's Noise (dB) for Background Noise Level `level` with its switch: the reference's level table t(v) = max(1,
+    round(128 x 2^((v - 64) / 8))) against t(127), or off."""
+    t = lambda v: max(1, math.floor(128 * 2 ** ((min(127, max(0, v)) - 64) / 8) + 0.5))  # noqa: E731
+    return 20 * math.log10(t(level) / t(127)) if switch else VCM_NOISE_OFF
+
+
+def _hz(table, first=0):
+    return lambda v: table[min(127, max(first, v)) - first] / 60
+
+
+# Each VCM Rotary parameter a box can move (1-based) -> (the rotary's parameter ID, its range, raw value -> its value)
+VCM_BOX_PARAMS = {
+    1: (21, 0.0, 1.0, lambda v: min(127, max(0, v)) / 127),
+    2: (18, 0.0, 1.0, lambda v: min(127, max(0, v)) / 127),
+    4: (9, 0.1, 2.0, _hz(VCM_ROTOR_SLOW_RPM)),
+    5: (5, 0.2, 4.0, _hz(VCM_HORN_SLOW_RPM)),
+    6: (10, 0.5, 13.0, _hz(VCM_ROTOR_FAST_RPM, 1)),
+    7: (6, 2.0, 14.0, _hz(VCM_HORN_FAST_RPM, 1)),
+    8: (4, 0.0, 1.0, lambda v: 0.7071067811865476 * (min(127, max(0, v)) / 127) ** 2),
+    9: (3, 0.0, 1.0, lambda v: (min(127, max(0, v)) / 127) ** 2),
+    11: (11, 0.05, 40.0, lambda v: 1 / (0.12 * vcm_multiplier(v))),
+    12: (7, 0.05, 40.0, lambda v: 1 / (0.56 * vcm_multiplier(v))),
+    13: (12, 0.05, 40.0, lambda v: 1 / (0.228 * vcm_multiplier(v))),
+    14: (8, 0.05, 40.0, lambda v: 1 / (0.919 * vcm_multiplier(v))),
+    15: (17, 0.0, 180.0, lambda v: 3 * v),
+    16: (26, VCM_NOISE_OFF, 0.0, lambda v: vcm_noise_db(v, 1)),
+}
+VCM_PARAM_NAMES = {1: "Drive", 2: "Tone", 4: "Rotor Speed Slow", 5: "Horn Speed Slow", 6: "Rotor Speed Fast",
+                   7: "Horn Speed Fast", 8: "Rotor Level", 9: "Horn Level", 11: "Rotor Acceleration", 12: "Horn Acceleration",
+                   13: "Rotor Deceleration", 14: "Horn Deceleration", 15: "Mic L-R Angle"}
+# Each parameter's raw range (the number of its values is the box law's N)
+VCM_PARAM_SPAN = {1: (0, 127), 2: (0, 127), 3: (0, 2), 4: (0, 127), 5: (0, 127), 6: (1, 127), 7: (1, 127), 8: (0, 127),
+                  9: (0, 127), 11: (14, 127), 12: (14, 127), 13: (14, 127), 14: (14, 127), 15: (0, 60), 16: (0, 127)}
+
+
+def vcm_boxed(n, stored, ratio, bipolar, points):
+    """The reference's raw value of VCM Rotary parameter n under a box at each of its source points (fractions of the
+    source): the stored value plus N x ratio / 64 of the source (less a half when bipolar), truncated toward zero and
+    limited to the parameter's range of N values (measured at ratios +127, +64, +63, +60, +32, -48 and -64, and bipolar
+    +64; oscairn/effects data/measurements/vcm-rotary-gaps)."""
+    lo, hi = VCM_PARAM_SPAN[n]
+    swing = (hi - lo + 1) * (128 if ratio == 127 else ratio) / 64
+    offsets = [swing * ((q - 0.5) if bipolar else q) for q in points]
+    return [min(hi, max(lo, stored + math.trunc(y + math.copysign(1e-9, y)))) for y in offsets]
+
+
+def vcm_speed_states(stored, ratio, bipolar, points):
+    """The reference's Speed Control (0 Slow, 1 Stop, 2 Fast) at each of a box's source points (vcm_boxed's law)."""
+    return vcm_boxed(3, stored, ratio, bipolar, points)
+
+
+def oscs_patch(state, values):
+    """An SDK state (oscs_state's) with the given parameters' values replaced."""
+    if not values:
+        return state
+    version, n = struct.unpack_from("<II", state, 5)
+    pairs = {struct.unpack_from("<I", state, 13 + 12 * i)[0]: struct.unpack_from("<d", state, 17 + 12 * i)[0] for i in range(n)}
+    pairs.update(values)
+    return oscs_state(version, pairs)
+
+
+def vcm_rotary(params, kind=0x06 * 128 + 0x42):
+    """Parameter 1-17 (raw) of VCM Rotary type `kind` -> Oscairn Rotary's parameters {ID: value} with its Yamaha VCM model."""
+    c, p = Clamp(), params
+    speed = min(2, max(0, p[2]))
+    values = {1: VCM_MODELS.get(kind, 2), 2: (1, 0, 2)[speed], 24: 1 if speed == 2 else 0, 25: 1 if speed == 1 else 0,
+              13: 400.0, 14: 0.7, 15: 0.7, 16: 0.42, 19: 1.0, 20: 0.0, 22: 1.0, 23: 1.0, 26: vcm_noise_db(p[15], p[16])}
+    for n, name in VCM_PARAM_NAMES.items():
+        pid, lo, hi, law = VCM_BOX_PARAMS[n]
+        values[pid] = law(p[n - 1]) if n in (1, 2, 8, 9) else c(name, law(p[n - 1]), lo, hi)
+    return values, c.out
 
 
 def rotary(params):
@@ -774,7 +983,7 @@ def plugin_param(t, n, raw):
     return (moved.pop(), values) if len(moved) == 1 else None
 
 
-def box_params(p, p1):
+def box_params(p, p1, vcm=False):
     """{controller box destination 1-48 (Insertion A and B Parameter 1-24): (effect name, parameter ID, min, max, stepped,
     stored value) or the reason a box on it is not converted}: the plugin parameter each insertion parameter maps to,
     the stored value as the insertion's state holds it; only the destinations the Part's active boxes have."""
@@ -785,6 +994,7 @@ def box_params(p, p1):
         v = pfm.decode(p["ins"][i], f"part.ins.{i}")
         t, prefix = v[f"Insertion-{letter} Type"], f"Insertion-{letter}"
         why = (f"Insertion {letter} is off" if not t or not p1.peek(f"Insertion FX {letter} Switch") else
+               "Part 1's Insertion B plays the VCM Rotary, not its own type" if vcm and letter == "B" else
                f"type {type_name(t)} is not built in the effects plugins yet" if t not in BUILT else
                amp_chain_unbuilt(prefix, v.__getitem__) if t == AMP_CHAIN else None)
         raw = None if why else [v[f"{prefix} Parameter {n}"] for n in range(1, 17)]
@@ -805,7 +1015,7 @@ def box_params(p, p1):
     return out
 
 
-def part(sec, p, pb):
+def part(sec, p, pb, rotary=None):
     """The Part's Insertion A and B and its Part EQs, in signal order (the insertions in the
     Part's connection order, then the 3-band and 2-band EQs): [(label, state text, display name)]. Insertion
     types the plugins do not build yet are left out and reported."""
@@ -813,6 +1023,11 @@ def part(sec, p, pb):
     inserts = []
     for i, letter in enumerate("AB"):
         b = Block(sec, f"part.ins.{i}", p["ins"][i])
+        if letter == "B" and rotary:  # the VCM Rotary takes this slot (measured)
+            p1["Insertion FX B Switch"]
+            b.finish("Part 1's Insertion B plays the VCM Rotary, not its own type", whole=True)
+            inserts.append(rotary)
+            continue
         t, on = b.peek(f"Insertion-{letter} Type"), p1[f"Insertion FX {letter} Switch"]
         b.skip(f"Insertion-{letter} Preset Number")  # the parameters are stored as well
         if t == 0:  # Thru
@@ -909,9 +1124,20 @@ def common(sec, c, c1, c2):
                 "Master Effect Envelope Follower Release"):
         c2.drop(key, "the Master Effect's envelope follower is not converted yet")
     rot = Block(sec, "common.rotary", c["rotary"])
-    if c2["VCM Rotary Speaker Switch"]:
-        rot.finish(f"type {type_name(rot.peek('VCM Rotary Speaker Type'))} is not built in the effects plugins yet",
-                   whole=True)
+    out["rotary"] = None
+    t = rot.peek("VCM Rotary Speaker Type")
+    if c2["VCM Rotary Speaker Switch"] and t in VCM_ROTARY_TYPES:
+        rot.skip("VCM Rotary Speaker Type")
+        rot.skip("VCM Rotary Speaker Preset Number")  # the parameters are stored as well
+        for n in (*range(1, 10), *range(11, 18)):
+            rot[f"VCM Rotary Speaker Parameter {n}"]
+        raw = [rot.peek(f"VCM Rotary Speaker Parameter {n}") for n in range(1, 18)]
+        values, clamped = vcm_rotary(raw, t)
+        _clamped(sec, rot.label, clamped)
+        rot.finish("unused by this type")
+        out["rotary"] = {"state": oscs_state(ROTARY_STATE_VERSION, values), "speed": raw[2], "type": t, "raw": raw}
+    elif c2["VCM Rotary Speaker Switch"]:
+        rot.finish(f"type {type_name(t)} is not a VCM Rotary Speaker type", whole=True)
     else:
         for key in rot.values:
             rot.skip(key)
