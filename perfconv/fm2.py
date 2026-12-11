@@ -163,7 +163,7 @@ def _apply(values, block, names, offsets, prefix=""):
         values[prefix + name] = block[key] - (0 if name in STORED else offsets.get(key, 0))  # stored as is: what fmx does not map
 
 
-def convert(f, pb, section, portamento_master, offsets=None, note_shift=0, boxes=(), key_assign="single"):
+def convert(f, pb, section, portamento_master, offsets=None, note_shift=0, boxes=(), key_assign="source"):
     """{engine name: value} for the Part (`f`: its FM-X engine data, `pb`: its part blocks, as fmx.convert; `boxes`:
     engine_boxes(p)). Reads every
     field fmx reads, and the controller sets, sensitivities and micro tuning it leaves out; the boxes by the engine's raw

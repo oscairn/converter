@@ -125,12 +125,12 @@ LIMITS = {"elements": 32, "regions": 1024, "samples": 1024}  # the format's (doc
 LOW_PASS = {1, 2, 3, 13, 17}  # LPF24A, LPF18, LPF18s, DualLPF, LPF12+BPF6: played as type 0, the engine's two low-pass sections
 
 
-def build(p, waves, offsets, portamento_master, key_assign="single"):
+def build(p, waves, offsets, portamento_master, key_assign="source"):
     """The sound's tables from an AWM2 Part, with what the format cannot hold left out, clamped or neutralised:
     ({"part": {id: value}, "elements": [{id: value}], "numbers": [the element's number in the Part], "regions": [...],
     "files": [sample file]}, blockers: [{"param", "value", "why", "fix", "status"}]). `offsets`: the Performance's,
-    {Part offset key: value - 64}. `key_assign`: "single" writes every Part as Single, a deliberate difference from the
-    source (its Multi stacks a voice on every strike of a sounding key); "source" carries the source's Key Assign Mode."""
+    {Part offset key: value - 64}. `key_assign`: "source" carries the source's Key Assign Mode; "single" writes every Part as Single, a difference
+    from the source (its Multi stacks a voice on every strike of a sounding key)."""
     blockers = []
 
     def block(param, value, why, fix="left out", status=DROPPED):
@@ -571,7 +571,7 @@ def find_tool(explicit=None):
     return explicit or os.environ.get("PERFCONV_PCBENCH") or shutil.which("pcbench")
 
 
-def choose(mode, p, waves, offsets, portamento_master, coverage, packs, key_assign="single"):
+def choose(mode, p, waves, offsets, portamento_master, coverage, packs, key_assign="source"):
     """(sound or None, blockers, why the Part cannot play or None) for a sample Part, `mode` "pcm" (else None, [], None).
     Best effort: the sound holds everything the engine supports; what it does not is left out or neutralised (build, fix)
     and listed in the blockers with what was done (an empty list: fully covered). Unplayable, and muted by the caller: a
