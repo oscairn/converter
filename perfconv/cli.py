@@ -144,11 +144,11 @@ def _main(argv=None):
                    help="what an AWM2 or drum Part becomes: org.oscairn.sampler (pcm, the default), best effort: what the engine does not "
                         "cover is left out and listed in the report (pcm_blocked), a Part it cannot play is muted (pcm_unplayable); "
                         "or Oscairn Sampler (sfizz)")
-    c.add_argument("--key-assign", choices=("single", "source"), default="single",
-                   help="the Key Assign of a sample, Oscairn VA or Oscairn FM Part. single (the default): every such Part is "
-                        "written as Single, a deliberate difference from the source instrument, which stacks a voice on every "
-                        "strike of a sounding key in its Multi mode (the report says so for each Part whose source is Multi). "
-                        "source: the source's value is carried, the faithful mapping")
+    c.add_argument("--key-assign", choices=("single", "source"), default="source",
+                   help="the Key Assign of a sample, Oscairn VA or Oscairn FM Part. source (the default): the source's "
+                        "value is carried, the faithful mapping. single: every such Part is written as Single, a difference from "
+                        "the source instrument, which stacks a voice on every strike of a sounding key in its Multi mode (the "
+                        "report says so for each Part whose source is Multi)")
     c.add_argument("--pcm-coverage", metavar="PCBENCH",
                    help="the engine's own coverage report: its pcbench, built from the source of the pinned org.oscairn.sampler "
                         "(default: $PERFCONV_PCBENCH, or pcbench on the PATH)")

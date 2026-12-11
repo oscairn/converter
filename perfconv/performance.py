@@ -103,7 +103,7 @@ def report_key_assign(sec, p1, key_assign):
 
 
 def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True, pack_samples=False, arp_only_when_on=False,
-            analog_engine="surge", va_coverage=None, sample_engine="sfizz", pcm_coverage=None, pcm_packs=None, fm_engine="fm", fm2_coverage=None, key_assign="single"):
+            analog_engine="surge", va_coverage=None, sample_engine="sfizz", pcm_coverage=None, pcm_packs=None, fm_engine="fm", fm2_coverage=None, key_assign="source"):
     """Returns (report, performance (doc, node states) or None, [sound (doc, node states)],
     {archive path: bytes, or the file to copy} of the assets its nodes use). `arp_only_when_on`: a part whose
     arpeggio cannot sound as stored (arp.can_sound) gets no arpeggiator node. `arps`: an
@@ -117,8 +117,8 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
     `pcm_packs`: the pcm.Packs that make the sample engine's samples. `fm_engine`: "fm" (every eight-operator FM Part on Octet,
     org.oscairn.fm-dexed) or "fm2" (the CLI's default; on Oscairn FM, org.oscairn.fm: what the engine does not play is listed in the Part's report and in its
     `fm2_blocked`); `fm2_coverage`: fm2.Coverage, or any callable from a sound text to the engine's report.
-    `key_assign`: "single" (the CLI's default) writes every sample, Oscairn VA and Oscairn FM Part's Key Assign as Single
-    and reports a source Multi as approximated; "source" carries the source's value."""
+    `key_assign`: "source" (the CLI's default) carries the source's value; "single" writes every sample, Oscairn VA and
+    Oscairn FM Part's Key Assign as Single and reports a source Multi as approximated."""
     perf = pfm.read(data)
     c = perf["common"]
     name = pfm.decode(c["name"], "common.name") or os.path.basename(source)

@@ -228,22 +228,22 @@ class Mapping(Base):
             self.assertEqual(snd["part"]["key_assign"], mode)
             self.assertEqual("key_assign=0" in text.splitlines()[1], not mode)
 
-    def test_key_assign_single_is_written_whatever_the_source_says_and_reported_for_multi(self):
+    def test_key_assign_single_option_writes_single_whatever_the_source_says_and_reports_multi(self):
         for mode in (0, 1):
             p = self.part()
             fx.set_values(p, ("p1",), "part.p1", Key_Assign_Mode=mode)
-            rep, node, _, _ = self.convert(p)  # the default: single
+            rep, node, _, _ = self.convert(p, key_assign="single")
             self.assertEqual(self.written_key_assign(node), 0)
             items = [i for i in rep.parts[0]["items"] if i["param"] == "Key Assign Mode"]
             self.assertEqual([i["status"] for i in items], ["approximated"] if mode else [])
             if mode:
                 self.assertIn("--key-assign source", items[0]["note"])
 
-    def test_key_assign_source_carries_the_source_value_and_reports_nothing(self):
+    def test_key_assign_default_carries_the_source_value_and_reports_nothing(self):
         for mode in (0, 1):
             p = self.part()
             fx.set_values(p, ("p1",), "part.p1", Key_Assign_Mode=mode)
-            rep, node, _, _ = self.convert(p, key_assign="source")
+            rep, node, _, _ = self.convert(p)
             self.assertEqual(self.written_key_assign(node), mode)
             self.assertEqual([i for i in rep.parts[0]["items"] if i["param"] == "Key Assign Mode"], [])
 
@@ -493,7 +493,7 @@ class Packed(Base):
         pcm.to_v1(snd, self.waves, self.packs)
         lines = snd["text"].splitlines()
         self.assertEqual(lines[0], "oscairn-sampler-sound/1")
-        self.assertEqual(lines[1], "part key_assign=0")  # single, not the engine's default
+        self.assertEqual(lines[1], "part key_assign=0")  # a source Single (the part's default Key Assign Mode)
         self.assertRegex(lines[2], r"^waveform [0-9a-f]{64}$")
         e = dict(t.split("=") for t in lines[3].split()[1:])
         self.assertEqual({k: e.get(k) for k in ("waveform", "key_lo", "key_hi", "coarse", "fine")},

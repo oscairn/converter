@@ -44,7 +44,7 @@ HELD = ("Part Volume", "Part Pan", "Part Velocity Limit Low", "Part Velocity Lim
 _AT = re.compile(r" Switch @(\d+)")  # the converter's name for an oscillator's controller sets 10-31
 
 
-def values(a, p, portamento_master, offsets=None, key_assign="single"):
+def values(a, p, portamento_master, offsets=None, key_assign="source"):
     """{engine parameter name: (value, block, key)} for every parameter of the engine the Part's blocks hold
     (`a`: its AN-X engine data, `p`: the part record); the Part Volume boxes are switched off, as the Part's level
     holds them. `offsets`: {Part offset key: the Performance's offset, value - 64}, folded into the Part's own offset
@@ -156,7 +156,7 @@ def find_tool(explicit=None):
     return explicit or os.environ.get("PERFCONV_VCBENCH") or shutil.which("vcbench")
 
 
-def choose(mode, a, p, portamento_master, coverage, offsets=None, key_assign="single"):
+def choose(mode, a, p, portamento_master, coverage, offsets=None, key_assign="source"):
     """(patch text or None, blockers, values): the Part on Oscairn VA unless `mode` is "surge". Best effort ("va"): what the
     engine does not cover is neutralised (fix) and listed in the blockers with what was done (none: fully covered).
     `coverage`: a callable as Coverage; a patch the engine refuses to read raises there (a converter bug)."""
