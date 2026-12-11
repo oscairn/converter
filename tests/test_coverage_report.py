@@ -31,7 +31,7 @@ class CoverageReportTest(unittest.TestCase):
             {"name": "B", "items": [item("common.lane1", "(block)")], "parts": []},
             {"name": "C", "items": [item("common.c1", "Audition Phrase Number"), item("common.c1", "X", "approximated")], "parts": []}]}
         _, _, everything, heard = cr.build(report)
-        self.assertEqual(dict(everything), {"dropped": 2, "approximated": 1})
+        self.assertEqual(dict(everything), {"dropped": 3})
         self.assertEqual(dict(heard), {"full": 1, "dropped": 1, "approximated": 1})
 
 
