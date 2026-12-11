@@ -6,3 +6,4 @@ dist/
 # Converted output never goes in this repository.
 /converted/
 *.olib
+/coverage-report/
