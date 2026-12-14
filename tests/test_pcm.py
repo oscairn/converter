@@ -109,7 +109,7 @@ class Table(unittest.TestCase):
         # the rest are written by build() itself
         self.assertEqual(set(pcm.ELEMENT) - set(ids), {"element_number", "elfo_mode", "elfo_pitch_ratio", "elfo_amp_ratio",
                                                        "keyon_delay", "keyon_delay_note", "waveform", "key_lo", "key_hi", "vel_lo", "vel_hi",
-                                                       "coarse", "fine"})  # the last seven: to_v1 writes them
+                                                       "coarse", "fine", "receive_note_off", "alternate_group", "key_output"})  # the drum key parameters are not written
 
 
 class Mapping(Base):
@@ -176,7 +176,7 @@ class Mapping(Base):
         self.assertEqual((e["elfo_pitch_ratio"], e["box_sw2"]), ("20", "0"))
 
     def test_what_the_format_cannot_hold_blocks(self):
-        p = self.part(osc={"Velocity Cross Fade": 10})
+        p = self.part(osc={"Scaling Pan Depth": 70})
         fx.set_values(p, ("p3",), "part.p3", Detune=130)
         fx.set_values(p, ("p2",), "part.p2", Filter_Cutoff_Frequency=70)  # a Part offset whose step is not known
         p["ctrlbox"] += [fx.D("part.ctrlbox") for _ in range(16)]  # the reference stores 32
@@ -184,7 +184,14 @@ class Mapping(Base):
         fx.set_values(p, ("ctrlbox", 21), "part.ctrlbox", Controller_Set_Switch=1, Controller_Set_Destination=50)  # the host's: no block
         _, blockers, _ = self.sound(p)
         self.assertEqual([(b["param"], b["value"], b["status"]) for b in blockers],
-                         [("Detune", 130, "dropped"), ("Controller Set 17-32", 21, "dropped"), ("Velocity Cross Fade", 10, "dropped")])
+                         [("Detune", 130, "dropped"), ("Controller Set 17-32", 21, "dropped"), ("Scaling Pan Depth", 70, "dropped")])
+
+    def test_the_pan_depths_and_the_velocity_cross_fade_are_written(self):
+        p = self.part(osc={"Random Pan Depth": 40, "Alternate Pan Depth": 64 - 10, "Velocity Cross Fade": 25})
+        snd, blockers = pcm.build(p, self.waves, {}, 0)
+        self.assertEqual(blockers, [])
+        e = snd["elements"][0]
+        self.assertEqual((e["pan_random"], e["pan_alternate"], e["vel_xfade"]), (40, -10, 25))
 
     def test_the_part_lfo_and_the_offsets_the_engine_applies_are_written(self):
         p = self.part(pitch={"Random Pitch Depth": 9, "Pitch Velocity Sensitivity": 70}, filter={"Part LFO Destination 2 Depth Ratio": 50})
@@ -282,7 +289,7 @@ class Choice(Base):
         self.assertEqual(node["assets"], [])  # the plugin reports its dependencies, sample:<id> and waveform:<id>
         self.assertEqual([re.fullmatch(r"(Samples/[0-9a-f]{64}\.osp|Waveforms/[0-9a-f]{64}\.owf)", a) is not None for a in assets], [True] * 3)
         self.assertEqual([a.split("/")[0] for a in assets], ["Samples", "Samples", "Waveforms"])
-        self.assertEqual(node["plugin"]["version"], "0.9.17")
+        self.assertEqual(node["plugin"]["version"], "0.10.0")
 
     def test_too_many_layers_on_a_note_drop_elements_until_the_engine_takes_the_sound(self):
         p = fx.part(0, "Keys", elements=12)
@@ -314,7 +321,7 @@ class Choice(Base):
         self.assertEqual(len(lines[1].split(" ")), 2 + 26 + 3)
 
     def test_a_part_with_an_unsupported_feature_still_converts_and_the_report_lists_it(self):
-        p = self.part(filter={"Filter Type": 1}, osc={"Velocity Cross Fade": 10})
+        p = self.part(filter={"Filter Type": 1}, osc={"Scaling Pan Depth": 70})
         seen = []
         rep, ns, _, _ = self.convert(p, coverage=lambda t, st: seen.append(t) or blocks()(t, st))
         sec = rep.parts[0]
@@ -324,7 +331,7 @@ class Choice(Base):
         self.assertIn("fil_type=0", seen[1])  # played as the engine's low-pass type, and checked again
         self.assertEqual(len(seen), 2)
         items = {(i["status"], i["block"], i["param"]): i["note"] for i in sec["items"] if i["block"].startswith("pcm")}
-        self.assertEqual(items, {("dropped", "pcm", "Velocity Cross Fade"): "not in the engine's sound format; left out",
+        self.assertEqual(items, {("dropped", "pcm", "Scaling Pan Depth"): "not in the engine's sound format; left out",
                                  ("approximated", "pcm.el[1]", "fil_type"): "filter types other than 0; played as type 0 (low-pass)"})
 
     def test_a_sound_the_engine_refuses_is_a_converter_bug(self):
