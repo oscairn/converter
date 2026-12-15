@@ -1,5 +1,5 @@
 {
- "source": "github.com/oscairn/packages d69e861",
+ "source": "github.com/oscairn/packages afb23f5",
  "rootKey": "6a7eceba0a34104fea44e99e8c904fc53f410b4ad7ee615bbb51bf6876630841",
  "releases": [
   {
@@ -17,14 +17,14 @@
   },
   {
    "id": "org.oscairn.sampler",
-   "release": "0.9.17",
+   "release": "0.10.2",
    "channel": "stable",
    "yanked": null,
    "kind": "plugin",
    "plugins": [
     [
      "org.oscairn.sampler",
-     "0.9.17"
+     "0.10.2"
     ]
    ]
   },
@@ -43,14 +43,14 @@
   },
   {
    "id": "org.oscairn.arpeggiator",
-   "release": "0.1.8",
+   "release": "0.1.9",
    "channel": "stable",
    "yanked": null,
    "kind": "plugin",
    "plugins": [
     [
      "org.oscairn.arpeggiator",
-     "0.1.8"
+     "0.1.9"
     ]
    ]
   },

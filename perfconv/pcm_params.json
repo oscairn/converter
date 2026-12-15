@@ -1,4 +1,4 @@
-{"source": "oscairn/sampler core/params.inc, core/partparams.inc (AGPL-3.0-or-later)", "commit": "ac37db6", "plugin": "0.9.17", "element_sha256": "f36560365c161b6092271b6f541402ee7bd5e2c617fac629f823918b0158603f", "part_sha256": "cc0ac4a970178729222f89f96ee55066842d2e4c0cefd694974512f7e56969d4", "element": [
+{"source": "oscairn/sampler core/params.inc, core/partparams.inc (AGPL-3.0-or-later)", "commit": "b461840", "plugin": "0.10.2", "element_sha256": "67412b983e80517f4ee5bcd70b14dc3a148190d032caceb6b04f7302024f0eba", "part_sha256": "56c6afed6a51c09d09ff0f7115e0b70f181066c76aa4f45154ea33e9d18dabff", "element": [
 ["ampeg_initial_level", 0, 127, 0],
 ["ampeg_attack", 0, 127, 0],
 ["ampeg_attack_level", 0, 127, 127],
@@ -136,7 +136,13 @@
 ["vel_lo", 1, 127, 1],
 ["vel_hi", 1, 127, 127],
 ["coarse", -48, 48, 0],
-["fine", -64, 63, 0]
+["fine", -64, 63, 0],
+["pan_random", 0, 127, 0],
+["vel_xfade", 0, 127, 0],
+["pan_alternate", -64, 63, 0],
+["receive_note_off", 0, 1, 0],
+["alternate_group", 0, 127, 0],
+["key_output", 0, 95, 0]
 ], "part": [
 ["bend_up", 0, 24, 2],
 ["bend_down", -48, 0, -2],
@@ -319,5 +325,8 @@
 ["part_cutoff", -64, 63, 0],
 ["part_resonance", -64, 63, 0],
 ["part_feg_depth", -64, 63, 0],
-["key_assign", 0, 1, 1]
+["key_assign", 0, 1, 1],
+["portamento_mode", 0, 1, 1],
+["portamento_time_mode", 0, 3, 0],
+["drum_kit", 0, 1, 0]
 ]}
