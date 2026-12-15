@@ -525,12 +525,12 @@ def _patch(snd, precision, ribbon, version):
         base64.b64encode(snd["blob"]).decode()
 
 
-def state(snd, ribbon=0.0, version="0.10.0"):
+def state(snd, ribbon=0.0, version="0.10.2"):
     """The plugin's CLAP state with one sound: its shell values, the base asset reference, the blob in base64."""
     return f"{HEADER if _v4(version) else HEADER3}\n {_patch(snd, 9, ribbon, version)}\n".encode()
 
 
-def snapshot(snd, name, ribbon=0.0, version="0.10.0"):
+def snapshot(snd, name, ribbon=0.0, version="0.10.2"):
     """The plugin's sound-contexts snapshot as it saves one: the sound in slot 0, every channel on it, the other slots free."""
     return (f"{SNAPSHOT if _v4(version) else SNAPSHOT3}\n1 {oscairn._quoted(name)} {_patch(snd, 17, ribbon, version)}\n" + "0\n" * (CONTEXTS - 1) + "0 " * 16 + "\n").encode()
 
