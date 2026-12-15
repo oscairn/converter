@@ -53,7 +53,7 @@ The shared flags and the Oscairn target's (engines, plugins, packaging).
 | --- | --- | --- | --- |
 | `--analog-engine` | no | `va` (one of va, surge) | what an AN-X Part becomes: Oscairn VA (va, the default), best effort: what the engine does not cover is neutralised and listed in the report (va_blocked); or Oscairn Analog (surge) |
 | `--content` | no |  | what to convert, repeatable; this source's selectors are listed below (default: user) |
-| `--device` | no |  | a platform whose plugin builds the library names and (with --pack-published) carries: linux-arm64, linux-x86_64, macos-arm64, macos-x86_64, windows-x86_64, or a device profile (fantom-07). Repeatable. Default: every platform the published release has. A plugin with no build for a platform asked for is warned about; the library keeps the other builds and every Performance |
+| `--device` | no |  | a platform whose plugin builds the library names and (with --pack-published) carries: linux-arm64, linux-x86_64, macos-arm64, macos-x86_64, windows-x86_64, or a device profile (fantom-07). Repeatable. Default: this machine's platform. A plugin with no build for a platform asked for is warned about; the library keeps the other builds and every Performance |
 | `--fm-engine` | no | `fm2` (one of fm, fm2) | what an eight-operator FM Part becomes: Oscairn FM, org.oscairn.fm (fm2, the default): what the engine does not play is listed in the report (fm2_blocked); or the retired Octet, org.oscairn.fm-dexed (fm) |
 | `--fm2-coverage` | no |  | the engine's own coverage report for fm2: its fmbench, built from the source of the pinned org.oscairn.fm (default: $PERFCONV_FMBENCH, or fmbench on the PATH) |
 | `--from` | no | `yamaha-montage-m` | the source instrument and format, which picks the reader (`perfconv sources` lists them; default: yamaha-montage-m, as before this flag) |
@@ -65,7 +65,7 @@ The shared flags and the Oscairn target's (engines, plugins, packaging).
 | `--no-effects` | no |  | leave effects out (reported), as for comparisons |
 | `--out` | yes |  | output folder (created; never inside this repository) |
 | `--pack-plugins` | no |  | testing only: carry local builds (from --plugin-dir or the standard CLAP folders) in the archive |
-| `--pack-published` | no |  | as --published, and carry every platform's published, signed build in the archive |
+| `--pack-published` | no |  | as --published, and carry the published, signed build of each platform --device names (default: this machine's) in the archive |
 | `--pack-samples` | no |  | carry sample Parts' samples in the archive as assets, for a library that plays on any device |
 | `--package-cache` | no | `~/.cache/performance-converter` | where package files are kept by their hash |
 | `--pcm-coverage` | no |  | the engine's own coverage report: its pcbench, built from the source of the pinned org.oscairn.sampler (default: $PERFCONV_PCBENCH, or pcbench on the PATH) |

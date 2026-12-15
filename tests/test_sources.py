@@ -10,6 +10,7 @@ import zipfile
 from unittest import mock
 
 from perfconv import cli, performance, pfm, sourcedocs, sources
+from perfconv.oscairn import _platform as real_platform
 from perfconv.sources import Prepared, Source, yamaha
 from tests import fixtures as fx
 from tests.test_published import REPOSITORY, ROOT_KEY, declared
@@ -153,6 +154,39 @@ class Devices(Base):
         self.assertEqual([b["platform"] for b in fm["builds"]], ["linux-arm64"])
         self.assertFalse([n for n in z.namelist() if "macos-arm64" in n])
         self.assertEqual(self.report()["warnings"], [])
+
+    def test_without_device_the_archive_names_only_this_machine(self):
+        self.pfm(self.src)
+        with mock.patch("perfconv.oscairn._platform", lambda: "linux-arm64"):
+            self.assertEqual(self.run_cli(self.src, "--pack-published"), 0)
+        with zipfile.ZipFile(os.path.join(self.out, "Converted Performances.olib")) as z:
+            manifest = json.loads(z.read("library.json"))
+            item = next(n for n in z.namelist() if n.endswith("performance.json"))
+            lock = json.loads(z.read(item))["lock"]["plugins"]
+        fm = next(p for p in manifest["plugins"] if p["id"] == "org.oscairn.fm")
+        self.assertEqual([b["platform"] for b in fm["builds"]], ["linux-arm64"])
+        self.assertEqual({e["platform"] for e in lock if e["id"] == "org.oscairn.fm"}, {"linux-arm64"})
+        self.assertEqual(self.report()["warnings"], [])
+
+    def test_device_overrides_this_machine(self):
+        self.pfm(self.src)
+        self.assertEqual(self.run_cli(self.src, "--device", "linux-arm64", "--pack-published"), 0)
+        with zipfile.ZipFile(os.path.join(self.out, "Converted Performances.olib")) as z:
+            manifest = json.loads(z.read("library.json"))
+        fm = next(p for p in manifest["plugins"] if p["id"] == "org.oscairn.fm")
+        self.assertEqual([b["platform"] for b in fm["builds"]], ["linux-arm64"])
+
+    def test_a_machine_without_an_oscairn_name_is_refused_without_device(self):
+        self.pfm(self.src)
+        with mock.patch("perfconv.oscairn._platform", lambda: "freebsd-x86_64"):
+            self.assertIn("has no Oscairn name", self.refused(self.src))
+
+    def test_the_running_platform_is_named_from_the_system_and_machine(self):
+        for system, machine, name in (("Darwin", "arm64", "macos-arm64"), ("Darwin", "x86_64", "macos-x86_64"),
+                                      ("Linux", "aarch64", "linux-arm64"), ("Linux", "x86_64", "linux-x86_64"),
+                                      ("Windows", "AMD64", "windows-x86_64"), ("FreeBSD", "amd64", "freebsd-x86_64")):
+            with mock.patch("platform.system", lambda system=system: system), mock.patch("platform.machine", lambda machine=machine: machine):
+                self.assertEqual(real_platform(), name)
 
     def test_unknown_devices_and_local_builds_are_refused(self):
         self.pfm(self.src)
