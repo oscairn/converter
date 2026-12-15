@@ -1,0 +1,259 @@
+"""The command line's sources: --from, --content, --esp, --device, --unlocked, the report's command line, flags a source refuses,
+a stub source (what a second source takes), and the per-source pages against the code."""
+import contextlib
+import io
+import json
+import os
+import tempfile
+import unittest
+import zipfile
+from unittest import mock
+
+from perfconv import cli, performance, pfm, sourcedocs, sources
+from perfconv.sources import Prepared, Source, yamaha
+from tests import fixtures as fx
+from tests.test_published import REPOSITORY, ROOT_KEY, declared
+
+DOCS = os.path.join(os.path.dirname(__file__), "..", "docs", "sources")
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.src = os.path.join(self.tmp.name, "src")
+        os.makedirs(self.src)
+        for p in (mock.patch("perfconv.clapinfo.descriptors", declared), mock.patch("perfconv.oscairn._platform", lambda: "macos-arm64"),
+                  mock.patch("perfconv.fm2.find_tool", lambda explicit=None: "fmbench"),
+                  mock.patch("perfconv.fm2.Coverage", lambda tool: lambda text: [])):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def pfm(self, folder, name="400001-Performance.pfm", title="One"):
+        os.makedirs(folder, exist_ok=True)
+        perf = fx.performance(fx.part(2, "FM"), name=title)
+        fx.set_values(perf["common"], ("variation",), "common.variation", _={"Variation Type": 0x04 * 128})  # a type the test repository holds
+        with open(os.path.join(folder, name), "wb") as f:
+            f.write(pfm.write(perf))
+        return os.path.join(folder, name)
+
+    def run_cli(self, *args, out="out"):
+        out = os.path.join(self.tmp.name, out)
+        err = io.StringIO()
+        self.out = out
+        try:
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+                return cli.main(["convert", "--sample-engine", "sfizz", "--analog-engine", "surge", *([] if "stub-test" in args else ["--no-arps"]), "--repository", REPOSITORY,
+                                 "--repository-key", ROOT_KEY, "--package-cache", os.path.join(self.tmp.name, "cache"), *args, "--out", out])
+        finally:
+            self.err = err.getvalue()
+
+    def refused(self, *args):
+        with self.assertRaises(SystemExit) as e:
+            self.run_cli(*args)
+        self.assertNotEqual(e.exception.code, 0)
+        return self.err + str(e.exception.code)
+
+    def report(self):
+        with open(os.path.join(self.out, "report.json")) as f:
+            return json.load(f)
+
+    def names(self):
+        return sorted(p["name"] for p in self.report()["performances"])
+
+
+class Content(Base):
+    def test_the_old_positional_form_and_both_source_names_give_the_same_archive(self):
+        self.pfm(self.src)
+        self.assertEqual(self.run_cli(self.src, out="old"), 0)
+        archives = []
+        for args in (("--from", "yamaha-montage-m", "--content", self.src), ("--from", "yamaha-modx-m", "--content", self.src)):
+            self.assertEqual(self.run_cli(*args, out="new"), 0)
+            with open(os.path.join(self.out, "Converted Performances.olib"), "rb") as f:
+                archives.append(f.read())
+            self.assertEqual(self.report()["source"], "yamaha-montage-m")
+        with open(os.path.join(self.tmp.name, "old", "Converted Performances.olib"), "rb") as f:
+            self.assertEqual(archives, [f.read()] * 2)
+
+    def test_selectors_user_preset_all_files_and_folders(self):
+        esp = os.path.join(self.tmp.name, "ESP.component")
+        self.pfm(os.path.join(esp, yamaha.CONTENTS, "performance"), title="Preset")
+        user = os.path.join(self.tmp.name, "user")
+        self.pfm(user, title="Mine")
+        other = self.pfm(os.path.join(self.tmp.name, "other"), "400009-Performance.pfm", title="Single")
+        with mock.patch.object(yamaha, "USER", user):
+            for args, want in ((("--content", "user"), ["Mine"]), ((), ["Mine"]), (("--content", "preset"), ["Preset"]),
+                               (("--content", "factory"), ["Preset"]), (("--content", "all"), ["Mine", "Preset"]),
+                               (("--content", other, "--content", user), ["Mine", "Single"]), (("--content", os.path.dirname(other)), ["Single"])):
+                with self.subTest(args=args):
+                    self.assertEqual(self.run_cli("--esp", esp, *args), 0)
+                    self.assertEqual(self.names(), want)
+
+    def test_unsupported_selectors_are_refused(self):
+        self.assertIn("not supported yet", self.refused("--content", "favorites"))
+        library = os.path.join(self.tmp.name, "x.Y2L")
+        open(library, "wb").close()
+        self.assertIn(".Y2L", self.refused("--content", library))
+        self.assertIn("no such file", self.refused("--content", os.path.join(self.tmp.name, "nothing.pfm")))
+
+
+class Esp(Base):
+    def fake(self, root):
+        self.pfm(os.path.join(root, "Mine.component", yamaha.CONTENTS, "performance"), title="Preset")
+        return root
+
+    def test_a_folder_holding_the_component_and_the_report_names_it(self):
+        esp = self.fake(os.path.join(self.tmp.name, "folder"))
+        self.assertEqual(self.run_cli("--esp", esp, "--content", "preset"), 0)
+        ref = self.report()["reference"][0]
+        self.assertEqual((ref["flag"], len(ref["sha256"])), ("--esp", 64))
+        self.assertEqual(self.names(), ["Preset"])
+        again = self.report()["reference"][0]["sha256"]
+        self.assertEqual(self.run_cli("--esp", esp, "--content", "preset", out="again"), 0)
+        self.assertEqual(self.report()["reference"][0]["sha256"], again)  # the same material, the same hash
+
+    def test_an_installer_package_is_unpacked_to_a_temporary_folder_and_removed(self):
+        pkg = os.path.join(self.tmp.name, "ESP.pkg")
+        with open(pkg, "wb") as f:
+            f.write(b"package")
+        seen = []
+
+        def expand(path, dest):
+            seen.append(dest)
+            return self.fake(os.path.join(dest, "pkg"))
+        with mock.patch.object(yamaha, "_expand_pkg", expand):
+            self.assertEqual(self.run_cli("--esp", pkg, "--content", "preset"), 0)
+        ref = self.report()["reference"][0]
+        self.assertEqual(ref["sha256"], yamaha._file_hash(pkg))
+        self.assertEqual(self.names(), ["Preset"])
+        self.assertFalse(os.path.exists(seen[0]))
+
+    def test_a_missing_or_wrong_esp_says_what_is_wanted(self):
+        self.assertIn("no such folder or installer package", self.refused("--esp", os.path.join(self.tmp.name, "none")))
+        self.assertIn("no ESP found", self.refused("--esp", self.tmp.name))
+
+
+class Devices(Base):
+    def test_every_device_asked_for_is_named_and_a_missing_build_is_warned_about(self):
+        self.pfm(self.src)
+        self.assertEqual(self.run_cli(self.src, "--device", "macos-arm64", "--device", "linux-arm64", "--device", "windows-x86_64"), 0)
+        self.assertIn("org.oscairn.fm 0.6.1 has no windows-x86_64 build", self.err)
+        self.assertTrue(any("windows-x86_64" in w for w in self.report()["warnings"]))
+        with zipfile.ZipFile(os.path.join(self.out, "Converted Performances.olib")) as z:
+            item = next(n for n in z.namelist() if n.endswith("performance.json"))
+            lock = json.loads(z.read(item))["lock"]["plugins"]
+        self.assertEqual({e["platform"] for e in lock if e["id"] == "org.oscairn.fm"}, {"macos-arm64", "linux-arm64"})
+
+    def test_a_device_limits_the_builds_and_a_profile_is_its_platform(self):
+        self.pfm(self.src)
+        self.assertEqual(self.run_cli(self.src, "--device", "fantom-07", "--pack-published"), 0)
+        with zipfile.ZipFile(os.path.join(self.out, "Converted Performances.olib")) as z:
+            manifest = json.loads(z.read("library.json"))
+        fm = next(p for p in manifest["plugins"] if p["id"] == "org.oscairn.fm")
+        self.assertEqual([b["platform"] for b in fm["builds"]], ["linux-arm64"])
+        self.assertFalse([n for n in z.namelist() if "macos-arm64" in n])
+        self.assertEqual(self.report()["warnings"], [])
+
+    def test_unknown_devices_and_local_builds_are_refused(self):
+        self.pfm(self.src)
+        self.assertIn("neither a platform", self.refused(self.src, "--device", "toaster"))
+        self.assertIn("--device goes with published plugins", self.refused(self.src, "--device", "linux-arm64", "--plugin-dir", self.tmp.name))
+
+
+class Output(Base):
+    def test_unlocked_writes_the_items_and_no_archive(self):
+        self.pfm(self.src)
+        self.assertEqual(self.run_cli(self.src, "--unlocked"), 0)
+        self.assertFalse([f for f in os.listdir(self.out) if f.endswith(".olib")])
+        self.assertTrue(os.listdir(os.path.join(self.out, "library", "Performances")))
+
+    def test_the_report_records_the_full_command_line(self):
+        self.pfm(self.src)
+        self.assertEqual(self.run_cli("--from", "yamaha-modx-m", "--content", self.src, "--limit", "1"), 0)
+        command = self.report()["command"]
+        self.assertEqual(command[0], "perfconv")
+        self.assertEqual(command[1:5], ["convert", "--sample-engine", "sfizz", "--analog-engine"])
+        self.assertIn("yamaha-modx-m", command)
+        self.assertEqual(command[-2:], ["--out", self.out])
+
+
+class Stub(Source):
+    name = "stub-test"
+    status = "test"
+    summary = "A stub source for the tests"
+    content = {"all": "its one performance"}
+    default_content = "all"
+    converts, loses = "one performance", "everything else"
+
+    def add_flags(self, parser):
+        parser.add_argument("--stub-title", default="Stub", help="the performance's title")
+
+    def prepare(self, args, out, staging, targets):
+        for top in ("Performances", "Sounds"):
+            os.makedirs(os.path.join(staging, top), exist_ok=True)
+        p = Prepared()
+        p.files = [os.path.join(out, "stub.txt")]  # the source's own "file": any bytes the reader takes
+        with open(p.files[0], "w") as f:
+            f.write(args.stub_title)
+        p.convert = lambda data, path, sfz, plugins, options: performance.convert(
+            pfm.write(fx.performance(fx.part(2, "FM"), name=data.decode())), path, None, plugins, sfz, None, **options)
+        return p
+
+
+class StubSource(Base):
+    def setUp(self):
+        super().setUp()
+        sources.register(Stub())
+        self.addCleanup(sources.REGISTRY.pop, "stub-test")
+
+    def test_a_source_needs_only_a_reader_a_mapping_and_its_flags(self):
+        self.assertEqual(self.run_cli("--from", "stub-test", "--stub-title", "Mine"), 0)
+        self.assertEqual(self.names(), ["Mine"])
+        self.assertEqual(self.report()["source"], "stub-test")
+
+    def test_a_flag_the_source_does_not_accept_is_an_error_naming_the_source(self):
+        err = self.refused("--from", "stub-test", "--esp", "/x")
+        self.assertIn("--esp is not accepted by --from stub-test", err)
+        self.assertIn("yamaha-montage-m", err)
+        self.assertIn("--stub-title is not accepted by --from yamaha-montage-m", self.refused("--stub-title", "x"))
+        self.assertIn("unrecognized arguments: --nonsense", self.refused("--nonsense"))
+
+    def test_sources_lists_every_one_and_an_unknown_one_is_refused(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(cli.main(["sources"]), 0)
+        text = out.getvalue()
+        for name in ("yamaha-montage-m", "yamaha-modx-m", "stub-test"):
+            self.assertIn(name, text)
+        self.assertIn("invalid choice", self.refused("--from", "roland-zenology"))
+
+
+class Pages(unittest.TestCase):
+    """docs/sources/<source>.md lists each source's flags, and the code accepts exactly those."""
+
+    def test_every_source_has_a_page_that_matches_the_code(self):
+        for source in {s.name: s for s in sources.REGISTRY.values()}.values():
+            with self.subTest(source=source.name):
+                parser = cli.build_parser(source)[1]
+                with open(os.path.join(DOCS, source.name + ".md")) as f:
+                    page = f.read()
+                self.assertEqual(page, sourcedocs.render(source, parser), "run tools/source_docs.py")
+                self.assertEqual(sourcedocs.doc_flags(page), sourcedocs.flags_of(parser) - {"--help"})
+                self.assertIn("--esp", page)
+
+    def test_a_page_that_disagrees_is_caught(self):
+        source = sources.get("yamaha-montage-m")
+        parser = cli.build_parser(source)[1]
+        page = sourcedocs.render(source, parser).replace("| `--esp` |", "| `--espresso` |")
+        self.assertNotEqual(sourcedocs.doc_flags(page), sourcedocs.flags_of(parser) - {"--help"})
+
+    def test_help_prints_the_source_s_selectors(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), self.assertRaises(SystemExit):
+            cli.main(["convert", "--from", "yamaha-modx-m", "--help"])
+        self.assertIn("content selectors", out.getvalue())
+        self.assertIn("--esp", out.getvalue())
+
+
+if __name__ == "__main__":
+    unittest.main()

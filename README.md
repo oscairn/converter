@@ -29,9 +29,25 @@ and scenes become Oscairn scenes. Motion sequences are reported, not converted.
 Python 3.10 or later, standard library only.
 
 ```
-python3 -m perfconv convert factory user --out ~/converted/all
-python3 -m perfconv convert path/to/400001-Performance.pfm path/to/folder --out ~/converted/some
+python3 -m perfconv sources
+python3 -m perfconv convert --from yamaha-montage-m --content preset --content user --out ~/converted/all
+python3 -m perfconv convert --from yamaha-montage-m --content path/to/400001-Performance.pfm --content path/to/folder --out ~/converted/some
+python3 -m perfconv convert --from yamaha-modx-m --content user --esp path/to/ESP-installer.pkg --device linux-arm64 --device macos-arm64 --out ~/converted/mine
 ```
+
+Every option is a flag. `--from SOURCE` names the source instrument and format and picks the reader (`python3 -m perfconv sources`
+lists them; `yamaha-montage-m` and `yamaha-modx-m` are one reader, the MODX M using the MONTAGE M's format); each source has a page in
+[docs/sources/](docs/sources/) listing its content selectors, its reference material, its flags (required or not, default) and what it
+converts and loses, and `convert --from SOURCE --help` prints the same selectors. The pages are generated from the code
+(`tools/source_docs.py`), and `tests/test_sources.py` fails when a page and the code disagree. A flag a source does not accept is an error
+naming it. The code is split by maker family: `perfconv/sources/` (one module per family behind `Source`), `perfconv/targets/` (the engines
+and packaging a source converts to, behind `Target`; the Oscairn target is the only one) and the shared output side
+(`oscairn.py`, `published.py`, `report.py`). The old form, `convert INPUT... --out DIR` with `factory`, `user`, `.pfm` files or folders as
+positional inputs, still works: the inputs are `--content` selectors, `--from` defaults to `yamaha-montage-m`, and `--published`,
+`--no-archive` and every other earlier flag are unchanged.
+
+`report.json` records the full command line (`command`), the source, the reference material used (its product, version
+and SHA-256), the devices asked for and the warnings (a plugin without a build for a device).
 
 `python3 -m perfconv pcm-coverage INPUTS --pcm-coverage PCBENCH --waves DIR [--wave-index FILE] [--json FILE]` counts
 the sample Parts the sample engine fully covers, those converted best effort and those muted (by reason), as
@@ -47,11 +63,16 @@ python3 -m perfconv convert user --out ~/converted/mine --arp-only-when-on
 `python3 -m perfconv liveset path/to/010000-LiveSet.lst` prints a Live Set (pages, slots, the performance
 each slot points at) as JSON; see `perfconv/liveset.py` for the file layout.
 
-`factory` and `user` are the folders where the instrument's macOS plugin keeps its factory and
+`factory` (or `preset`) and `user` are the folders where the instrument's macOS plugin keeps its factory and
 user performances; any `.pfm` files or folders of them work too. Options:
 
 | Option | What |
 | --- | --- |
+| `--from SOURCE` | The source instrument and format (default `yamaha-montage-m`; `yamaha-modx-m` is the same reader) |
+| `--content SELECTOR` | What to convert, repeatable: `user` (the default), `preset`, `all`, a `.pfm` file or a folder of them. Library and user files (`.Y2L`, `.Y2U`, `.X8L`, `.X8U`) and favorites are refused as not supported yet |
+| `--esp PATH` | The Expanded Softsynth Plugin (its `.component` bundle, a folder holding one, or its installer `.pkg`, unpacked to a temporary folder with `pkgutil`), read in place and never copied: the factory performances, factory arpeggios and `--liveset-factory` come from it. Default: the installed one. The report names its version and SHA-256 |
+| `--device PLATFORM` | A platform whose plugin builds the library names and (with `--pack-published`) carries: `linux-arm64`, `linux-x86_64`, `macos-arm64`, `macos-x86_64`, `windows-x86_64` or a device profile (`fantom-07`). Repeatable. Default: every platform the published release has. A plugin with no build for a platform asked for is warned about (stderr and `report.json`); the library keeps the other builds and every Performance |
+| `--unlocked` | Write the converted items as a folder (`DIR/library/`) for the user's own storage, with no library archive |
 | `--out DIR` | Output folder (required) |
 | `--name NAME` | The library's name (default "Converted Performances") |
 | `--waves DIR` | Preset waveforms: a *wave provider* (below) |
