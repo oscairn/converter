@@ -5,7 +5,7 @@ import shutil
 import sys
 
 from . import Target, register
-from .. import clapinfo, fm2, pcm, performance, published, va
+from .. import clapinfo, fm2, oscairn, pcm, performance, published, va
 
 PLUGIN_FILES = performance.PLUGIN_FILES
 CLAP_DIRS = ["~/Library/Audio/Plug-Ins/CLAP", "/Library/Audio/Plug-Ins/CLAP", "~/.clap", "/usr/lib/clap", "/usr/local/lib/clap"]
@@ -63,13 +63,13 @@ def add_flags(c):
     c.add_argument("--device", action="append", default=[], metavar="PLATFORM",
                    help="a platform whose plugin builds the library names and (with --pack-published) carries: linux-arm64, "
                         "linux-x86_64, macos-arm64, macos-x86_64, windows-x86_64, or a device profile (fantom-07). Repeatable. "
-                        "Default: every platform the published release has. A plugin with no build for a platform asked for is "
+                        "Default: this machine's platform. A plugin with no build for a platform asked for is "
                         "warned about; the library keeps the other builds and every Performance")
     c.add_argument("--published", action="store_true",
                    help="(the default) name each plugin's published, signed release from the package repository by "
                         "ID and version: the newest the converter supports, or the one --plugin-version pins")
     c.add_argument("--pack-published", action="store_true",
-                   help="as --published, and carry every platform's published, signed build in the archive")
+                   help="as --published, and carry the published, signed build of each platform --device names (default: this machine's) in the archive")
     c.add_argument("--no-carry", action="append", default=[], metavar="PACKAGE",
                    help="with --pack-published: leave this package's builds out of the archive and name its plugins as "
                         "--published does, for the device to take from its repository (repeatable)")
@@ -147,7 +147,14 @@ DEVICES = {"fantom-07": "linux-arm64"}  # device profile -> its platform
 
 
 def platforms(devices):
-    """The platforms --device names, in order and once each (a device profile as its platform); None when none is given."""
+    """The platforms --device names, in order and once each (a device profile as its platform); without --device, this
+    machine's platform, which must have an Oscairn name."""
+    if not devices:
+        here = oscairn._platform()
+        if here not in PLATFORMS:
+            raise SystemExit(f"this machine's platform ({here}) has no Oscairn name ({', '.join(PLATFORMS)}); "
+                             "name the platforms the library is for with --device")
+        return [here]
     out = []
     for d in devices:
         p = DEVICES.get(d, d)
@@ -155,7 +162,7 @@ def platforms(devices):
             raise SystemExit(f"--device {d!r} is neither a platform ({', '.join(PLATFORMS)}) nor a device profile ({', '.join(DEVICES)})")
         if p not in out:
             out.append(p)
-    return out or None
+    return out
 
 
 class OscairnTarget(Target):

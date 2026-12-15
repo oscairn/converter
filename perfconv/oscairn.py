@@ -11,7 +11,6 @@ import os
 import platform
 import re
 import shutil
-import sys
 import zipfile
 
 PERFORMANCE_VERSION = 13
@@ -290,7 +289,7 @@ def _in_order(paths):
 
 def _platform():
     """This device's platform as Oscairn names it (macos-arm64, linux-x86_64 ...)."""
-    system = {"darwin": "macos", "win32": "windows"}.get(sys.platform, "linux")
+    system = {"Darwin": "macos", "Windows": "windows"}.get(platform.system(), platform.system().lower())
     machine = {"aarch64": "arm64", "amd64": "x86_64"}.get(platform.machine().lower(), platform.machine().lower())
     return f"{system}-{machine}"
 

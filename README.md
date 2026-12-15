@@ -71,7 +71,7 @@ user performances; any `.pfm` files or folders of them work too. Options:
 | `--from SOURCE` | The source instrument and format (default `yamaha-montage-m`; `yamaha-modx-m` is the same reader) |
 | `--content SELECTOR` | What to convert, repeatable: `user` (the default), `preset`, `all`, a `.pfm` file or a folder of them. Library and user files (`.Y2L`, `.Y2U`, `.X8L`, `.X8U`) and favorites are refused as not supported yet |
 | `--esp PATH` | The Expanded Softsynth Plugin (its `.component` bundle, a folder holding one, or its installer `.pkg`, unpacked to a temporary folder with `pkgutil`), read in place and never copied: the factory performances, factory arpeggios and `--liveset-factory` come from it. Default: the installed one. The report names its version and SHA-256 |
-| `--device PLATFORM` | A platform whose plugin builds the library names and (with `--pack-published`) carries: `linux-arm64`, `linux-x86_64`, `macos-arm64`, `macos-x86_64`, `windows-x86_64` or a device profile (`fantom-07`). Repeatable. Default: every platform the published release has. A plugin with no build for a platform asked for is warned about (stderr and `report.json`); the library keeps the other builds and every Performance |
+| `--device PLATFORM` | A platform whose plugin builds the library names and (with `--pack-published`) carries: `linux-arm64`, `linux-x86_64`, `macos-arm64`, `macos-x86_64`, `windows-x86_64` or a device profile (`fantom-07`). Repeatable. Default: this machine's platform (a machine without an Oscairn platform name is refused). A plugin with no build for a platform asked for is warned about (stderr and `report.json`); the library keeps the other builds and every Performance |
 | `--unlocked` | The same archive; `report.json` says to install it as the user's own items (`library.install` with `asLibrary` false) instead of as a locked library (`asLibrary` true, the default) |
 | `--out DIR` | Output folder (required) |
 | `--name NAME` | The library's name (default "Converted Performances") |
@@ -80,7 +80,7 @@ user performances; any `.pfm` files or folders of them work too. Options:
 | `--wave-index FILE` | A wave index for any Wave Select, libraries included (below); repeatable |
 | `--user-content [DIR]` | Read user and library waveforms from the instrument plugin's content folder (its default macOS folder if none given) into `DIR/userwaves` and use them; 16-bit linear samples only, compressed ones are reported |
 | `--published` | The default: each plugin is the published, signed release from the package repository, named by plugin ID and version ([Plugins](#plugins)) |
-| `--pack-published` | As `--published`, and the archive carries every platform's published build of each plugin used, with its publisher's signatures, for offline installs |
+| `--pack-published` | As `--published`, and the archive carries the published build of each plugin used for each platform `--device` names (default: this machine's), with its publisher's signatures, for offline installs |
 | `--no-carry PACKAGE` | With `--pack-published`: leave this package's builds (and its license texts) out of the archive; its plugins are named exactly as `--published` names them (nodes, lock, repository hints), for the device to take from its repository (repeatable) |
 | `--plugin-version ID=VERSION` | Pin a plugin's published version (repeatable; the plugin's own version, such as `org.oscairn.effects.reverb=0.6.1`). With local builds: the version of one not found or not loadable here |
 | `--pin-newest` | With `--published`: every plugin takes the newest stable published version, whatever its series (`--plugin-version` still pins one). To re-issue a library on newer plugins: the library's ID comes from `--name` alone, so converting again with the same `--name` gives the same ID, and the host replaces that library's items that differ ([RFC 0043](https://github.com/oscairn/oscairn/blob/main/docs/rfcs/0043-moving-sounds-to-newer-plugin-versions.md#locked-library-items)). A library archive has no version of its own: the host reads one only from a repository's index |
@@ -165,7 +165,7 @@ this machine's platform, downloaded to the cache, checked and loaded in a child 
   missing one from its repositories (its `docs/library-archive.md`, "Package dependencies"). The run
   prints them too (`package: org.oscairn.fm 0.6.0 from ...`, also in `report.json`'s `packages`).
 - **Packed** (`--pack-published`): `pluginRepositories` as above, and each plugin's published
-  builds, for every platform published for that version, at their published paths with their
+  builds, for each platform `--device` names (default: this machine's), at their published paths with their
   publisher's signatures, and each package's license texts and source under
   `Licenses/<package ID>/`. Installing it puts them
   into the plugin store, trusted wherever the publisher is. A library archive cannot carry an

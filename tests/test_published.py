@@ -193,7 +193,7 @@ class Published(unittest.TestCase):
             self.repository(root_key=published.OFFICIAL_ROOT_KEY)
 
     def test_nodes_name_the_published_release_by_id_and_version(self):
-        out = self.convert(fx.part(2, "FM"))
+        out = self.convert(fx.part(2, "FM"), args=("--device", "macos-arm64", "--device", "linux-arm64"))
         _, manifest, doc = self.archive(out)
         fm = [n["plugin"] for n in doc["nodes"] if n["plugin"]["id"] == "org.oscairn.fm"]
         self.assertEqual(fm, [{"format": "clap", "id": "org.oscairn.fm", "version": "0.6.1", "pathHint": "oscairn-fm.clap"}])
@@ -219,7 +219,8 @@ class Published(unittest.TestCase):
                     {"id": "org.oscairn.effects", "version": "0.3.8"}, {"id": "org.oscairn.fm", "version": "0.6.1"}]})
 
     def test_pack_published_carries_every_platform_s_signed_build(self):
-        z, manifest, doc = self.archive(self.convert(fx.part(2, "FM"), args=("--pack-published",)))
+        args = ("--pack-published", "--device", "macos-arm64", "--device", "linux-arm64")
+        z, manifest, doc = self.archive(self.convert(fx.part(2, "FM"), args=args))
         fm = next(p for p in manifest["plugins"] if p["id"] == "org.oscairn.fm")
         self.assertEqual(sorted(b["platform"] for b in fm["builds"]), ["linux-arm64", "macos-arm64"])
         key = None
