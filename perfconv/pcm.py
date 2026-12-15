@@ -259,7 +259,7 @@ def drop(snd, indices):
 
 def fix(snd, gaps):
     """Neutralises what the engine reports as not covered, nearest sound first, and notes on each gap what was done
-    ("fix", "status"): a filter type it does not build plays as type 0 when it is a low-pass type (LOW_PASS), else thru;
+    ("fix", "status"): a filter type it does not build plays as type 0 when it is a low-pass type (LOW_PASS), else thru; the element EQ with filter type 21 is left out (flat gains);
     a box is left out; Legato elements play as Normal, of Cycle and Random elements the first of each element group
     plays, A.SW Off elements play as Normal and A.SW 1/2 On elements are left out (the switches rest off); a part LFO destination slot it does not move gets depth 0 and loses the boxes on its depth; a region gap (a note
     starting more regions than the engine allows) leaves out the last element; any other value goes to the engine's default."""
@@ -272,6 +272,9 @@ def fix(snd, gaps):
         if pid == "fil_type":
             snd["elements"][e]["fil_type"] = 0 if value in LOW_PASS else 18
             g["fix"], g["status"] = ("played as type 0 (low-pass)", APPROXIMATED) if value in LOW_PASS else ("played through (type 18)", DROPPED)
+        elif pid == "eq_type":  # a newer engine builds filter type 21 but not with the element EQ: flat gains leave the EQ out
+            snd["elements"][e].update(eq_gain1=ELEMENT["eq_gain1"][3], eq_gain2=ELEMENT["eq_gain2"][3])
+            g["fix"], g["status"] = "the element EQ left out (flat gains); the filter plays as set", DROPPED
         elif box:
             for k in [k for k in snd["part"] if k.startswith(box[0])]:
                 del snd["part"][k]
