@@ -53,8 +53,9 @@ def build_parser(source, target=None):
     c.add_argument("--out", required=True, help="output folder (created; never inside this repository)")
     c.add_argument("--name", default="Converted Performances", help="the library's name")
     c.add_argument("--unlocked", action="store_true",
-                   help="write the converted items as a folder to copy into the user's own storage (DIR/library/) instead of a "
-                        "library archive (.olib), which installs as a locked library")
+                   help="the same archive (.olib); only the report's install instructions change: install it as the user's own items "
+                        "(library.install with asLibrary false: each item is copied into the user's storage under a new id) instead of "
+                        "as a locked library (asLibrary true, the default)")
     c.add_argument("--no-archive", action="store_true", help="write the library folder only")
     c.add_argument("--limit", type=int, help="convert at most this many performances")
     target.add_flags(c)
@@ -118,8 +119,6 @@ def _main(argv=None):
     target.check(args, c)
     options = target.options(args)
     args.content = [*args.content, *args.inputs]
-    if args.unlocked:
-        args.no_archive = True
     out = os.path.abspath(args.out)
     staging = os.path.join(out, "library")
     prep = source.prepare(args, out, staging, target)
@@ -204,6 +203,7 @@ def _convert(args, prep, tgt, options, out, staging, command, source):
     s = report.summary(reports)
     with open(os.path.join(out, "report.json"), "w") as f:
         json.dump({"command": command, "source": source.name, "reference": prep.reference, "devices": args.device or None,
+                   "install": {"asLibrary": not args.unlocked},
                    "warnings": [*prep.warnings, *getattr(plugins, "warnings", [])],
                    "summary": s, "packages": plugins.packages(), "setlists": slot_reports, "performances": [r.to_json() for r in reports]}, f,
                   indent=1, ensure_ascii=False)

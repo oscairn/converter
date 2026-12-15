@@ -79,7 +79,7 @@ The shared flags and the Oscairn target's (engines, plugins, packaging).
 | `--sample-engine` | no | `pcm` (one of pcm, sfizz) | what an AWM2 or drum Part becomes: org.oscairn.sampler (pcm, the default), best effort: what the engine does not cover is left out and listed in the report (pcm_blocked), a Part it cannot play is muted (pcm_unplayable); or Oscairn Sampler (sfizz) |
 | `--sample-library` | no |  | make sample Parts' samples assets of a local asset library with this ID, written to DIR/sample-library/ for packing as an asset package; the archive does not carry them |
 | `--samplepack` | no |  | samplepack's command-line tool, for the sample engine's packs (default: $PERFCONV_SAMPLEPACK, or samplepack on the PATH) |
-| `--unlocked` | no |  | write the converted items as a folder to copy into the user's own storage (DIR/library/) instead of a library archive (.olib), which installs as a locked library |
+| `--unlocked` | no |  | the same archive (.olib); only the report's install instructions change: install it as the user's own items (library.install with asLibrary false: each item is copied into the user's storage under a new id) instead of as a locked library (asLibrary true, the default) |
 | `--va-coverage` | no |  | the engine's own coverage report for va: its vcbench, built from the source of the pinned Oscairn VA (default: $PERFCONV_VCBENCH, or vcbench on the PATH) |
 | `INPUT... (the old form of --content)` | no |  | the old form of --content: the same selectors, as positional arguments |
 

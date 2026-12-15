@@ -161,11 +161,15 @@ class Devices(Base):
 
 
 class Output(Base):
-    def test_unlocked_writes_the_items_and_no_archive(self):
+    def test_unlocked_writes_the_same_archive_and_only_the_report_says_to_install_it_as_the_user_s_own(self):
         self.pfm(self.src)
-        self.assertEqual(self.run_cli(self.src, "--unlocked"), 0)
-        self.assertFalse([f for f in os.listdir(self.out) if f.endswith(".olib")])
-        self.assertTrue(os.listdir(os.path.join(self.out, "library", "Performances")))
+        archives = []
+        for args in ((), ("--unlocked",)):
+            self.assertEqual(self.run_cli(self.src, *args, out="u" + str(len(args))), 0)
+            with open(os.path.join(self.out, "Converted Performances.olib"), "rb") as f:
+                archives.append(f.read())
+            self.assertEqual(self.report()["install"], {"asLibrary": not args})
+        self.assertEqual(archives[0], archives[1])
 
     def test_the_report_records_the_full_command_line(self):
         self.pfm(self.src)

@@ -72,7 +72,7 @@ user performances; any `.pfm` files or folders of them work too. Options:
 | `--content SELECTOR` | What to convert, repeatable: `user` (the default), `preset`, `all`, a `.pfm` file or a folder of them. Library and user files (`.Y2L`, `.Y2U`, `.X8L`, `.X8U`) and favorites are refused as not supported yet |
 | `--esp PATH` | The Expanded Softsynth Plugin (its `.component` bundle, a folder holding one, or its installer `.pkg`, unpacked to a temporary folder with `pkgutil`), read in place and never copied: the factory performances, factory arpeggios and `--liveset-factory` come from it. Default: the installed one. The report names its version and SHA-256 |
 | `--device PLATFORM` | A platform whose plugin builds the library names and (with `--pack-published`) carries: `linux-arm64`, `linux-x86_64`, `macos-arm64`, `macos-x86_64`, `windows-x86_64` or a device profile (`fantom-07`). Repeatable. Default: every platform the published release has. A plugin with no build for a platform asked for is warned about (stderr and `report.json`); the library keeps the other builds and every Performance |
-| `--unlocked` | Write the converted items as a folder (`DIR/library/`) for the user's own storage, with no library archive |
+| `--unlocked` | The same archive; `report.json` says to install it as the user's own items (`library.install` with `asLibrary` false) instead of as a locked library (`asLibrary` true, the default) |
 | `--out DIR` | Output folder (required) |
 | `--name NAME` | The library's name (default "Converted Performances") |
 | `--waves DIR` | Preset waveforms: a *wave provider* (below) |
