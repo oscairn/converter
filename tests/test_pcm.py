@@ -334,6 +334,17 @@ class Choice(Base):
         self.assertEqual(items, {("dropped", "pcm", "Scaling Pan Depth"): "not in the engine's sound format; left out",
                                  ("approximated", "pcm.el[1]", "fil_type"): "filter types other than 0; played as type 0 (low-pass)"})
 
+    def test_an_engine_that_does_not_build_the_element_eq_with_filter_type_21_plays_the_filter_without_it(self):
+        eq = {"EQ Type": 0, "EQ 1 Gain": 70, "EQ 2 Gain": 58}
+        seen = []
+        rep, ns, _, _ = self.convert(self.part(filter={"Filter Type": 21, **eq}), coverage=lambda t, st: seen.append(t) or (
+            [{"param": "eq_type", "value": 0, "why": "the element EQ with filter type 21 is not built", "element": 0}] if "eq_gain1=70" in t else []))
+        self.assertIn("fil_type=21", seen[1])
+        self.assertNotIn("eq_gain", seen[1])
+        self.assertEqual([(b["param"], b["status"], b["fix"]) for b in rep.parts[0]["pcm_blocked"]],
+                         [("eq_type", "dropped", "the element EQ left out (flat gains); the filter plays as set")])
+        self.assertEqual(rep.parts[0]["target"], "Oscairn Sampler")
+
     def test_a_sound_the_engine_refuses_is_a_converter_bug(self):
         with self.assertRaisesRegex(RuntimeError, "does not take the converter's sound"):
             self.convert(self.part(), coverage=lambda t, st: [{"param": "sound", "value": None, "why": "line 2: bad value"}])
@@ -617,6 +628,14 @@ class TheEngine(Base):
         rep, ns, _, _ = self.convert(self.part(filter={"Filter Type": 13}), coverage=cov)  # DualLPF: still not built by 0.9.4
         self.assertEqual([(b["param"], b["value"], b["fix"]) for b in rep.parts[0]["pcm_blocked"]], [("fil_type", 13, "played as type 0 (low-pass)")])
         self.assertEqual(ns.plugin_id, pcm.PLUGIN_ID)
+
+    def test_filter_type_21_with_the_element_eq_is_taken_with_the_eq_left_out(self):
+        cov = pcm.Coverage(os.environ["PCBENCH"])
+        for eq in ({"EQ Type": 0, "EQ 1 Gain": 70, "EQ 2 Gain": 58}, {"EQ Type": 1, "EQ 1 Gain": 70, "EQ Q": 8}):  # 2-band, parametric
+            with self.subTest(eq=eq):
+                rep, ns, _, _ = self.convert(self.part(filter={"Filter Type": 21, **eq}), coverage=cov)
+                self.assertEqual(ns.plugin_id, pcm.PLUGIN_ID)
+                self.assertEqual([(b["param"], b["status"]) for b in rep.parts[0]["pcm_blocked"]], [("eq_type", "dropped")])
 
     def test_0_7_0_covers_filter_type_3_at_a_low_resonance(self):
         rep, ns, _, _ = self.convert(self.part(filter={"Filter Type": 3, "Filter Resonance/ Width": 40}), coverage=pcm.Coverage(os.environ["PCBENCH"]))
