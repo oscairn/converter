@@ -24,6 +24,7 @@ import json
 import os
 import re
 import shutil
+import sys
 import urllib.request
 import zipfile
 
@@ -343,9 +344,11 @@ class Plugins(performance.Plugins):
     """performance.Plugins from a repository: each plugin's release chosen when a node first
     needs it (`pins`: {plugin ID: version})."""
 
-    def __init__(self, repository, pins=None, no_carry=(), newest=False):
+    def __init__(self, repository, pins=None, no_carry=(), newest=False, devices=None):
         super().__init__(packed=True)
         self.repository, self.pins, self.chosen, self.newest = repository, dict(pins or {}), {}, newest
+        self.devices = list(devices) if devices else None  # the platforms whose builds the library names and carries; None: all
+        self.warnings = []  # a plugin without a build for a device asked for
         self.no_carry = frozenset(no_carry)  # package IDs `packer` leaves out: named as when not carried
 
     def _need(self, plugin_id):
@@ -355,6 +358,8 @@ class Plugins(performance.Plugins):
         what = f"{plugin_id} {entry['version']} ({release.name})"
         builds = {}
         for b in entry.get("builds", []):
+            if self.devices and b["platform"] not in (*self.devices, oscairn._platform()):
+                continue  # a device not asked for: its build is neither fetched nor named (this one's is read for capabilities)
             piece = release.pieces.get(b["path"])
             if not piece or piece.get("platform") != b["platform"]:
                 raise Unavailable(f"{what}: its {b['platform']} build is not among its pieces")
@@ -368,6 +373,10 @@ class Plugins(performance.Plugins):
             if digest in self.repository.revoked["builds"]:
                 raise Unavailable(f"{what}: its {b['platform']} build was revoked: {self.repository.revoked['builds'][digest]}")
             builds[b["platform"]] = path
+        for d in self.devices or ():
+            if d not in builds:
+                self.warnings.append(f"{plugin_id} {entry['version']} has no {d} build; the library names and carries no {d} build of it")
+                print(f"warning: {self.warnings[-1]}", file=sys.stderr)
         here = oscairn._platform()
         if here not in builds:
             raise Unavailable(f"{what} has no {here} build to read its capabilities from (published: {', '.join(sorted(builds)) or 'none'})")
@@ -410,8 +419,12 @@ class Plugins(performance.Plugins):
             seen.add(pid)
             entry = self.chosen[pid].entry
             out += [{"format": "clap", "id": pid, "version": entry["version"], "platform": b["platform"], "sha256": b["sha256"]}
-                    for b in entry["builds"]]
+                    for b in self._named(self.chosen[pid])]
         return out
+
+    def _named(self, c):
+        """The builds of a chosen plugin the library names: every published one, or those of the devices asked for."""
+        return [b for b in c.entry["builds"] if not self.devices or b["platform"] in self.devices]
 
     def repositories(self, used):
         """The library manifest's `pluginRepositories`: for each CLAP plugin in `used` ({(format,
@@ -452,8 +465,8 @@ class Plugins(performance.Plugins):
             c = self.chosen.get(pid)
             if fmt != "clap" or not c or c.entry["version"] != version or c.package["id"] in self.no_carry:
                 continue
-            plugins.append(dict(c.entry))
-            for b in c.entry["builds"]:
+            plugins.append({**c.entry, "builds": self._named(c)} if self.devices else dict(c.entry))
+            for b in self._named(c):
                 files.update(self.repository.unpack(c.release, b["path"]))
             if "Licenses" in c.release.pieces:
                 for name, path in self.repository.unpack(c.release, "Licenses").items():
