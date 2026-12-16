@@ -386,6 +386,8 @@ class Plugins(performance.Plugins):
         self.versions[plugin_id], self.contexts[plugin_id] = entry["version"], declared[plugin_id]["contexts"]
         if declared[plugin_id].get("outputs") is not None:
             self.outputs[plugin_id] = declared[plugin_id]["outputs"]
+        if declared[plugin_id].get("params") is not None:
+            self.params[plugin_id] = set(declared[plugin_id]["params"])
         self.chosen[plugin_id] = Choice(package, version, release, entry, builds)
         return self.chosen[plugin_id]
 

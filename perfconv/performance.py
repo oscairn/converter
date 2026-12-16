@@ -21,11 +21,13 @@ class Plugins:
     version} as the builds declare them (cli reads them, perfconv/clapinfo.py). `packed`: the
     archive carries the builds, so a hint names only the bundle, never a folder on this machine.
     `contexts`: {plugin ID: whether its build hosts its own sound contexts}, as the builds declare it.
-    `outputs`: {plugin ID: its audio outputs}, as the builds declare them."""
+    `outputs`: {plugin ID: its audio outputs}, as the builds declare them.
+    `params`: {plugin ID: set of parameter IDs}, as the builds declare them."""
 
-    def __init__(self, paths=None, versions=None, packed=False, contexts=None, outputs=None):
+    def __init__(self, paths=None, versions=None, packed=False, contexts=None, outputs=None, params=None):
         self.paths, self.versions, self.packed, self.contexts = paths or {}, versions or {}, packed, contexts or {}
         self.outputs = outputs or {}
+        self.params = {k: set(v) for k, v in (params or {}).items()}
 
     def version(self, plugin_id):
         return self.versions.get(plugin_id, RELEASED.get(plugin_id, DEFAULT_VERSION))
@@ -68,13 +70,13 @@ class Plugins:
 
 DEFAULT_VERSION = "0.1.0"  # for an engine whose build is not here, or not loadable on this machine
 RELEASED = {anx.PLUGIN_ID: "0.2.0", awm2.PLUGIN_ID: "0.6.0", va.PLUGIN_ID: "0.13.0", pcm.PLUGIN_ID: "0.10.2",
-            fm2.PLUGIN_ID: "0.6.7",  # engines whose current release is past DEFAULT_VERSION
+            fm2.PLUGIN_ID: "0.6.8", arp.PLUGIN_ID: "0.2.0",  # engines whose current release is past DEFAULT_VERSION
             # the effect plugins as org.oscairn.effects 0.3.8 holds them
             effects.REVERB: "0.7.0", effects.EQ: "0.1.12", effects.DELAY: "0.2.10", effects.DYNAMICS: "0.3.4",
             effects.TREMOLO_ROTARY: "0.2.10", effects.CHORUS: "0.2.7", effects.AMP_CHAIN_PLUGIN: "0.2.5"}
 # The plugin versions whose formats the converter writes, by series (0.x: a new minor version may
 # change them): --published takes the newest published release in its plugin's series.
-SUPPORTED = {fmx.PLUGIN_ID: "0.5", anx.PLUGIN_ID: "0.4", awm2.PLUGIN_ID: "0.8", arp.PLUGIN_ID: "0.1", va.PLUGIN_ID: "0.13.0",
+SUPPORTED = {fmx.PLUGIN_ID: "0.5", anx.PLUGIN_ID: "0.4", awm2.PLUGIN_ID: "0.8", arp.PLUGIN_ID: "0.2", va.PLUGIN_ID: "0.13.0",
              pcm.PLUGIN_ID: "0.10.2", fm2.PLUGIN_ID: "0.6",
              effects.EQ: "0.1", effects.DELAY: "0.2", effects.DYNAMICS: effects.DYNAMICS_SERIES, effects.REVERB: "0.7",
              effects.TREMOLO_ROTARY: "0.2", effects.CHORUS: effects.CHORUS_SERIES,
@@ -531,7 +533,26 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
     if channel_pressure:
         doc["input"] = {"aftertouch": "channel"}
     doc["scenes"], doc["scene"] = perf_scenes, scene_select + 1 if perf_scenes else 0
+    for sdoc, _ in sounds:
+        _check_targets(sdoc, plugins)
+    _check_targets(doc, plugins)
     return rep, (doc, states), sounds, assets
+
+
+def _check_targets(doc, plugins):
+    """Refuse a control targeting a plugin parameter that the chosen build does not declare."""
+    nodes = {n["key"]: n["plugin"] for n in doc["nodes"]}
+    for c in doc.get("controls", ()):
+        for t in c.get("targets", ()):
+            if t.get("kind") != "parameter":
+                continue
+            plugin = nodes.get(t["node"])
+            if not plugin:
+                continue
+            known = plugins.params.get(plugin["id"])
+            if known is not None and t["param"] not in known:
+                raise ValueError(f"control {c['name']!r} targets {plugin['id']} {plugin['version']} parameter {t['param']}, "
+                                 f"which that build does not declare")
 
 
 def _unique(base, among):

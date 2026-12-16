@@ -298,6 +298,15 @@ static bool port_get(const P *p, uint32_t i, bool input, I *info) {
     memset(info, 0, sizeof *info); info->id = i; info->flags = i == 0; info->channel_count = 2; return true; }
 static const void *audio_ports[2] = {(void *)port_count, (void *)port_get};
 #endif
+#ifdef PARAMS
+typedef struct { uint32_t id, flags; void *cookie; char name[256]; char module[1024]; double lo, hi, def; } PI;
+static const uint32_t param_ids[] = {PARAMS};
+static uint32_t param_count(const P *p) { return (uint32_t)(sizeof param_ids / sizeof param_ids[0]); }
+static bool param_get(const P *p, uint32_t i, PI *info) {
+    if (i >= param_count(p)) return false;
+    memset(info, 0, sizeof *info); info->id = param_ids[i]; return true; }
+static const void *params_ext[2] = {(void *)param_count, (void *)param_get};
+#endif
 static bool plugin_init(const P *p) { return true; }
 static void destroy(const P *p) {}
 static const void *get_extension(const P *p, const char *id) {
@@ -306,6 +315,9 @@ static const void *get_extension(const P *p, const char *id) {
 #endif
 #ifdef BUSES
     if (strcmp(id, "clap.audio-ports") == 0) return audio_ports;
+#endif
+#ifdef PARAMS
+    if (strcmp(id, "clap.params") == 0) return params_ext;
 #endif
     return 0;
 }
@@ -383,6 +395,23 @@ class Versions(Cli):
                     doc = json.loads(z.read(item))
                 node = next(n for n in doc["nodes"] if n["plugin"]["id"] == "org.oscairn.fm-dexed")
                 self.assertEqual(node["outputs"], outputs)
+
+    @unittest.skipUnless(shutil.which("cc"), "needs a C compiler")
+    def test_builds_declare_their_parameter_ids(self):
+        d = os.path.join(self.tmp.name, "builds")
+        build_fake_clap(d, "none.clap")
+        build_fake_clap(d, "some.clap", "PARAMS=1,42,49")
+        self.assertIsNone(clapinfo.descriptors(os.path.join(d, "none.clap"))["org.oscairn.fm-dexed"]["params"])
+        self.assertEqual(clapinfo.descriptors(os.path.join(d, "some.clap"))["org.oscairn.fm-dexed"]["params"], [1, 42, 49])
+
+    def test_a_control_targeting_an_undeclared_parameter_is_refused(self):
+        from perfconv import performance
+        doc = {"nodes": [{"key": "node-1", "plugin": {"id": "org.oscairn.arpeggiator", "version": "0.1.9"}}],
+               "controls": [{"id": 1, "name": "Arpeggio", "targets": [{"kind": "parameter", "node": "node-1", "param": 49}]}]}
+        performance._check_targets(doc, performance.Plugins(params={"org.oscairn.arpeggiator": [0, 1, 49]}))
+        performance._check_targets(doc, performance.Plugins())  # no params probed: allowed
+        with self.assertRaisesRegex(ValueError, "org.oscairn.arpeggiator 0.1.9 parameter 49"):
+            performance._check_targets(doc, performance.Plugins(params={"org.oscairn.arpeggiator": [0, 1, 48]}))
 
     @unittest.skipUnless(shutil.which("cc"), "needs a C compiler")
     def test_a_build_that_writes_to_stdout_or_exits_is_read_or_given_up(self):
