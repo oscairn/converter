@@ -6,8 +6,8 @@ the kinds converted:
 * Mixing: each Part's level, pan and mute (scope `mix` and `mutes`), its level from the scene's
   Part Volume, Dry Level and Pan by the same laws as the Part's own (perfconv/levels.py), with the
   Part's controller boxes at rest; its sends into built buses.
-* Arpeggio: the arpeggiator's Slot (the scene's Arpeggio Select) and Switch (the Part's switch
-  and the scene's Arpeggio Master Switch), as parameters.
+* Arpeggio: the arpeggiator's Slot (the scene's Arpeggio Select) and Switch (the Part's switch), as
+  parameters, and the scene's Arpeggio Master Switch as the value of the Performance's arpeggio switch control.
 * Arp/MS FX: the arpeggiator's Swing, Unit Multiply, Gate Rate and Velocity Rate, the Part's and
   the Performance's scene values summed as the Part's own are.
 * Super Knob: the Super Knob control's value.
@@ -36,11 +36,11 @@ COMMON_KEYS = {"arp": ("Scene Arpeggio Select",), "sk": ("Scene Super Knob Value
                "fx": ("Swing", "Unit Multiply", "Arpeggio Gate Time Rate Offset", "Arpeggio Velocity Rate Offset")}
 
 
-def convert(sec, c, master, parts, buses, super_knob):
+def convert(sec, c, master, parts, buses, super_knob, arp_control=None):
     """`parts`: per Part {"id", "sec", "scenes" (its 8 raw scene blocks), "offset" (its controller boxes' Part Volume offset at rest), "arp" (the arpeggiator's node key
     or None), "arp_switch", "inputs" (its note wires from the input)}. `buses`: {"reverb"/"variation": bus part ID}
     for built buses.
-    `super_knob`: the Super Knob control's ID or None. `master`: the Performance's (level, pan).
+    `super_knob`: the Super Knob control's ID or None. `arp_control`: the ID of the Performance's arpeggio switch control or None. `master`: the Performance's (level, pan).
     Returns the scenes."""
     s1 = [Block(sec, "common.scene1", s["s1"], f"common.scene[{i + 1}]") for i, s in enumerate(c["scenes"])]
     s2 = [Block(sec, "common.scene2", s["s2"], f"common.scene[{i + 1}]") for i, s in enumerate(c["scenes"])]
@@ -80,9 +80,10 @@ def convert(sec, c, master, parts, buses, super_knob):
             scene["scope"].append("parameters")
             for p in parts:
                 if p["arp"]:
-                    switch = int(bool(p["arp_switch"] and a["Scene Arpeggio Master Switch"]))
                     scene["values"] += [{"node": p["arp"], "param": arp.PARAMS["Slot"], "value": max(0, min(7, b["Scene Arpeggio Select"]))},
-                                        {"node": p["arp"], "param": arp.PARAMS["Switch"], "value": switch}]
+                                        {"node": p["arp"], "param": arp.PARAMS["Switch"], "value": int(bool(p["arp_switch"]))}]
+            if arp_control:
+                scene["controls"].append({"control": arp_control, "value": float(a["Scene Arpeggio Master Switch"])})
         if on["fx"]:
             if "parameters" not in scene["scope"]:
                 scene["scope"].append("parameters")
@@ -91,7 +92,7 @@ def convert(sec, c, master, parts, buses, super_knob):
                     continue
                 v = pb[i]
                 unit = v["Arp Unit Multiply"]
-                vals = {"Swing": (v["Swing"] - 128 + b["Swing"] - 128, -120, 120),
+                vals = {"Swing": (v["Swing"] - 128 + b["Swing"] - 128, -240, 240),
                         "Unit Multiply": (b["Unit Multiply"] if unit == 10 else unit, 0, 10),
                         "Gate Rate": (v["Arp Gate Time Rate"] + b["Arpeggio Gate Time Rate Offset"] - 128, 0, 200),
                         "Velocity Rate": (v["Arp Velocity Rate"] + b["Arpeggio Velocity Rate Offset"] - 128, 0, 200)}
@@ -119,9 +120,11 @@ def convert(sec, c, master, parts, buses, super_knob):
                 scene["scope"].append("parameters")
             scene["controls"].append({"control": super_knob, "value": b["Scene Super Knob Value"] / 1023})
         # values of kinds this scene does not memorize, or not converted (reported above), do nothing
-        for blk, keys in [(b, COMMON_KEYS)] + [(pb[i], PART_KEYS) for pb in pblocks]:
+        # the arpeggio kinds act on arpeggiators only: with none in the Performance (or the Part), they do nothing either
+        moot = {"arp": not any(p["arp"] for p in parts), "fx": not any(p["arp"] for p in parts)}
+        for blk, keys, owner in [(b, COMMON_KEYS, None)] + [(pb[i], PART_KEYS, p) for pb, p in zip(pblocks, parts)]:
             for kind, names in keys.items():
-                if not on.get(kind):
+                if not on.get(kind) or (kind in moot and (moot[kind] if owner is None else not owner["arp"])):
                     for k in names:
                         blk.skip(k)
             for k in list(blk.values):

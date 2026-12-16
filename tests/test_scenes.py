@@ -75,7 +75,24 @@ class Scenes(unittest.TestCase):
         vals = lambda s: {(v["node"], v["param"]): v["value"] for v in doc["scenes"][s]["values"]}  # noqa: E731
         self.assertEqual(doc["scenes"][0]["scope"], ["parameters"])
         self.assertEqual(vals(0), {(node, arp.PARAMS["Slot"]): 2, (node, arp.PARAMS["Switch"]): 1})
-        self.assertEqual(vals(4)[(node, arp.PARAMS["Switch"])], 0)
+        self.assertEqual(vals(4)[(node, arp.PARAMS["Switch"])], 1)  # the Part's own switch: the master switch is the control's
+        ctl = next(x["id"] for x in doc["controls"] if x["name"] == "Arpeggio")
+        self.assertEqual(doc["scenes"][0]["controls"], [{"control": ctl, "value": 1.0}])
+        self.assertEqual(doc["scenes"][4]["controls"], [{"control": ctl, "value": 0.0}])
+
+    def test_arpeggio_scene_values_with_no_arpeggiator_are_not_reported(self):
+        for arp_number in (0, 7):  # a Part with no arpeggio, then one with
+            p = fx.part(2, "Lead")
+            fx.set_values(p, ("arp",), "part.arp", _={"Arp 1 Number": arp_number})
+            perf = fx.performance(p)
+            scene(perf, 0, s1={"Scene Arpeggio Memorize Switch": 1, "Scene Arp/MS FX Memorize Switch": 1},
+                  s2={"Scene Arpeggio Select": 2, "Arpeggio Velocity Rate Offset": 128 + 28, "Arpeggio Gate Time Rate Offset": 128 + 5})
+            fx.set_values(p, ("scenes", 0), "part.scene", _={"Swing": 140})
+            rep, doc = self.convert(perf)
+            left = [i["param"] for part in rep.parts for i in part["items"]] + [i["param"] for i in rep.items]
+            for name in ("Scene Arpeggio Select", "Arpeggio Velocity Rate Offset", "Arpeggio Gate Time Rate Offset"):
+                self.assertEqual(name in left, False, (arp_number, name))
+            self.assertEqual(any(v["param"] == arp.PARAMS["Slot"] for v in doc["scenes"][0]["values"]), bool(arp_number))
 
     def arp_chain(self, switch, master, scene_on=False, option=True, engine=2):
         p = fx.part(engine, "Lead")
