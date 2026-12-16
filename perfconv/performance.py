@@ -67,14 +67,14 @@ class Plugins:
 
 
 DEFAULT_VERSION = "0.1.0"  # for an engine whose build is not here, or not loadable on this machine
-RELEASED = {anx.PLUGIN_ID: "0.2.0", awm2.PLUGIN_ID: "0.6.0", va.PLUGIN_ID: "0.11.6", pcm.PLUGIN_ID: "0.10.2",
+RELEASED = {anx.PLUGIN_ID: "0.2.0", awm2.PLUGIN_ID: "0.6.0", va.PLUGIN_ID: "0.13.0", pcm.PLUGIN_ID: "0.10.2",
             fm2.PLUGIN_ID: "0.6.6",  # engines whose current release is past DEFAULT_VERSION
             # the effect plugins as org.oscairn.effects 0.3.8 holds them
             effects.REVERB: "0.7.0", effects.EQ: "0.1.12", effects.DELAY: "0.2.10", effects.DYNAMICS: "0.3.4",
             effects.TREMOLO_ROTARY: "0.2.10", effects.CHORUS: "0.2.7", effects.AMP_CHAIN_PLUGIN: "0.2.5"}
 # The plugin versions whose formats the converter writes, by series (0.x: a new minor version may
 # change them): --published takes the newest published release in its plugin's series.
-SUPPORTED = {fmx.PLUGIN_ID: "0.5", anx.PLUGIN_ID: "0.4", awm2.PLUGIN_ID: "0.8", arp.PLUGIN_ID: "0.1", va.PLUGIN_ID: "0.11.6",
+SUPPORTED = {fmx.PLUGIN_ID: "0.5", anx.PLUGIN_ID: "0.4", awm2.PLUGIN_ID: "0.8", arp.PLUGIN_ID: "0.1", va.PLUGIN_ID: "0.13.0",
              pcm.PLUGIN_ID: "0.10.2", fm2.PLUGIN_ID: "0.6",
              effects.EQ: "0.1", effects.DELAY: "0.2", effects.DYNAMICS: effects.DYNAMICS_SERIES, effects.REVERB: "0.7",
              effects.TREMOLO_ROTARY: "0.2", effects.CHORUS: effects.CHORUS_SERIES,
@@ -307,7 +307,7 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
                             "what it measured (a decay box under 64 units releases the hold, a depth box leaves 256-288)", dst)
                 ribbon = boxes.controls["strip:1"]["value"] if "strip:1" in boxes.controls else 0.0  # the ribbon rests where its control does
                 pooled = plugins.pooled(va.PLUGIN_ID)  # else its contexts snapshot, one sound
-                ns = oscairn.NodeState(va.PLUGIN_ID, va.state(va_text, ribbon) if pooled else va.snapshot(va_text, pname, ribbon), pool=pooled, name=pname)
+                ns = oscairn.NodeState(va.PLUGIN_ID, va.state(va_text, ribbon, plugins.version(va.PLUGIN_ID)) if pooled else va.snapshot(va_text, pname, ribbon, plugins.version(va.PLUGIN_ID)), pool=pooled, name=pname)
                 plugin_id = va.PLUGIN_ID
             else:
                 # the Part's own offsets and the Performance's add unit for unit
