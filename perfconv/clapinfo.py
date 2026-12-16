@@ -1,6 +1,6 @@
 """The plugin IDs and versions a CLAP build declares, read from its plugin factory, whether each
-plugin hosts its own sound contexts (Oscairn's oscairn.sound-contexts/draft-5 with a capacity), and
-its audio outputs.
+plugin hosts its own sound contexts (Oscairn's oscairn.sound-contexts/draft-5 with a capacity),
+its audio outputs, and its parameter IDs (clap.params).
 
 Loading a build runs its code, so `descriptors` does it in a child process with a timeout and
 its output captured; `python3 perfconv/clapinfo.py BUILD` prints them as JSON.
@@ -36,6 +36,7 @@ _PLUGIN_EXT = ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_void_p, ctypes.c_char_p
 _CAPACITY = ctypes.CFUNCTYPE(ctypes.c_uint32, ctypes.c_void_p)
 SOUND_CONTEXTS = b"oscairn.sound-contexts/draft-5"
 AUDIO_PORTS = b"clap.audio-ports"
+PARAMS = b"clap.params"
 
 
 class _PortInfo(ctypes.Structure):  # clap_audio_port_info_t
@@ -43,8 +44,16 @@ class _PortInfo(ctypes.Structure):  # clap_audio_port_info_t
                 ("channel_count", ctypes.c_uint32), ("port_type", ctypes.c_char_p), ("in_place_pair", ctypes.c_uint32)]
 
 
+class _ParamInfo(ctypes.Structure):  # clap_param_info_t
+    _fields_ = [("id", ctypes.c_uint32), ("flags", ctypes.c_uint32), ("cookie", ctypes.c_void_p),
+                ("name", ctypes.c_char * 256), ("module", ctypes.c_char * 1024),
+                ("min_value", ctypes.c_double), ("max_value", ctypes.c_double), ("default_value", ctypes.c_double)]
+
+
 _PORT_COUNT = ctypes.CFUNCTYPE(ctypes.c_uint32, ctypes.c_void_p, ctypes.c_bool)
 _PORT_GET = ctypes.CFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_uint32, ctypes.c_bool, ctypes.POINTER(_PortInfo))
+_PARAM_COUNT = ctypes.CFUNCTYPE(ctypes.c_uint32, ctypes.c_void_p)
+_PARAM_INFO = ctypes.CFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_uint32, ctypes.POINTER(_ParamInfo))
 
 
 class _Host(ctypes.Structure):  # clap_host_t: offers no extensions, ignores requests
@@ -73,24 +82,39 @@ def _outputs(plugin, get_extension):
     return out
 
 
+def _params(plugin, get_extension):
+    """The parameter IDs after init, or None without the params extension."""
+    ext = get_extension(plugin, PARAMS)
+    if not ext:
+        return None
+    funcs = ctypes.cast(ext, ctypes.POINTER(ctypes.c_void_p))
+    out = []
+    for i in range(_PARAM_COUNT(funcs[0])(plugin)):
+        info = _ParamInfo()
+        if not _PARAM_INFO(funcs[1])(plugin, i, ctypes.byref(info)):
+            raise ValueError(f"parameter {i} cannot be read")
+        out.append(info.id)
+    return out
+
+
 def _probe(factory, plugin_id):
     """(whether the plugin offers oscairn.sound-contexts/draft-5 with a capacity, as Oscairn reads
-    it; its audio outputs, or None)."""
+    it; its audio outputs, or None; its parameter IDs, or None)."""
     funcs = ctypes.cast(factory, ctypes.POINTER(ctypes.c_void_p))
     if not funcs[2]:
-        return False, None
+        return False, None, None
     plugin = _CREATE(funcs[2])(factory, ctypes.addressof(_HOST), plugin_id)
     if not plugin:
-        return False, None
+        return False, None, None
     # clap_plugin_t: desc, plugin_data, init, destroy, ..., get_extension (10)
     pf = ctypes.cast(plugin, ctypes.POINTER(ctypes.c_void_p))
     try:
         if not _PLUGIN_CALL(pf[2])(plugin):
-            return False, None
+            return False, None, None
         get_extension = _PLUGIN_EXT(pf[10])
         ext = get_extension(plugin, SOUND_CONTEXTS)
         contexts = bool(ext) and _CAPACITY(ctypes.cast(ext, ctypes.POINTER(ctypes.c_void_p))[0])(plugin) > 0
-        return contexts, _outputs(plugin, get_extension)
+        return contexts, _outputs(plugin, get_extension), _params(plugin, get_extension)
     finally:
         _HOST_CALL(pf[3])(plugin)
 
@@ -107,7 +131,7 @@ def _binary(build):
 
 
 def read(build):
-    """{plugin ID: {"version", "contexts", "outputs"}} in this process (it runs the build's code)."""
+    """{plugin ID: {"version", "contexts", "outputs", "params"}} in this process (it runs the build's code)."""
     lib = ctypes.CDLL(_binary(build), mode=ctypes.RTLD_LOCAL)
     entry = _Entry.in_dll(lib, "clap_entry")
     if not entry.init(os.path.abspath(build).encode()):
@@ -122,9 +146,9 @@ def read(build):
         for i in range(count(factory)):
             d = get(factory, i)
             if d:
-                contexts, outputs = _probe(factory, d.contents.id)
+                contexts, outputs, params = _probe(factory, d.contents.id)
                 out[d.contents.id.decode()] = {"version": (d.contents.version_ or b"").decode(),
-                                               "contexts": contexts, "outputs": outputs}
+                                               "contexts": contexts, "outputs": outputs, "params": params}
         return out
     finally:
         entry.deinit()

@@ -20,7 +20,8 @@ def _rows(parser, own):
         default = "" if a.default in (None, [], False, argparse.SUPPRESS) else f"`{a.default}`"
         if a.choices and a.option_strings and a.dest != "source":
             default = f"{default} (one of {', '.join(map(str, a.choices))})".strip()
-        row = (flag, "yes" if a.required else "no", default, re.sub(r"\s+", " ", (a.help or "").replace("|", "\\|")).strip(), a.dest)
+        required = a.required and (bool(a.option_strings) or a.nargs not in (argparse.OPTIONAL, argparse.ZERO_OR_MORE))
+        row = (flag, "yes" if required else "no", default, re.sub(r"\s+", " ", (a.help or "").replace("|", "\\|")).strip(), a.dest)
         (mine if a.dest in own else shared).append(row)
     return mine, shared
 

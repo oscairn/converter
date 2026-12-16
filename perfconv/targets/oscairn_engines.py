@@ -23,9 +23,9 @@ def find_plugins(extra):
 
 def plugin_versions(found, overrides=()):
     """({plugin ID: version}, {plugin ID: hosts its own sound contexts}, {plugin ID: its audio
-    outputs}): what each found build declares (a build that does not declare the ID it was found
+    outputs}, {plugin ID: its parameter IDs}): what each found build declares (a build that does not declare the ID it was found
     for is dropped from `found`), then `ID=VERSION` overrides."""
-    versions, contexts, outputs, read = {}, {}, {}, {}
+    versions, contexts, outputs, params, read = {}, {}, {}, {}, {}
     for pid, build in list(found.items()):
         if build not in read:
             read[build] = clapinfo.descriptors(build)
@@ -39,8 +39,10 @@ def plugin_versions(found, overrides=()):
         versions[pid], contexts[pid] = declared[pid]["version"], declared[pid]["contexts"]
         if declared[pid].get("outputs") is not None:
             outputs[pid] = declared[pid]["outputs"]
+        if declared[pid].get("params") is not None:
+            params[pid] = set(declared[pid]["params"])
     versions.update(pins(overrides))
-    return versions, contexts, outputs
+    return versions, contexts, outputs, params
 
 
 def pins(overrides):
@@ -207,8 +209,8 @@ class OscairnTarget(Target):
         if args.plugin_dir or args.pack_plugins:
             print(LOCAL_WARNING, file=sys.stderr)
             found = find_plugins(args.plugin_dir)
-            versions, contexts, outputs = plugin_versions(found, args.plugin_version)
-            return performance.Plugins(found, versions, packed=args.pack_plugins, contexts=contexts, outputs=outputs)
+            versions, contexts, outputs, params = plugin_versions(found, args.plugin_version)
+            return performance.Plugins(found, versions, packed=args.pack_plugins, contexts=contexts, outputs=outputs, params=params)
         return published.Plugins(published.Repository(args.repository, args.repository_key, args.package_cache),
                                  pins(args.plugin_version), no_carry=args.no_carry, newest=args.pin_newest,
                                  devices=platforms(args.device))
