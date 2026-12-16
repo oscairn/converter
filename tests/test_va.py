@@ -91,13 +91,17 @@ class Forms(unittest.TestCase):
         for old in ("0.11.6", "0.12.1"):
             self.assertEqual(va.state("vcore-patch/1", version=old), plain)
             self.assertTrue(plain.endswith(b'" 0\n'))
-        new = va.state("vcore-patch/1", version="0.13.0")  # the model token follows the Output Bus
-        self.assertEqual(new, plain[:-1] + b" 1\n")
-        self.assertTrue(va.snapshot("vcore-patch/1", "x", version="0.13.0").split(b"\n")[1].endswith(b'" 0 1'))
+        for legacy in ("0.13.0", "0.14.0"):
+            self.assertEqual(va.state("vcore-patch/1", version=legacy), plain[:-1] + b" 1\n")
+            self.assertTrue(va.snapshot("vcore-patch/1", "x", version=legacy).split(b"\n")[1].endswith(b'" 0 1'))
+        new = va.state("vcore-patch/1", version="0.14.1")  # the model ID follows the Output Bus
+        self.assertEqual(new, plain[:-1] + b" org.oscairn.va.yamaha-an-x\n")
+        self.assertTrue(va.snapshot("vcore-patch/1", "x", version="0.14.1").split(b"\n")[1].endswith(b'" 0 org.oscairn.va.yamaha-an-x'))
         self.assertTrue(va.snapshot("vcore-patch/1", "x", version="0.12.1").split(b"\n")[1].endswith(b'" 0'))
 
     def test_a_converted_part_names_the_model_by_the_target_version(self):
-        for version, tail in (("0.12.1", b'" 0\n'), ("0.13.0", b'" 0 1\n')):
+        for version, tail in (("0.12.1", b'" 0\n'), ("0.13.0", b'" 0 1\n'), ("0.14.0", b'" 0 1\n'),
+                              ("0.14.1", b'" 0 org.oscairn.va.yamaha-an-x\n')):
             perf = pfm.write(fx.performance(analog()))
             plugins = performance.Plugins(versions={va.PLUGIN_ID: version}, contexts={va.PLUGIN_ID: False})
             _, (doc, states), _, _ = performance.convert(perf, "t.pfm", Waves(None, None, []), plugins, None, None,

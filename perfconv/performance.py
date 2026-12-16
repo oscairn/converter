@@ -272,7 +272,7 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
             for _, b in taken:
                 if fm2.source_param(b["Controller Set Source"]) is not None:
                     boxes.engine_target(b["Controller Set Source"], fm2.source_param(b["Controller Set Source"]))
-            ns = oscairn.NodeState(fm2.PLUGIN_ID, fm2.state(fm2_text, pname), pool=plugins.pooled(fm2.PLUGIN_ID), name=pname)
+            ns = oscairn.NodeState(fm2.PLUGIN_ID, fm2.state(fm2_text, pname, plugins.version(fm2.PLUGIN_ID)), pool=plugins.pooled(fm2.PLUGIN_ID), name=pname)
             plugin_id = fm2.PLUGIN_ID
         elif p["engine"] == 2:
             values = fmx.convert(p["fmx"], pb, sec, portamento_master, offsets, perf_shift)

@@ -40,6 +40,8 @@ PLUGIN_FILE = "oscairn-sampler.clap"
 CONTEXTS = 8  # the plugin's sound contexts: its snapshot has a line for each
 HEADER, SNAPSHOT = "oscairn-sampler-state 4", "oscairn-sampler-contexts/4"
 HEADER3, SNAPSHOT3 = "oscairn-sampler-state 3", "oscairn-sampler-contexts/3"  # 0.9.15 and before: no element levels
+MODELS_FROM = (0, 10, 3)  # the first Sampler release with models (asset-based models)
+MODEL_AWM2 = "org.oscairn.sampler.yamaha-awm2"  # the Yamaha AWM2 model ID (Models/*.json)
 ELEMENT_LEVELS = 32  # format 4 (0.9.16 on): Element 1-32 Level after the Output Bus, 0
 POLYPHONY = 64  # the shell's default
 DESTINATIONS = 11  # parameters 14-24, the box destinations: offsets, 0 here
@@ -519,10 +521,17 @@ def _shell(knobs, precision, ribbon=0.0, levels=ELEMENT_LEVELS):
     return " ".join(f"{struct.unpack('f', struct.pack('f', x))[0]:.{precision}g}" for x in vals)
 
 
+def _models(version):
+    """Whether a Sampler of this version has models, so the sound names its model (the Yamaha AWM2 one: these are AWM2
+    Parts); an older Sampler reads no model token, and the sound is what it played before."""
+    return tuple(int(x) for x in version.split(".")) >= MODELS_FROM
+
+
 def _patch(snd, precision, ribbon, version):
     knobs = [snd["part"][f"knob{n}"] for n in range(1, 9)]
+    tail = f" model={MODEL_AWM2}" if _models(version) else ""
     return f'{_shell(knobs, precision, ribbon, ELEMENT_LEVELS if _v4(version) else 0)} {oscairn._quoted(snd["library"])} {oscairn._quoted(snd["path"])} ' + \
-        base64.b64encode(snd["blob"]).decode()
+        base64.b64encode(snd["blob"]).decode() + tail
 
 
 def state(snd, ribbon=0.0, version="0.10.2"):

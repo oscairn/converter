@@ -29,8 +29,10 @@ PLUGIN_ID = "org.oscairn.va"
 PLUGIN_FILE = "oscairn-va.clap"
 CONTEXTS = 8  # the plugin's sound contexts: its snapshot has a line for each
 HEADER, SNAPSHOT = "oscairn-va-state 5", "oscairn-va-contexts/5"
-MODELS_FROM = (0, 13, 0)  # the first VA release with models (docs/models.md): placeholder until that release is numbered
-MODEL_AN_X = 1  # the Yamaha AN-X model (the Model parameter, id 67): the reference's 17 Hz high-pass on every sound and its polarity
+MODELS_FROM = (0, 13, 0)  # the first VA release with models (0.13.0/0.14.0 numeric model index)
+MODEL_IDS_FROM = (0, 14, 1)  # the first VA release with string model IDs (asset-based models)
+MODEL_AN_X = "org.oscairn.va.yamaha-an-x"  # the Yamaha AN-X model ID (Models/*.json)
+MODEL_AN_X_LEGACY = 1  # 0.13.0/0.14.0 numeric Yamaha AN-X model index
 KNOB_PARAM = 3  # CLAP parameter ids 3-10 are Assignable Knobs 1-8, 0..1 = raw 0..1023 (the engine's docs/parameters.md)
 RIBBON_PARAM, SWITCH_PARAM = 11, 12  # the ribbon (0..1) and Assign Switches 1-2 (ids 12, 13: 0 or 1) as box sources
 POLYPHONY = 16  # as Oscairn Analog's polyphony limit (anx.build); the shell's own limit, 1-64
@@ -104,14 +106,23 @@ def _shell(text, precision, ribbon=0.0):
     return " ".join(f"{struct.unpack('f', struct.pack('f', x))[0]:.{precision}g}" for x in (1, 0, POLYPHONY, *knobs, ribbon, 0, 0))
 
 
+def _version(version):
+    return tuple(int(x) for x in version.split("."))
+
+
 def _models(version):
     """Whether a VA of this version has models, so the sound names its model (the Yamaha AN-X one: these are AN-X Parts); an
     older VA reads no model token, and the sound is what it played before."""
-    return tuple(int(x) for x in version.split(".")) >= MODELS_FROM
+    return _version(version) >= MODELS_FROM
 
 
 def _tail(version):
-    return f" {MODEL_AN_X}" if _models(version) else ""
+    v = _version(version)
+    if v >= MODEL_IDS_FROM:
+        return f" {MODEL_AN_X}"
+    if v >= MODELS_FROM:
+        return f" {MODEL_AN_X_LEGACY}"
+    return ""
 
 
 def state(text, ribbon=0.0, version="0.11.6"):
