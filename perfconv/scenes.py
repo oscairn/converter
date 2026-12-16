@@ -120,9 +120,11 @@ def convert(sec, c, master, parts, buses, super_knob, arp_control=None):
                 scene["scope"].append("parameters")
             scene["controls"].append({"control": super_knob, "value": b["Scene Super Knob Value"] / 1023})
         # values of kinds this scene does not memorize, or not converted (reported above), do nothing
-        for blk, keys in [(b, COMMON_KEYS)] + [(pb[i], PART_KEYS) for pb in pblocks]:
+        # the arpeggio kinds act on arpeggiators only: with none in the Performance (or the Part), they do nothing either
+        moot = {"arp": not any(p["arp"] for p in parts), "fx": not any(p["arp"] for p in parts)}
+        for blk, keys, owner in [(b, COMMON_KEYS, None)] + [(pb[i], PART_KEYS, p) for pb, p in zip(pblocks, parts)]:
             for kind, names in keys.items():
-                if not on.get(kind):
+                if not on.get(kind) or (kind in moot and (moot[kind] if owner is None else not owner["arp"])):
                     for k in names:
                         blk.skip(k)
             for k in list(blk.values):
