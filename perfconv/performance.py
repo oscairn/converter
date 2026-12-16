@@ -68,7 +68,7 @@ class Plugins:
 
 DEFAULT_VERSION = "0.1.0"  # for an engine whose build is not here, or not loadable on this machine
 RELEASED = {anx.PLUGIN_ID: "0.2.0", awm2.PLUGIN_ID: "0.6.0", va.PLUGIN_ID: "0.13.0", pcm.PLUGIN_ID: "0.10.2",
-            fm2.PLUGIN_ID: "0.6.6",  # engines whose current release is past DEFAULT_VERSION
+            fm2.PLUGIN_ID: "0.6.7",  # engines whose current release is past DEFAULT_VERSION
             # the effect plugins as org.oscairn.effects 0.3.8 holds them
             effects.REVERB: "0.7.0", effects.EQ: "0.1.12", effects.DELAY: "0.2.10", effects.DYNAMICS: "0.3.4",
             effects.TREMOLO_ROTARY: "0.2.10", effects.CHORUS: "0.2.7", effects.AMP_CHAIN_PLUGIN: "0.2.5"}
