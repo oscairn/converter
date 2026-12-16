@@ -377,6 +377,7 @@ PARAMS = {name: i + 1 for i, name in enumerate((
     "Accent Quantize", "Random SFX", "SFX Velocity Offset", "SFX Key Velocity", "Fixed SD/BD", "Sync Quantize",
     "Slot"))}
 SLOT_VELOCITY, SLOT_GATE = 29, 37
+PARAMS["Performance Arp Switch"] = 49  # the plugin's Performance-level switch (0.2.0): a Performance control drives it on every node
 
 
 def state(values, slots):
@@ -440,12 +441,8 @@ def convert(pb, perf, sec, library, add, approximated, dropped, drum=False):
             add(sec, approximated, "part.arp", name, f"{what} sums to {v}, beyond {lo}..{hi}; limited", v)
         return max(lo, min(hi, v))
 
-    switch = p1["Part Arp Switch"]
-    if switch and not perf["master"]:
-        add(sec, approximated, "common.c1", "Arpeggio Master Switch",
-            "off: folded into the part's arpeggio Switch (no Performance-level switch yet)", 0)
     unit = a["Arp Unit Multiply"]
-    v = {"Switch": int(bool(switch and perf["master"])), "Hold": a["Arp Hold"], "Key Mode": a["Arp Key Mode"],
+    v = {"Switch": int(bool(p1["Part Arp Switch"])), "Performance Arp Switch": int(bool(perf["master"])), "Hold": a["Arp Hold"], "Key Mode": a["Arp Key Mode"],
          "Velocity Mode": a["Arp Velocity Mode"], "Trigger": a["Arp Trigger Mode"], "Loop": p1["Arp Loop"],
          "Play Only": p1["Arp Play Only"], "Unit Multiply": perf["unit"] if unit == 10 else unit,
          "Quantize Value": max(0, min(6, a["Arp Quantize Value"] - 1)),
