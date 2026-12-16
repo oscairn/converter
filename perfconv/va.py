@@ -29,6 +29,8 @@ PLUGIN_ID = "org.oscairn.va"
 PLUGIN_FILE = "oscairn-va.clap"
 CONTEXTS = 8  # the plugin's sound contexts: its snapshot has a line for each
 HEADER, SNAPSHOT = "oscairn-va-state 5", "oscairn-va-contexts/5"
+MODELS_FROM = (0, 13, 0)  # the first VA release with models (docs/models.md): placeholder until that release is numbered
+MODEL_AN_X = 1  # the Yamaha AN-X model (the Model parameter, id 67): the reference's 17 Hz high-pass on every sound and its polarity
 KNOB_PARAM = 3  # CLAP parameter ids 3-10 are Assignable Knobs 1-8, 0..1 = raw 0..1023 (the engine's docs/parameters.md)
 RIBBON_PARAM, SWITCH_PARAM = 11, 12  # the ribbon (0..1) and Assign Switches 1-2 (ids 12, 13: 0 or 1) as box sources
 POLYPHONY = 16  # as Oscairn Analog's polyphony limit (anx.build); the shell's own limit, 1-64
@@ -102,16 +104,27 @@ def _shell(text, precision, ribbon=0.0):
     return " ".join(f"{struct.unpack('f', struct.pack('f', x))[0]:.{precision}g}" for x in (1, 0, POLYPHONY, *knobs, ribbon, 0, 0))
 
 
-def state(text, ribbon=0.0):
-    """The plugin's CLAP state with one sound: its shell values, then the patch text, then the Output Bus (0, Main: the host sets it)."""
-    return f'{HEADER}\n {_shell(text, 9, ribbon)} "{text}" 0\n'.encode()
+def _models(version):
+    """Whether a VA of this version has models, so the sound names its model (the Yamaha AN-X one: these are AN-X Parts); an
+    older VA reads no model token, and the sound is what it played before."""
+    return tuple(int(x) for x in version.split(".")) >= MODELS_FROM
 
 
-def snapshot(text, name, ribbon=0.0):
+def _tail(version):
+    return f" {MODEL_AN_X}" if _models(version) else ""
+
+
+def state(text, ribbon=0.0, version="0.11.6"):
+    """The plugin's CLAP state with one sound: its shell values, then the patch text, then the Output Bus (0, Main: the host sets
+    it), then (a VA with models) its model."""
+    return f'{HEADER}\n {_shell(text, 9, ribbon)} "{text}" 0{_tail(version)}\n'.encode()
+
+
+def snapshot(text, name, ribbon=0.0, version="0.11.6"):
     """The plugin's sound-contexts snapshot as it saves one: the patch as its one sound, every channel on it, the other
     slots free."""
     from .oscairn import _quoted
-    return (f'{SNAPSHOT}\n1 {_quoted(name)} {_shell(text, 17, ribbon)} "{text}" 0\n' + "0\n" * (CONTEXTS - 1) + "0 " * 16 + "\n").encode()
+    return (f'{SNAPSHOT}\n1 {_quoted(name)} {_shell(text, 17, ribbon)} "{text}" 0{_tail(version)}\n' + "0\n" * (CONTEXTS - 1) + "0 " * 16 + "\n").encode()
 
 
 def engine_boxes(p):

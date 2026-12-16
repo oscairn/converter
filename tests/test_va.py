@@ -86,6 +86,25 @@ class Forms(unittest.TestCase):
         self.assertEqual(va.snapshot("vcore-patch/1", 'He said "hi"'),
                          b'oscairn-va-contexts/5\n1 "He said \\"hi\\"" 1 0 16 ' + b"0.5004887580871582 " * 8 + b'0 0 0 "vcore-patch/1" 0\n' + b"0\n" * 7 + b"0 " * 16 + b"\n")
 
+    def test_a_va_with_models_gets_the_yamaha_an_x_model_and_an_older_one_is_unchanged(self):
+        plain = va.state("vcore-patch/1")
+        for old in ("0.11.6", "0.12.1"):
+            self.assertEqual(va.state("vcore-patch/1", version=old), plain)
+            self.assertTrue(plain.endswith(b'" 0\n'))
+        new = va.state("vcore-patch/1", version="0.13.0")  # the model token follows the Output Bus
+        self.assertEqual(new, plain[:-1] + b" 1\n")
+        self.assertTrue(va.snapshot("vcore-patch/1", "x", version="0.13.0").split(b"\n")[1].endswith(b'" 0 1'))
+        self.assertTrue(va.snapshot("vcore-patch/1", "x", version="0.12.1").split(b"\n")[1].endswith(b'" 0'))
+
+    def test_a_converted_part_names_the_model_by_the_target_version(self):
+        for version, tail in (("0.12.1", b'" 0\n'), ("0.13.0", b'" 0 1\n')):
+            perf = pfm.write(fx.performance(analog()))
+            plugins = performance.Plugins(versions={va.PLUGIN_ID: version}, contexts={va.PLUGIN_ID: False})
+            _, (doc, states), _, _ = performance.convert(perf, "t.pfm", Waves(None, None, []), plugins, None, None,
+                                                         analog_engine="va", va_coverage=COVERED)
+            node = next(n for n in doc["nodes"] if n["plugin"]["id"] == va.PLUGIN_ID)
+            self.assertTrue(states[node["key"]].state.endswith(tail))
+
 
 class Choice(unittest.TestCase):
     def test_key_assign_defaults_to_the_source_and_single_option_is_reported_for_multi(self):

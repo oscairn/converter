@@ -307,7 +307,7 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
                             "what it measured (a decay box under 64 units releases the hold, a depth box leaves 256-288)", dst)
                 ribbon = boxes.controls["strip:1"]["value"] if "strip:1" in boxes.controls else 0.0  # the ribbon rests where its control does
                 pooled = plugins.pooled(va.PLUGIN_ID)  # else its contexts snapshot, one sound
-                ns = oscairn.NodeState(va.PLUGIN_ID, va.state(va_text, ribbon) if pooled else va.snapshot(va_text, pname, ribbon), pool=pooled, name=pname)
+                ns = oscairn.NodeState(va.PLUGIN_ID, va.state(va_text, ribbon, plugins.version(va.PLUGIN_ID)) if pooled else va.snapshot(va_text, pname, ribbon, plugins.version(va.PLUGIN_ID)), pool=pooled, name=pname)
                 plugin_id = va.PLUGIN_ID
             else:
                 # the Part's own offsets and the Performance's add unit for unit
