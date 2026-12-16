@@ -4,14 +4,14 @@
  "releases": [
   {
    "id": "org.oscairn.fm",
-   "release": "0.6.6",
+   "release": "0.6.7",
    "channel": "stable",
    "yanked": null,
    "kind": "plugin",
    "plugins": [
     [
      "org.oscairn.fm",
-     "0.6.6"
+     "0.6.7"
     ]
    ]
   },
