@@ -1,5 +1,5 @@
 {
- "source": "github.com/oscairn/packages afb23f5",
+ "source": "github.com/oscairn/packages db1f3a4",
  "rootKey": "6a7eceba0a34104fea44e99e8c904fc53f410b4ad7ee615bbb51bf6876630841",
  "releases": [
   {
@@ -30,14 +30,14 @@
   },
   {
    "id": "org.oscairn.va",
-   "release": "0.11.6",
+   "release": "0.13.0",
    "channel": "stable",
    "yanked": null,
    "kind": "plugin",
    "plugins": [
     [
      "org.oscairn.va",
-     "0.11.6"
+     "0.13.0"
     ]
    ]
   },

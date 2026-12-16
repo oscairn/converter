@@ -130,13 +130,13 @@ class Choice(unittest.TestCase):
         self.assertTrue(ns.pool)  # the build says it does not host its own contexts
         state = ns.state.decode() if isinstance(ns.state, bytes) else ns.state
         self.assertTrue(state.startswith('oscairn-va-state 5\n 1 0 16 0.500488758 '))
-        self.assertTrue(state.endswith('" 0\n'))
+        self.assertTrue(state.endswith('" 0 1\n'))
         v = patch_of(ns.state)
         self.assertEqual((v["AmplitudeLevel"], v["VoltageDrift"]), ("300", "0"))
         for held in ("PartVolume", "PartPan", "PartNoteLimitLow"):  # the Part's level, pan and limits are Oscairn's, not the engine's
             self.assertNotIn(held, v)
         self.assertEqual(doc["parts"][0]["level"], performance.levels.part_level(90, pfm.defaults("part.p2")["Dry Level"], 20)[0])
-        self.assertEqual(doc["nodes"][0]["plugin"]["version"], "0.11.6")
+        self.assertEqual(doc["nodes"][0]["plugin"]["version"], "0.13.0")
 
     def test_a_build_with_its_own_contexts_gets_the_contexts_snapshot(self):
         _, ns, _ = convert(analog(Voltage_Drift=0), contexts=True)
@@ -308,12 +308,12 @@ class Controls(unittest.TestCase):
 
 class Switch(unittest.TestCase):
     def test_the_version_is_pinned_to_the_one_tested(self):
-        self.assertEqual(performance.SUPPORTED[va.PLUGIN_ID], "0.11.6")
-        self.assertTrue(published.supported(va.PLUGIN_ID, "0.11.6"))
+        self.assertEqual(performance.SUPPORTED[va.PLUGIN_ID], "0.13.0")
+        self.assertTrue(published.supported(va.PLUGIN_ID, "0.13.0"))
         self.assertFalse(published.supported(va.PLUGIN_ID, "0.8.0"))
         self.assertFalse(published.supported(va.PLUGIN_ID, "0.12.0"))
-        self.assertEqual(cli.pins(["org.oscairn.va=0.11.6"]), {va.PLUGIN_ID: "0.11.6"})
-        self.assertEqual(va.TABLE["plugin"], "0.11.6")
+        self.assertEqual(cli.pins(["org.oscairn.va=0.13.0"]), {va.PLUGIN_ID: "0.13.0"})
+        self.assertEqual(va.TABLE["plugin"], "0.13.0")
 
     def test_va_needs_the_engines_coverage_tool_and_auto_is_gone(self):
         with tempfile.TemporaryDirectory() as tmp:
