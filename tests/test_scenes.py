@@ -75,7 +75,10 @@ class Scenes(unittest.TestCase):
         vals = lambda s: {(v["node"], v["param"]): v["value"] for v in doc["scenes"][s]["values"]}  # noqa: E731
         self.assertEqual(doc["scenes"][0]["scope"], ["parameters"])
         self.assertEqual(vals(0), {(node, arp.PARAMS["Slot"]): 2, (node, arp.PARAMS["Switch"]): 1})
-        self.assertEqual(vals(4)[(node, arp.PARAMS["Switch"])], 0)
+        self.assertEqual(vals(4)[(node, arp.PARAMS["Switch"])], 1)  # the Part's own switch: the master switch is the control's
+        ctl = next(x["id"] for x in doc["controls"] if x["name"] == "Arpeggio")
+        self.assertEqual(doc["scenes"][0]["controls"], [{"control": ctl, "value": 1.0}])
+        self.assertEqual(doc["scenes"][4]["controls"], [{"control": ctl, "value": 0.0}])
 
     def arp_chain(self, switch, master, scene_on=False, option=True, engine=2):
         p = fx.part(engine, "Lead")

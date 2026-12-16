@@ -263,17 +263,33 @@ class Convert(unittest.TestCase):
         self.assertEqual([n["plugin"]["id"] for n in sdoc["nodes"]], [arp.PLUGIN_ID, "org.oscairn.fm-dexed"])
         self.assertEqual(sdoc["part"]["chain"], ["node-1", "node-2"])
 
-    def test_master_switch_off_folds_into_each_part(self):
-        fm = fx.part(2, "Lead")
-        fx.set_values(fm, ("arp",), "part.arp", _={"Arp 1 Number": 7})
-        out = self.convert(fx.performance(fm))
+    def test_master_switch_is_one_performance_control_on_every_arpeggiator(self):
+        parts = [fx.part(2, "Lead"), fx.part(2, "Pad"), fx.part(2, "Plain")]
+        for q in parts[:2]:
+            fx.set_values(q, ("arp",), "part.arp", _={"Arp 1 Number": 7})
+        perf = fx.performance(*parts)  # the Common master switch is off by default
+        out = self.convert(perf)
         lib = os.path.join(out, "library", "Performances")
         folder = os.path.join(lib, os.listdir(lib)[0])
         doc = json.load(open(os.path.join(folder, "performance.json")))
-        state = open(os.path.join(folder, "nodes", doc["parts"][0]["chain"][0], "state", "state.clap")).read()
-        self.assertIn("param 1 0\n", state)
+        keys = [p["chain"][0] for p in doc["parts"][:2]]
+        for k in keys:  # the part's own switch is the part's: the master switch is not folded into it
+            state = open(os.path.join(folder, "nodes", k, "state", "state.clap")).read()
+            self.assertIn("param %d 1\n" % arp.PARAMS["Switch"], state)
+            self.assertIn("param %d 0\n" % arp.PARAMS["Performance Arp Switch"], state)
+        ctl = [x for x in doc["controls"] if x["name"] == "Arpeggio"]
+        self.assertEqual(len(ctl), 1)
+        self.assertEqual((ctl[0]["part"], ctl[0]["value"]), (0, 0.0))
+        self.assertEqual([(t["kind"], t["node"], t["param"], t["start"], t["end"], t["relative"]) for t in ctl[0]["targets"]],
+                         [("parameter", k, arp.PARAMS["Performance Arp Switch"], 0.0, 1.0, False) for k in keys])
         rep = json.load(open(os.path.join(out, "report.json")))["performances"][0]["parts"][0]
-        self.assertTrue(any(i["param"] == "Arpeggio Master Switch" for i in rep["items"]))
+        self.assertFalse(any(i["param"] == "Arpeggio Master Switch" for i in rep["items"]))
+
+    def test_no_arpeggiator_no_arpeggio_control(self):
+        out = self.convert(fx.performance(fx.part(2, "Plain")))
+        lib = os.path.join(out, "library", "Performances")
+        doc = json.load(open(os.path.join(lib, os.listdir(lib)[0], "performance.json")))
+        self.assertFalse([x for x in doc["controls"] if x["name"] == "Arpeggio"])
 
     def test_no_arps_leaves_them_out(self):
         fm = fx.part(2, "Lead")

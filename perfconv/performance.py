@@ -494,6 +494,13 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
     pcs, pas, ctrl, sk = controls.common(common, c, c1, knob_ids, len(perf_controls) + 1)
     perf_controls += pcs
     perf_assignments += pas
+    arp_control = None
+    arp_nodes = [sp["arp"] for sp in scene_parts if sp["arp"]]
+    if arp_nodes:  # the Performance's arpeggio switch: one control on every part's arpeggiator
+        arp_control = len(perf_controls) + 1
+        perf_controls.append({"id": arp_control, "part": 0, "name": "Arpeggio", "value": float(perf_arp["master"]),
+                              "targets": [controls.target("parameter", 0.0, 1.0, node=k, param=arp.PARAMS["Performance Arp Switch"])
+                                          for k in arp_nodes]})
     ctrl.finish("not converted yet")
     sk.finish("the Super Knob's motion sequence is not converted yet", whole=True)
     built, bus_ids = _buses(fx, parts, part_sends, nodes, states, plugins) if fx else ({}, {})
@@ -512,7 +519,7 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
         if silent and not sp["keyboard"]:  # the reference plays its selected part anyway; the host has none, so this is silent
             add(sp["sec"], APPROXIMATED, "part.p1", "Keyboard Control Switch", "kept as the source says (off): the Performance plays "
                 "no part from the keyboard because every part has Keyboard Control off, so it is silent from the keyboard", 0)
-    perf_scenes = scenes.convert(common, c, master, scene_parts, built, super_knob)
+    perf_scenes = scenes.convert(common, c, master, scene_parts, built, super_knob, arp_control)
     for w in wires:  # shortcut: Oscairn keeps no zones on a wire inside a chain once the part is edited
         w["zones"] = inner_zones.get((w["part"], w["from"], w["to"]), w["zones"]) if w["kind"] == "notes" else w["zones"]
     doc = oscairn.performance_doc(oscairn.info(perf_id, name, f"Converted from {os.path.basename(source)}"),
