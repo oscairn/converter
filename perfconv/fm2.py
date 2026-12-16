@@ -23,6 +23,8 @@ from .report import APPROXIMATED, Block, DROPPED, add
 PLUGIN_ID = "org.oscairn.fm"
 PLUGIN_FILE = "oscairn-fm.clap"
 STATE_HEADER, SOUND_HEADER = "fm-state 1", "fm-sound/1"
+MODELS_FROM = (0, 6, 10)  # the first FM release with models (asset-based models)
+MODEL_FM_X = "org.oscairn.fm.yamaha-fm-x"  # the Yamaha FM-X model ID (Models/*.json)
 
 with open(os.path.join(os.path.dirname(__file__), "fm2_params.json")) as _f:
     TABLE = json.load(_f)
@@ -229,9 +231,17 @@ def sound_text(values):
     return "\n".join(lines + [" ".join(g) for g in groups if g]) + "\n"
 
 
-def state(text, name):
-    """The plugin's CLAP state (`fm-state 1`): the sound in slot 0 on the main bus, every channel on it."""
-    return f"{STATE_HEADER}\nselected {' '.join(['0'] * 16)}\nsound 0 bus 0 {name.encode()[:63].decode(errors='ignore')}\n{text}end\n".encode()
+def _models(version):
+    """Whether an Oscairn FM of this version has models, so the state names its model (the Yamaha FM-X one: these are FM-X
+    Parts); an older FM reads no model line, and the sound is what it played before."""
+    return tuple(int(x) for x in version.split(".")) >= MODELS_FROM
+
+
+def state(text, name, version="0.6.8"):
+    """The plugin's CLAP state (`fm-state 1`): the sound in slot 0 on the main bus, every channel on it, and (an FM with
+    models) its model."""
+    model = f"model {MODEL_FM_X}\n" if _models(version) else ""
+    return f"{STATE_HEADER}\nselected {' '.join(['0'] * 16)}\n{model}sound 0 bus 0 {name.encode()[:63].decode(errors='ignore')}\n{text}end\n".encode()
 
 
 class Coverage:

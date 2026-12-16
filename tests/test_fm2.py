@@ -135,6 +135,16 @@ class State(unittest.TestCase):
         self.assertEqual(state, "fm-state 1\nselected " + " ".join(["0"] * 16) + "\nsound 0 bus 0 Tines\nfm-sound/1\n"
                          "algorithm=3\nop1.level=70\nend\n")
 
+    def test_an_fm_with_models_gets_the_yamaha_fm_x_model_and_an_older_one_is_unchanged(self):
+        text = fm2.sound_text({"algorithm": 3})
+        plain = fm2.state(text, "Tines")
+        for old in ("0.6.8", "0.6.9"):
+            self.assertEqual(fm2.state(text, "Tines", version=old), plain)
+            self.assertNotIn(b"\nmodel ", plain)
+        new = fm2.state(text, "Tines", version="0.6.10").decode()
+        self.assertEqual(new, "fm-state 1\nselected " + " ".join(["0"] * 16) +
+                         "\nmodel org.oscairn.fm.yamaha-fm-x\nsound 0 bus 0 Tines\nfm-sound/1\nalgorithm=3\nend\n")
+
     @unittest.skipUnless(TOOL, "the engine's state tool (PERFCONV_FM2TOOL) is not here")
     def test_the_engine_reads_the_state_and_writes_it_back_unchanged(self):
         values, _ = convert(fm_part(common={"Algorithm Number": 11}, op2={"Operator Level": 90, "Detune": 12}))
@@ -177,6 +187,14 @@ class Selection(unittest.TestCase):
         self.assertEqual(dropped[("fm2", "slfo_tempo_sync")]["value"], 1)
         self.assertNotIn(("part.ctrlbox[1]", "Controller Set Destination"), dropped)  # the mod wheel to cutoff box is the engine's
         self.assertIn("box1_dst=102", seen[0])
+
+    def test_a_converted_part_names_the_model_by_the_target_version(self):
+        for version, has_model in (("0.6.9", False), ("0.6.10", True)):
+            plugins = performance.Plugins(versions={fm2.PLUGIN_ID: version}, contexts={fm2.PLUGIN_ID: True})
+            _, (doc, states), _, _ = performance.convert(pfm.write(fx.performance(fm_part())), "t.pfm", Waves(None, None, []),
+                                                         plugins, None, None, fm_engine="fm2", fm2_coverage=lambda t: [])
+            node = next(n for n in doc["nodes"] if n["plugin"]["id"] == fm2.PLUGIN_ID)
+            self.assertEqual(b"\nmodel org.oscairn.fm.yamaha-fm-x\n" in states[node["key"]].state, has_model)
 
     def test_key_assign_defaults_to_the_source_and_single_option_is_reported_for_multi(self):
         for mode in (0, 1):

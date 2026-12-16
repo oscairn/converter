@@ -320,6 +320,15 @@ class Choice(Base):
         self.assertEqual(lines[0], "oscairn-sampler-contexts/3")
         self.assertEqual(len(lines[1].split(" ")), 2 + 26 + 3)
 
+    def test_a_sampler_with_models_gets_the_yamaha_awm2_model_and_an_older_one_is_unchanged(self):
+        for contexts in (False, True):
+            _, old_ns, _, _ = self.convert(self.part(), contexts=contexts, version="0.10.2")
+            old_line = old_ns.state.decode().split("\n")[1]
+            self.assertNotIn(" model=", old_line)
+            _, new_ns, _, _ = self.convert(self.part(), contexts=contexts, version="0.10.3")
+            new_line = new_ns.state.decode().split("\n")[1]
+            self.assertEqual(new_line, old_line + " model=org.oscairn.sampler.yamaha-awm2")
+
     def test_a_part_with_an_unsupported_feature_still_converts_and_the_report_lists_it(self):
         p = self.part(filter={"Filter Type": 1}, osc={"Scaling Pan Depth": 70})
         seen = []
