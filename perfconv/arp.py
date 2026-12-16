@@ -448,7 +448,7 @@ def convert(pb, perf, sec, library, add, approximated, dropped, drum=False):
          "Quantize Value": max(0, min(6, a["Arp Quantize Value"] - 1)),
          "Quantize Strength": summed("Arp Quantize Strength", a["Arp Quantize Strength"], perf["strength"], 0, 100,
                                      "with the Common offset it"),
-         "Swing": summed("Swing", p2["Swing"] - 128, perf["swing"], -120, 120, "with the Common Swing Offset it"),
+         "Swing": summed("Swing", p2["Swing"] - 128, perf["swing"], -240, 240, "with the Common Swing Offset it"),
          "Velocity Rate": summed("Arp Velocity Rate", a["Arp Velocity Rate"], perf["velocity"], 0, 200,
                                  "with the Common offset it"),
          "Gate Rate": summed("Arp Gate Time Rate", a["Arp Gate Time Rate"], perf["gate"], 0, 200,

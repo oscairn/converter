@@ -285,6 +285,22 @@ class Convert(unittest.TestCase):
         rep = json.load(open(os.path.join(out, "report.json")))["performances"][0]["parts"][0]
         self.assertFalse(any(i["param"] == "Arpeggio Master Switch" for i in rep["items"]))
 
+    def test_swing_sum_is_not_limited_at_120(self):
+        # measured on the reference: a Part swing of 120 plus a Common offset of +47 swings 167 ticks
+        fm = fx.part(2, "Lead")
+        fx.set_values(fm, ("arp",), "part.arp", _={"Arp 1 Number": 7})
+        fx.set_values(fm, ("p2",), "part.p2", Swing=128 + 120)
+        perf = fx.performance(fm)
+        fx.set_values(perf["common"], ("c2",), "common.c2", _={"Swing Offset": 128 + 47})
+        out = self.convert(perf)
+        lib = os.path.join(out, "library", "Performances")
+        folder = os.path.join(lib, os.listdir(lib)[0])
+        doc = json.load(open(os.path.join(folder, "performance.json")))
+        state = open(os.path.join(folder, "nodes", doc["parts"][0]["chain"][0], "state", "state.clap")).read()
+        self.assertIn("param %d 167\n" % arp.PARAMS["Swing"], state)
+        rep = json.load(open(os.path.join(out, "report.json")))["performances"][0]["parts"][0]
+        self.assertFalse(any(i["param"] == "Swing" and i["status"] == "approximated" for i in rep["items"]))
+
     def test_no_arpeggiator_no_arpeggio_control(self):
         out = self.convert(fx.performance(fx.part(2, "Plain")))
         lib = os.path.join(out, "library", "Performances")

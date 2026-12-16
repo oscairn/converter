@@ -92,7 +92,7 @@ def convert(sec, c, master, parts, buses, super_knob, arp_control=None):
                     continue
                 v = pb[i]
                 unit = v["Arp Unit Multiply"]
-                vals = {"Swing": (v["Swing"] - 128 + b["Swing"] - 128, -120, 120),
+                vals = {"Swing": (v["Swing"] - 128 + b["Swing"] - 128, -240, 240),
                         "Unit Multiply": (b["Unit Multiply"] if unit == 10 else unit, 0, 10),
                         "Gate Rate": (v["Arp Gate Time Rate"] + b["Arpeggio Gate Time Rate Offset"] - 128, 0, 200),
                         "Velocity Rate": (v["Arp Velocity Rate"] + b["Arpeggio Velocity Rate Offset"] - 128, 0, 200)}
