@@ -445,5 +445,307 @@ class Official(unittest.TestCase):
         self.assertIn(("org.oscairn.sample-types", "1.0.1"), [(r["id"], r["release"]) for r in self.records["releases"]])
 
 
+PUB = _keys(b"p" * 32)
+
+
+def _zip_bytes(entries):
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for name, data in sorted(entries.items()):
+            z.writestr(zipfile.ZipInfo(name, (1980, 1, 1, 0, 0, 0)), data)
+    return buf.getvalue()
+
+
+def _make_repo_v2(dest, packages, blobs_data, index_version=2, revocations=None):
+    """Writes a signed index v2 (format 4) repository at `dest`."""
+    os.makedirs(os.path.join(dest, "index"), exist_ok=True)
+    os.makedirs(os.path.join(dest, "revocations"), exist_ok=True)
+    for sha, data in blobs_data.items():
+        p = os.path.join(dest, "blobs", sha[:2])
+        os.makedirs(p, exist_ok=True)
+        with open(os.path.join(p, sha), "wb") as f:
+            f.write(data)
+    index = {"format": "oscairn.repository-index", "version": index_version, "repository": "org.example.v2",
+             "serial": 1, "packages": packages}
+    gz = gzip.compress(json.dumps(index).encode(), mtime=0)
+    idx_sha = hashlib.sha256(gz).hexdigest()
+    idx_path = f"index/{idx_sha}.json.gz"
+    with open(os.path.join(dest, idx_path), "wb") as f:
+        f.write(gz)
+    rev_bytes = json.dumps(revocations if revocations is not None else revoke()).encode()
+    rev_sha = hashlib.sha256(rev_bytes).hexdigest()
+    rev_path = f"revocations/{rev_sha}.json"
+    with open(os.path.join(dest, rev_path), "wb") as f:
+        f.write(rev_bytes)
+    root = {
+        "format": "oscairn.repository", "version": 1, "repository": "org.example.v2", "name": "Test V2",
+        "serial": 1, "rootKey": ROOT[3],
+        "indexKey": {"key": INDEX[3], "signature": _sign(ROOT, b"oscairn-index-1\0" + (INDEX[3] + "\n").encode())},
+        "index": {"path": idx_path, "sha256": idx_sha, "size": len(gz)},
+        "revocations": {"path": rev_path, "sha256": rev_sha, "size": len(rev_bytes)},
+    }
+    root_bytes = json.dumps(root).encode()
+    with open(os.path.join(dest, "repository.json"), "wb") as f:
+        f.write(root_bytes)
+    with open(os.path.join(dest, "repository.sig"), "w") as f:
+        json.dump([{"key": INDEX[3], "signature": _sign(INDEX, b"oscairn-index-1\0" + root_bytes)}], f)
+    return dest
+
+
+def _sign_build(plugin_id, version, platform, digest, keys=PUB):
+    msg = b"oscairn-build-1\0" + b"".join(x.encode() + b"\0" for x in ("clap", plugin_id, version, platform, digest))
+    return {"key": keys[3], "signature": _sign(keys, msg)}
+
+
+def _build_fm_v2_repo(dest, manifest_edit=None, version_edit=None, index_version=2, revocations=None):
+    """Creates a minimal format 4 repo containing org.oscairn.fm 0.6.12 (packed macOS + direct Linux + licenses)
+    and org.oscairn.effects 0.3.9 (two plugins sharing one direct-blob build)."""
+    blobs = {}
+
+    def put(data):
+        sha = hashlib.sha256(data).hexdigest()
+        blobs[sha] = data
+        return {"sha256": sha, "size": len(data)}
+
+    def sign_pkg(pkg_id, release_ver, manifest, index_parts=()):
+        m_bytes = json.dumps(manifest).encode()
+        m_ref = put(m_bytes)
+        s_ref = put(json.dumps({"key": PUB[3], "signature": _sign(PUB, b"oscairn-archive-1\0" + m_bytes)}).encode())
+        ver = {
+            "version": release_ver, "channel": "stable", "manifest": m_ref, "signature": s_ref,
+            "packageSignature": True, "requires": {}, "types": {"clap": len(manifest["plugins"])},
+            "parts": list(index_parts), "yanked": None,
+        }
+        return ver
+
+    # FM: macOS build is packed (pack 0 = build, pack 1 = Layouts/), Linux build is direct blob
+    mac_data = b"org.oscairn.fm 0.6.12 macos-arm64\n"
+    mac_sha = hashlib.sha256(mac_data).hexdigest()
+    layout_data = b'{"layout":true}\n'
+    layout_sha = hashlib.sha256(layout_data).hexdigest()
+    pack0 = put(_zip_bytes({"oscairn-fm-macos-arm64.clap": mac_data}))
+    pack1 = put(_zip_bytes({"Layouts/fm.json": layout_data}))
+    mac_listing = put(json.dumps({
+        "format": "oscairn.part", "version": 1,
+        "files": [
+            {"path": "Layouts/fm.json", "sha256": layout_sha, "size": len(layout_data), "pack": 1},
+            {"path": "oscairn-fm-macos-arm64.clap", "sha256": mac_sha, "size": len(mac_data), "pack": 0},
+        ],
+        "packs": [pack0, pack1],
+    }).encode())
+
+    lin_data = b"org.oscairn.fm 0.6.12 linux-arm64\n"
+    lin_ref = put(lin_data)
+    lin_listing = put(json.dumps({
+        "format": "oscairn.part", "version": 1,
+        "files": [{"path": "oscairn-fm-linux-arm64.clap", "sha256": lin_ref["sha256"], "size": len(lin_data)}],
+    }).encode())
+
+    lic_data = b"MIT test license\n"
+    lic_sha = hashlib.sha256(lic_data).hexdigest()
+    lic_pack = put(_zip_bytes({"LICENSE": lic_data}))
+    lic_listing = put(json.dumps({
+        "format": "oscairn.part", "version": 1,
+        "files": [{"path": "LICENSE", "sha256": lic_sha, "size": len(lic_data), "pack": 0}],
+        "packs": [lic_pack],
+    }).encode())
+
+    fm_manifest = {
+        "format": "oscairn.package", "version": 4, "id": "org.oscairn.fm", "name": "Oscairn FM",
+        "release": "0.6.12", "license": "MIT",
+        "source": {"url": "https://example.invalid/fm", "revision": "v0.6.12"},
+        "plugins": [{"format": "clap", "id": "org.oscairn.fm", "version": "0.6.12", "name": "Oscairn FM",
+                     "assets": [{"id": "org.oscairn.fm.models", "version": "1.0.0"}]}],
+        "parts": [
+            {"kind": "build", "role": "required", "platform": "macos-arm64", "listing": mac_listing,
+             "installed": len(mac_data) + len(layout_data),
+             "builds": [{"format": "clap", "id": "org.oscairn.fm", "version": "0.6.12",
+                         "path": "oscairn-fm-macos-arm64.clap", "sha256": mac_sha,
+                         "signatures": [_sign_build("org.oscairn.fm", "0.6.12", "macos-arm64", mac_sha)]}]},
+            {"kind": "build", "role": "required", "platform": "linux-arm64", "listing": lin_listing,
+             "installed": len(lin_data),
+             "builds": [{"format": "clap", "id": "org.oscairn.fm", "version": "0.6.12",
+                         "path": "oscairn-fm-linux-arm64.clap", "sha256": lin_ref["sha256"],
+                         "signatures": [_sign_build("org.oscairn.fm", "0.6.12", "linux-arm64", lin_ref["sha256"])]}]},
+            {"kind": "licenses", "role": "required", "listing": lic_listing, "installed": len(lic_data)},
+        ],
+    }
+    if manifest_edit:
+        manifest_edit(fm_manifest, put, blobs)
+    fm_ver = sign_pkg("org.oscairn.fm", "0.6.12", fm_manifest,
+                      index_parts=[{"kind": "assets", "role": "required", "id": "org.oscairn.fm.models", "version": "1.0.0"}])
+    if version_edit:
+        version_edit(fm_ver, put, blobs)
+
+    # Effects: two plugins sharing one direct-blob macOS build
+    eff_data = b"org.oscairn.effects.reverb@0.7.1,org.oscairn.effects.eq@0.1.13 0.3.9 macos-arm64\n"
+    eff_ref = put(eff_data)
+    eff_listing = put(json.dumps({
+        "format": "oscairn.part", "version": 1,
+        "files": [{"path": "oscairn-effects-macos-arm64.clap", "sha256": eff_ref["sha256"], "size": len(eff_data)}],
+    }).encode())
+    eff_manifest = {
+        "format": "oscairn.package", "version": 4, "id": "org.oscairn.effects", "name": "Oscairn Effects",
+        "release": "0.3.9", "license": "MIT",
+        "plugins": [
+            {"format": "clap", "id": "org.oscairn.effects.reverb", "version": "0.7.1", "name": "Reverb"},
+            {"format": "clap", "id": "org.oscairn.effects.eq", "version": "0.1.13", "name": "EQ"},
+        ],
+        "parts": [
+            {"kind": "build", "role": "required", "platform": "macos-arm64", "listing": eff_listing,
+             "installed": len(eff_data),
+             "builds": [
+                 {"format": "clap", "id": "org.oscairn.effects.reverb", "version": "0.7.1",
+                  "path": "oscairn-effects-macos-arm64.clap", "sha256": eff_ref["sha256"],
+                  "signatures": [_sign_build("org.oscairn.effects.reverb", "0.7.1", "macos-arm64", eff_ref["sha256"])]},
+                 {"format": "clap", "id": "org.oscairn.effects.eq", "version": "0.1.13",
+                  "path": "oscairn-effects-macos-arm64.clap", "sha256": eff_ref["sha256"],
+                  "signatures": [_sign_build("org.oscairn.effects.eq", "0.1.13", "macos-arm64", eff_ref["sha256"])]},
+             ]},
+        ],
+    }
+    eff_ver = sign_pkg("org.oscairn.effects", "0.3.9", eff_manifest)
+
+    pub_info = {"id": "org.example", "name": "Example", "key": published.key_id(PUB[3])}
+    packages = [
+        {"id": "org.oscairn.fm", "name": "Oscairn FM", "publisher": pub_info, "versions": [fm_ver]},
+        {"id": "org.oscairn.effects", "name": "Oscairn Effects", "publisher": pub_info, "versions": [eff_ver]},
+    ]
+    return _make_repo_v2(dest, packages, blobs, index_version=index_version, revocations=revocations), pack1["sha256"]
+
+
+class Format4(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        for p in (mock.patch("perfconv.clapinfo.descriptors", declared),
+                  mock.patch("perfconv.oscairn._platform", lambda: "macos-arm64")):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def _repo(self, name="repo", **kw):
+        dest, _ = _build_fm_v2_repo(os.path.join(self.tmp.name, name), **kw)
+        return published.Repository(dest, ROOT[3], os.path.join(self.tmp.name, "cache-" + name))
+
+    def test_reads_packed_and_direct_builds_and_multi_plugin_package(self):
+        repo = self._repo()
+        plugins = published.Plugins(repo)
+        self.assertEqual(plugins.version("org.oscairn.fm"), "0.6.12")
+        self.assertEqual(plugins.hint("org.oscairn.fm"), "oscairn-fm-macos-arm64.clap")
+        self.assertEqual(sorted(plugins.chosen["org.oscairn.fm"].builds), ["linux-arm64", "macos-arm64"])
+        # Shared build part for two plugins
+        self.assertEqual(plugins.version("org.oscairn.effects.reverb"), "0.7.1")
+        self.assertEqual(plugins.version("org.oscairn.effects.eq"), "0.1.13")
+        # Asset libraries declared on format 4 plugin entries are surfaced in packages()
+        fm_pkg = next(p for p in plugins.packages() if p["id"] == "org.oscairn.fm")
+        self.assertEqual(fm_pkg["assets"], [{"id": "org.oscairn.fm.models", "version": "1.0.0"}])
+
+    def test_packer_exports_format4_builds_licenses_and_source(self):
+        repo = self._repo()
+        plugins = published.Plugins(repo, devices=("macos-arm64", "linux-arm64"))
+        plugins.version("org.oscairn.fm")
+        plugins.version("org.oscairn.effects.reverb")
+        plugins.version("org.oscairn.effects.eq")
+        packed, files = plugins.packer({
+            ("clap", "org.oscairn.fm", "0.6.12"),
+            ("clap", "org.oscairn.effects.reverb", "0.7.1"),
+            ("clap", "org.oscairn.effects.eq", "0.1.13"),
+        })
+        fm = next(p for p in packed if p["id"] == "org.oscairn.fm")
+        self.assertNotIn("assets", fm)
+        self.assertEqual(sorted(b["platform"] for b in fm["builds"]), ["linux-arm64", "macos-arm64"])
+        self.assertIn("Plugins/clap/org.oscairn.fm@0.6.12/macos-arm64/oscairn-fm-macos-arm64.clap", files)
+        self.assertIn("Plugins/clap/org.oscairn.fm@0.6.12/linux-arm64/oscairn-fm-linux-arm64.clap", files)
+        # Layouts/ is not pulled into the build path
+        self.assertFalse(any("Layouts" in k for k in files))
+        with open(files["Licenses/org.oscairn.fm/LICENSE"], "rb") as f:
+            self.assertEqual(f.read(), b"MIT test license\n")
+        with open(files["Licenses/org.oscairn.fm/SOURCE"], "rb") as f:
+            self.assertEqual(f.read(), b"https://example.invalid/fm v0.6.12\n")
+        # Both effects plugins share one archive path (no duplicate blob)
+        eff_paths = {b["path"] for p in packed if p["id"].startswith("org.oscairn.effects.") for b in p["builds"]}
+        self.assertEqual(eff_paths, {"Plugins/clap/org.oscairn.effects@0.3.9/macos-arm64/oscairn-effects-macos-arm64.clap"})
+
+    def test_unused_pack_is_not_fetched_when_only_build_is_needed(self):
+        dest, pack1_sha = _build_fm_v2_repo(os.path.join(self.tmp.name, "lazy"))
+        os.remove(os.path.join(dest, "blobs", pack1_sha[:2], pack1_sha))
+        plugins = published.Plugins(published.Repository(dest, ROOT[3], os.path.join(self.tmp.name, "cache-lazy")))
+        self.assertEqual(plugins.version("org.oscairn.fm"), "0.6.12")
+
+    def test_chunked_file_and_directory_bundle_unpack(self):
+        blobs = {}
+
+        def put(data):
+            sha = hashlib.sha256(data).hexdigest()
+            blobs[sha] = data
+            return {"sha256": sha, "size": len(data)}
+
+        with mock.patch.object(published, "CHUNK", 16):
+            payload = b"0123456789abcdef" + b"ghijklmnopqrstuv" + b"wxyz"
+            c0, c1, c2 = put(payload[:16]), put(payload[16:32]), put(payload[32:])
+            plist = b"<plist/>"
+            plist_ref = put(plist)
+            listing = put(json.dumps({
+                "format": "oscairn.part", "version": 1,
+                "files": [
+                    {"path": "foo.clap/Contents/Info.plist", "sha256": plist_ref["sha256"], "size": len(plist)},
+                    {"path": "foo.clap/Contents/MacOS/foo", "sha256": hashlib.sha256(payload).hexdigest(),
+                     "size": len(payload), "chunks": [c0["sha256"], c1["sha256"], c2["sha256"]]},
+                ],
+            }).encode())
+            bundle_digest = hashlib.sha256(
+                f"Contents/Info.plist\n{plist_ref['sha256']}\nContents/MacOS/foo\n{hashlib.sha256(payload).hexdigest()}\n".encode()
+            ).hexdigest()
+            manifest = {
+                "format": "oscairn.package", "version": 4, "id": "org.example.foo", "name": "Foo", "release": "0.1.0",
+                "plugins": [{"format": "clap", "id": "org.example.foo", "version": "0.1.0", "name": "Foo"}],
+                "parts": [{"kind": "build", "role": "required", "platform": "macos-arm64", "listing": listing,
+                           "installed": len(payload) + len(plist),
+                           "builds": [{"format": "clap", "id": "org.example.foo", "version": "0.1.0",
+                                       "path": "foo.clap", "sha256": bundle_digest,
+                                       "signatures": [_sign_build("org.example.foo", "0.1.0", "macos-arm64", bundle_digest)]}]}],
+            }
+            m_bytes = json.dumps(manifest).encode()
+            ver = {"version": "0.1.0", "manifest": put(m_bytes),
+                   "signature": put(json.dumps({"key": PUB[3], "signature": _sign(PUB, b"oscairn-archive-1\0" + m_bytes)}).encode()),
+                   "types": {"clap": 1}}
+            pub_info = {"id": "org.example", "name": "Example", "key": published.key_id(PUB[3])}
+            dest = _make_repo_v2(os.path.join(self.tmp.name, "chunked"),
+                                 [{"id": "org.example.foo", "publisher": pub_info, "versions": [ver]}], blobs)
+            repo = published.Repository(dest, ROOT[3], os.path.join(self.tmp.name, "cache-chunked"))
+            with mock.patch("perfconv.clapinfo.descriptors", lambda p: {"org.example.foo": {"version": "0.1.0", "contexts": True}}):
+                plugins = published.Plugins(repo, pins={"org.example.foo": "0.1.0"})
+                self.assertEqual(plugins.version("org.example.foo"), "0.1.0")
+                with open(os.path.join(plugins.chosen["org.example.foo"].builds["macos-arm64"], "Contents/MacOS/foo"), "rb") as f:
+                    self.assertEqual(f.read(), payload)
+                _, files = plugins.packer({("clap", "org.example.foo", "0.1.0")})
+                self.assertIn("Plugins/clap/org.example.foo@0.1.0/macos-arm64/foo.clap/Contents/MacOS/foo", files)
+
+    def test_refuses_invalid_index_v2_and_format4_packages(self):
+        # Unsupported index version
+        with self.assertRaisesRegex(published.Unavailable, "unsupported index version"):
+            self._repo("badver", index_version=3)
+        # Missing signature
+        with self.assertRaisesRegex(published.Unavailable, "carries no package signature"):
+            self._repo("nosig", version_edit=lambda v, put, b: v.pop("signature")).find("org.oscairn.fm")
+        # Bad manifest version
+        with self.assertRaisesRegex(published.Unavailable, "not format oscairn.package, version 4"):
+            self._repo("mver", manifest_edit=lambda m, put, b: m.update(version=3)).find("org.oscairn.fm")
+        # Mismatched release
+        with self.assertRaisesRegex(published.Unavailable, "manifest release"):
+            self._repo("mrel", manifest_edit=lambda m, put, b: m.update(release="0.6.11")).find("org.oscairn.fm")
+        # Revoked publisher key
+        with self.assertRaisesRegex(published.Unavailable, "publisher's key was revoked"):
+            self._repo("revk", revocations=revoke(keys=[{"key": PUB[3], "reason": "bad", "date": "2026-12-17"}])).find("org.oscairn.fm")
+        # Extra entry in pack
+        def add_extra(m, put, b):
+            mac = m["parts"][0]
+            lst = json.loads(b[mac["listing"]["sha256"]])
+            lst["packs"][0] = put(_zip_bytes({"oscairn-fm-macos-arm64.clap": b"org.oscairn.fm 0.6.12 macos-arm64\n", "evil": b"x"}))
+            mac["listing"] = put(json.dumps(lst).encode())
+        with self.assertRaisesRegex(published.Unavailable, "not allowed: 'evil'"):
+            published.Plugins(self._repo("extra", manifest_edit=add_extra)).version("org.oscairn.fm")
+
+
 if __name__ == "__main__":
     unittest.main()
