@@ -1,14 +1,14 @@
-"""Plugins as a package repository publishes them (Oscairn's RFC 0031): the converter's default.
+"""Plugins as a package repository publishes them (Oscairn's RFC 0031 and RFC 0050): the converter's default.
 
 A library built from real sounds names the published, signed plugin packages, never builds of
-this machine. `Repository` reads a repository's signed root and index and its package files,
+this machine. `Repository` reads a repository's signed root and index (version 1 pieces or
+version 2 / format 4 parts) and its package files,
 checked the way Oscairn checks them: the root's index key signed by the trusted root key, the
 root signed by the index key (both over `oscairn-index-1\\0` and the signed bytes), the index, the
-revocation list and every piece by the SHA-256 the root, index and each version's pieces list give
-(a release is stored in pieces, not as one archive: RFC 0031, "Pieces: the format"), each
+revocation list and every blob by the SHA-256 the root, index, pieces list or part listing give, each
 package's manifest by its publisher's key (`oscairn-archive-1\\0` and `library.json`) and each
 build by its digest and the publisher's build signature (`oscairn-build-1\\0` and the format, ID,
-version, platform and digest, each followed by `\\0`). A repository in the older form, whose
+version, platform and digest, each followed by `\\0`). A repository in the oldest form, whose
 versions name one whole archive each, is refused: Oscairn does not read it either.
 `Plugins` picks a plugin's newest supported release, or a pinned one,
 reads what it declares from this platform's published build (perfconv/clapinfo.py), and writes
@@ -34,6 +34,9 @@ OFFICIAL = "https://packages.oscairn.org"
 # Oscairn's official repository's root key (github.com/oscairn/packages, repository-config.json).
 OFFICIAL_ROOT_KEY = "6a7eceba0a34104fea44e99e8c904fc53f410b4ad7ee615bbb51bf6876630841"
 SMALL = 64 << 20  # the most read of a root, its signature or an index
+CHUNK = 16 << 20  # a version 4 package's fixed chunk size (RFC 0050)
+MAX_CHUNKS = 4096
+MAX_FILES = 1 << 20
 _HEX64 = re.compile(r"^[0-9a-f]{64}$")
 _ADDRESS = re.compile(r"^https://[a-z0-9.-]+(:[0-9]{1,5})?(/[^/?#@\s]+)*$")  # library-archive.md's pluginRepositories
 
@@ -72,6 +75,16 @@ def _safe(path):
         and not any(p in ("", ".", "..") for p in path.split("/"))
 
 
+def _is_size(value, limit=None):
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0 and (limit is None or value <= limit)
+
+
+def _blob_ref(named, limit=SMALL):
+    if not (isinstance(named, dict) and _HEX64.match(str(named.get("sha256"))) and _is_size(named.get("size"), limit)):
+        raise ValueError(f"bad blob reference: {named!r}")
+    return named["sha256"], named["size"]
+
+
 def key_id(key):
     """A key's ID as Oscairn shows it: the first 16 hex digits of the SHA-256 of its 32 bytes."""
     return hashlib.sha256(bytes.fromhex(key)).hexdigest()[:16]
@@ -107,13 +120,33 @@ class _Capped:
 
 
 class Release:
-    """One version's pieces list and its manifest, the manifest the one the index names and
-    signed by the publisher's key the index names. `pieces`: {path: piece}."""
+    """One version's manifest, the manifest the one the index names and signed by the publisher's
+    key the index names. For index v1 (`format4=False`), `pieces` is `{path: piece}`; for index v2
+    / format 4 (`format4=True`), `pieces` is `None` and the manifest's `parts` describe its files."""
 
-    def __init__(self, package, version, manifest, pieces):
+    def __init__(self, package, version, manifest, pieces=None, format4=False):
         self.package, self.version, self.manifest, self.pieces = package, version, manifest, pieces
+        self.format4 = format4
         self.name = f"{package['id']} {version['version']}"
         self.unpacked = None  # set by Repository.release: where this release's entries are unpacked
+        self._listings = {}  # {listing sha256: parsed oscairn.part listing}
+
+    def builds_for(self, plugin_id, plugin_version, fmt="clap"):
+        """`[(build, part)]` for this plugin, each `build` carrying `platform`. For v1, `part` is `None`."""
+        if not self.format4:
+            entry = next((e for e in self.manifest.get("plugins", [])
+                          if e.get("format") == fmt and e.get("id") == plugin_id and e.get("version") == plugin_version), None)
+            return [(b, None) for b in (entry.get("builds", []) if entry else [])]
+        out = []
+        for part in self.manifest.get("parts", []):
+            if not isinstance(part, dict) or part.get("kind") != "build":
+                continue
+            platform = part.get("platform")
+            for b in part.get("builds", []):
+                if isinstance(b, dict) and b.get("format") == fmt and b.get("id") == plugin_id \
+                        and b.get("version") == plugin_version:
+                    out.append(({**b, "platform": platform}, part))
+        return out
 
 
 class Repository:
@@ -151,6 +184,8 @@ class Repository:
         if self.index.get("format") != "oscairn.repository-index" or self.index.get("repository") != root["repository"] \
                 or self.index.get("serial") != root.get("serial"):
             raise Unavailable(f"{address}: its index is not {root['repository']}'s at serial {root.get('serial')}")
+        if self.index.get("version") not in (1, 2):
+            raise Unavailable(f"{address}: unsupported index version {self.index.get('version')!r} (expected 1 or 2)")
         if any("archive" in v for p in self.index.get("packages", []) for v in p.get("versions", [])):
             raise Unavailable(f"{address}: its versions name a whole archive each: a repository in the form before "
                               "releases were stored in pieces, which is not read; its owner rebuilds it with the current template")
@@ -233,14 +268,54 @@ class Repository:
                 problems.append(f"{where}: {e}")
         raise Unavailable(f"package file {sha256} cannot be fetched: " + "; ".join(problems))
 
+    def _verify_manifest(self, what, package, manifest_bytes, sig_bytes):
+        """Checks `library.sig` over `oscairn-archive-1\\0` + `library.json` against the publisher's key."""
+        try:
+            sig = json.loads(sig_bytes)
+        except ValueError:
+            raise Unavailable(f"{what}: its package signature cannot be read")
+        if not (isinstance(sig, dict) and _HEX64.match(str(sig.get("key"))) and key_id(sig["key"]) == package["publisher"]["key"]
+                and _signed(sig["key"], b"oscairn-archive-1\0" + manifest_bytes, str(sig.get("signature")))):
+            raise Unavailable(f"{what} is not signed by its publisher's key {package['publisher']['key']}")
+        if sig["key"] in self.revoked["keys"]:
+            raise Unavailable(f"{what}: its publisher's key was revoked: {self.revoked['keys'][sig['key']]}")
+        try:
+            manifest = json.loads(manifest_bytes)
+        except ValueError as e:
+            raise Unavailable(f"{what}: its manifest cannot be read: {e}")
+        if not isinstance(manifest, dict) or manifest.get("id") != package["id"]:
+            raise Unavailable(f"{what}: its package is {manifest.get('id') if isinstance(manifest, dict) else None}'s")
+        return manifest
+
     def release(self, package, version):
-        """The Release of a version: its pieces list (by the hash and size the index gives), its
-        manifest (`library.json`, the one the index names) and `library.sig`, checked against the
-        publisher's key the index names, before anything else of it is fetched."""
+        """The Release of a version: its manifest (`library.json`, the one the index names) and
+        `library.sig`, checked against the publisher's key the index names, before anything else
+        of it is fetched. Supports both index v1 (pieces list) and index v2 (format 4 parts)."""
         what = f"{package['id']} {version['version']}"
         key = (package["id"], version["version"])
         if key in self._releases:
             return self._releases[key]
+        if self.index.get("version") == 2 and "pieces" not in version:
+            try:
+                m_sha, m_size = _blob_ref(version["manifest"], limit=16 << 20)
+                if "signature" not in version or version["signature"] is None:
+                    raise Unavailable(f"{what} carries no package signature")
+                s_sha, s_size = _blob_ref(version["signature"], limit=SMALL)
+            except (KeyError, TypeError, ValueError) as e:
+                raise Unavailable(f"{what}: its manifest or signature reference cannot be read: {e!r}")
+            manifest_bytes = _slurp(self.blob(m_sha, m_size))
+            sig_bytes = _slurp(self.blob(s_sha, s_size))
+            manifest = self._verify_manifest(what, package, manifest_bytes, sig_bytes)
+            if manifest.get("format") != "oscairn.package" or manifest.get("version") != 4:
+                raise Unavailable(f"{what}: its manifest is not format oscairn.package, version 4")
+            if manifest.get("release") != version["version"]:
+                raise Unavailable(f"{what}: its manifest release is {manifest.get('release')!r}, not {version['version']!r}")
+            if not isinstance(manifest.get("parts"), list):
+                raise Unavailable(f"{what}: its manifest has no parts list")
+            rel = Release(package, version, manifest, pieces=None, format4=True)
+            rel.unpacked = os.path.join(self.cache, "unpacked", m_sha)
+            self._releases[key] = rel
+            return rel
         try:
             named, manifest_named = version["pieces"], version["manifest"]
             listing = json.loads(_slurp(self.blob(named["sha256"], named["size"])))
@@ -252,7 +327,7 @@ class Repository:
                         and p["type"] in ("file", "zip") and _safe(p["path"]) and p["path"] not in pieces):
                     raise Unavailable(f"{what}: its pieces list has a piece wrongly written or listed twice: {p.get('path')!r}")
                 pieces[p["path"]] = p
-            if len(pieces) > 1 << 20:
+            if len(pieces) > MAX_FILES:
                 raise Unavailable(f"{what}: its pieces list is too long")
         except (KeyError, TypeError, ValueError) as e:
             raise Unavailable(f"{what}: its pieces list cannot be read: {e!r}")
@@ -262,19 +337,9 @@ class Repository:
         if "library.sig" not in pieces or pieces["library.sig"]["type"] != "file":
             raise Unavailable(f"{what} carries no package signature")
         manifest_bytes = _slurp(self.blob(lib["sha256"], lib["size"]))
-        try:
-            sig = json.loads(_slurp(self.blob(pieces["library.sig"]["sha256"], pieces["library.sig"]["size"])))
-        except ValueError:
-            raise Unavailable(f"{what}: its package signature cannot be read")
-        if not (isinstance(sig, dict) and _HEX64.match(str(sig.get("key"))) and key_id(sig["key"]) == package["publisher"]["key"]
-                and _signed(sig["key"], b"oscairn-archive-1\0" + manifest_bytes, str(sig.get("signature")))):
-            raise Unavailable(f"{what} is not signed by its publisher's key {package['publisher']['key']}")
-        if sig["key"] in self.revoked["keys"]:
-            raise Unavailable(f"{what}: its publisher's key was revoked: {self.revoked['keys'][sig['key']]}")
-        manifest = json.loads(manifest_bytes)
-        if manifest.get("id") != package["id"]:
-            raise Unavailable(f"{what}: its package is {manifest.get('id')}'s")
-        self._releases[key] = Release(package, version, manifest, pieces)
+        sig_bytes = _slurp(self.blob(pieces["library.sig"]["sha256"], pieces["library.sig"]["size"]))
+        manifest = self._verify_manifest(what, package, manifest_bytes, sig_bytes)
+        self._releases[key] = Release(package, version, manifest, pieces, format4=False)
         self._releases[key].unpacked = os.path.join(self.cache, "unpacked", lib["sha256"])
         return self._releases[key]
 
@@ -331,6 +396,137 @@ class Repository:
                 out[name] = target
         return out
 
+    def _read_listing(self, release, part):
+        """Fetches, validates and caches a format 4 part's `oscairn.part` v1 listing."""
+        try:
+            sha, size = _blob_ref(part["listing"], limit=SMALL)
+        except (KeyError, TypeError, ValueError) as e:
+            raise Unavailable(f"{release.name}: a part listing reference is invalid: {e!r}")
+        if sha in release._listings:
+            return sha, release._listings[sha]
+        try:
+            doc = json.loads(_slurp(self.blob(sha, size)))
+            if not isinstance(doc, dict) or doc.get("format") != "oscairn.part" or doc.get("version") != 1:
+                raise ValueError("not format oscairn.part, version 1")
+            files = doc["files"]
+            packs = doc.get("packs", [])
+            if not isinstance(files, list) or not files or len(files) > MAX_FILES:
+                raise ValueError("invalid files list")
+            if not isinstance(packs, list):
+                raise ValueError("invalid packs list")
+            for p in packs:
+                _blob_ref(p, limit=None)
+            seen, lower, total = set(), set(), 0
+            for f in files:
+                if not isinstance(f, dict) or not _safe(f.get("path")) or not _HEX64.match(str(f.get("sha256"))) \
+                        or not _is_size(f.get("size")):
+                    raise ValueError(f"bad file entry: {f!r}")
+                p = f["path"]
+                pl = p.lower()
+                if p in seen or pl in lower:
+                    raise ValueError(f"duplicate path: {p!r}")
+                seen.add(p)
+                lower.add(pl)
+                has_pack, has_chunks = "pack" in f, "chunks" in f
+                if has_pack and has_chunks:
+                    raise ValueError(f"file names both pack and chunks: {p!r}")
+                if has_pack and (not isinstance(f["pack"], int) or isinstance(f["pack"], bool) or not (0 <= f["pack"] < len(packs))):
+                    raise ValueError(f"bad pack index for {p!r}")
+                if has_chunks:
+                    chunks = f["chunks"]
+                    want_n = (f["size"] + CHUNK - 1) // CHUNK
+                    if not isinstance(chunks, list) or f["size"] <= CHUNK or len(chunks) != want_n \
+                            or len(chunks) > MAX_CHUNKS or not all(_HEX64.match(str(c)) for c in chunks):
+                        raise ValueError(f"bad chunks list for {p!r}")
+                total += f["size"]
+            ordered = sorted(lower)
+            for a, b in zip(ordered, ordered[1:]):
+                if b.startswith(a + "/"):
+                    raise ValueError(f"path is both file and folder: {a!r}")
+            installed = part.get("installed")
+            if not _is_size(installed) or total > installed:
+                raise ValueError("files exceed part installed size")
+        except (KeyError, TypeError, ValueError) as e:
+            raise Unavailable(f"{release.name}: its part listing {sha} cannot be read: {e}")
+        release._listings[sha] = doc
+        return sha, doc
+
+    def unpack_part(self, release, part, only_prefix=None):
+        """Extracts a format 4 part's files (or those at/under `only_prefix`) into the cache and
+        returns `{rel_path: file}`. Handles packed (zip), direct blob, and chunked files."""
+        sha, listing = self._read_listing(release, part)
+        base = os.path.join(release.unpacked, "parts", sha)
+        all_files = listing["files"]
+        want_files = all_files if only_prefix is None else [
+            f for f in all_files if f["path"] == only_prefix or f["path"].startswith(only_prefix + "/")]
+        need_packs, need_direct, need_chunks = set(), [], []
+        out = {}
+        for f in want_files:
+            target = os.path.join(base, *f["path"].split("/"))
+            out[f["path"]] = target
+            if os.path.isfile(target) and os.path.getsize(target) == f["size"] and _sha256_file(target) == f["sha256"]:
+                continue
+            if "pack" in f:
+                need_packs.add(f["pack"])
+            elif "chunks" in f:
+                need_chunks.append((f, target))
+            else:
+                need_direct.append((f, target))
+        packs = listing.get("packs", [])
+        want_set = set(out)
+        for idx in sorted(need_packs):
+            pack = packs[idx]
+            expected = {f["path"]: f for f in all_files if f.get("pack") == idx}
+            pack_path = self.blob(pack["sha256"], pack["size"])
+            got = set()
+            try:
+                with zipfile.ZipFile(pack_path) as z:
+                    for info in z.infolist():
+                        name = info.filename
+                        if not _safe(name) or name not in expected or name in got \
+                                or (info.external_attr >> 16) & 0o170000 in (0o120000, 0o040000) or info.flag_bits & 1:
+                            raise Unavailable(f"{release.name}: its pack {idx} holds an entry that is not allowed: {name!r}")
+                        entry = expected[name]
+                        if info.file_size != entry["size"]:
+                            raise Unavailable(f"{release.name}: {name} in pack {idx} is not the size its listing names")
+                        got.add(name)
+                        if name not in want_set:
+                            continue
+                        target = out[name]
+                        if os.path.isfile(target) and os.path.getsize(target) == entry["size"] and _sha256_file(target) == entry["sha256"]:
+                            continue
+                        os.makedirs(os.path.dirname(target), exist_ok=True)
+                        with z.open(info) as src, open(target + ".partial", "wb") as dst:
+                            shutil.copyfileobj(_Capped(src, entry["size"] + 1), dst)
+                        if os.path.getsize(target + ".partial") != entry["size"] or _sha256_file(target + ".partial") != entry["sha256"]:
+                            raise Unavailable(f"{release.name}: {name} is not the file its signed listing names")
+                        os.replace(target + ".partial", target)
+            except zipfile.BadZipFile as e:
+                raise Unavailable(f"{release.name}: its pack {idx} is not a valid zip: {e}")
+            if got != set(expected):
+                raise Unavailable(f"{release.name}: its pack {idx} is missing expected entries")
+        for f, target in need_direct:
+            src_path = self.blob(f["sha256"], f["size"])
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            shutil.copyfile(src_path, target + ".partial")
+            os.replace(target + ".partial", target)
+        for f, target in need_chunks:
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            h = hashlib.sha256()
+            written = 0
+            with open(target + ".partial", "wb") as dst:
+                for n, c in enumerate(f["chunks"]):
+                    csize = min(CHUNK, f["size"] - n * CHUNK)
+                    with open(self.blob(c, csize), "rb") as src:
+                        for chunk in iter(lambda: src.read(1 << 20), b""):
+                            dst.write(chunk)
+                            h.update(chunk)
+                            written += len(chunk)
+            if written != f["size"] or h.hexdigest() != f["sha256"]:
+                raise Unavailable(f"{release.name}: {f['path']} is not the file its signed listing names")
+            os.replace(target + ".partial", target)
+        return out
+
 
 class Choice:
     """A plugin's published release: the package and version records, its Release, its manifest
@@ -357,14 +553,22 @@ class Plugins(performance.Plugins):
         package, version, release, entry = self.repository.find(plugin_id, self.pins.get(plugin_id), self.newest)
         what = f"{plugin_id} {entry['version']} ({release.name})"
         builds = {}
-        for b in entry.get("builds", []):
+        for b, part in release.builds_for(plugin_id, entry["version"]):
             if self.devices and b["platform"] not in (*self.devices, oscairn._platform()):
                 continue  # a device not asked for: its build is neither fetched nor named (this one's is read for capabilities)
-            piece = release.pieces.get(b["path"])
-            if not piece or piece.get("platform") != b["platform"]:
-                raise Unavailable(f"{what}: its {b['platform']} build is not among its pieces")
-            self.repository.unpack(release, b["path"])
-            path = os.path.join(release.unpacked, *b["path"].split("/"))
+            if release.format4:
+                if not _safe(b.get("path")):
+                    raise Unavailable(f"{what}: its {b['platform']} build path is not allowed: {b.get('path')!r}")
+                unpacked = self.repository.unpack_part(release, part, only_prefix=b["path"])
+                if not unpacked:
+                    raise Unavailable(f"{what}: its {b['platform']} build is not in its part listing")
+                path = os.path.join(release.unpacked, "parts", part["listing"]["sha256"], *b["path"].split("/"))
+            else:
+                piece = release.pieces.get(b["path"])
+                if not piece or piece.get("platform") != b["platform"]:
+                    raise Unavailable(f"{what}: its {b['platform']} build is not among its pieces")
+                self.repository.unpack(release, b["path"])
+                path = os.path.join(release.unpacked, *b["path"].split("/"))
             digest = oscairn.build_digest(path)
             message = b"oscairn-build-1\0" + b"".join(x.encode() + b"\0" for x in ("clap", plugin_id, entry["version"], b["platform"], digest))
             if digest != b["sha256"] or not any(s.get("key") and key_id(s["key"]) == package["publisher"]["key"] and
@@ -409,7 +613,8 @@ class Plugins(performance.Plugins):
 
     def hint(self, plugin_id):
         """The published bundle's name: Oscairn finds the build in its plugin store by ID and version."""
-        return self._need(plugin_id).entry["builds"][0]["path"].rsplit("/", 1)[-1]
+        c = self._need(plugin_id)
+        return c.release.builds_for(c.entry["id"], c.entry["version"])[0][0]["path"].rsplit("/", 1)[-1]
 
     def lock(self, nodes):
         """The document's lock: each published build of each plugin its nodes use, by platform and digest."""
@@ -426,7 +631,8 @@ class Plugins(performance.Plugins):
 
     def _named(self, c):
         """The builds of a chosen plugin the library names: every published one, or those of the devices asked for."""
-        return [b for b in c.entry["builds"] if not self.devices or b["platform"] in self.devices]
+        return [b for b, _ in c.release.builds_for(c.entry["id"], c.entry["version"])
+                if not self.devices or b["platform"] in self.devices]
 
     def repositories(self, used):
         """The library manifest's `pluginRepositories`: for each CLAP plugin in `used` ({(format,
@@ -448,13 +654,21 @@ class Plugins(performance.Plugins):
 
     def packages(self):
         """What a converted library needs from the repository: each package release, the plugins
-        used from it and the asset libraries it brings (its `requires.packages`)."""
+        used from it and the asset libraries it brings (its `requires.packages`, plus for format 4
+        any asset libraries listed on the chosen plugins)."""
         out = {}
         for pid, c in sorted(self.chosen.items()):
             rec = out.setdefault((c.package["id"], c.version["version"]), {
                 "repository": self.repository.address, "id": c.package["id"], "version": c.version["version"],
-                "plugins": [], "assets": c.version.get("requires", {}).get("packages", [])})
+                "plugins": [], "assets": list(c.version.get("requires", {}).get("packages", []))})
             rec["plugins"].append({"format": "clap", "id": pid, "version": c.entry["version"]})
+            if c.release.format4:
+                have = {(a["id"], a["version"]) for a in rec["assets"]}
+                for a in c.entry.get("assets", []):
+                    key = (a["id"], a["version"])
+                    if key not in have:
+                        rec["assets"].append({"id": a["id"], "version": a["version"]})
+                        have.add(key)
         return list(out.values())
 
     def packer(self, used):
@@ -467,13 +681,36 @@ class Plugins(performance.Plugins):
             c = self.chosen.get(pid)
             if fmt != "clap" or not c or c.entry["version"] != version or c.package["id"] in self.no_carry:
                 continue
-            plugins.append({**c.entry, "builds": self._named(c)} if self.devices else dict(c.entry))
-            for b in self._named(c):
-                files.update(self.repository.unpack(c.release, b["path"]))
-            if "Licenses" in c.release.pieces:
-                for name, path in self.repository.unpack(c.release, "Licenses").items():
-                    files[f"Licenses/{c.package['id']}/{name.removeprefix('Licenses/')}"] = path
+            if c.release.format4:
+                named_builds = []
+                pkg_slug = re.sub(r"[^A-Za-z0-9.@_-]", "_", c.package["id"] + "@" + c.version["version"])
+                for b, part in c.release.builds_for(pid, version):
+                    if self.devices and b["platform"] not in self.devices:
+                        continue
+                    leaf = b["path"].rsplit("/", 1)[-1]
+                    at = f"Plugins/clap/{pkg_slug}/{b['platform']}/{leaf}"
+                    for name, path in self.repository.unpack_part(c.release, part, only_prefix=b["path"]).items():
+                        files[at + name[len(b["path"]):]] = path
+                    named_builds.append({
+                        "platform": b["platform"], "path": at, "sha256": b["sha256"],
+                        "signatures": b.get("signatures", []),
+                        **({"estimate": b["estimate"]} if "estimate" in b else {}),
+                    })
+                plugins.append({**{k: v for k, v in c.entry.items() if k != "assets"}, "builds": named_builds})
+                lic_part = next((p for p in c.release.manifest.get("parts", [])
+                                 if isinstance(p, dict) and p.get("kind") == "licenses"), None)
+                if lic_part:
+                    for name, path in self.repository.unpack_part(c.release, lic_part).items():
+                        files[f"Licenses/{c.package['id']}/{name.removeprefix('Licenses/')}"] = path
+            else:
+                plugins.append({**c.entry, "builds": self._named(c)} if self.devices else dict(c.entry))
+                for b in self._named(c):
+                    files.update(self.repository.unpack(c.release, b["path"]))
+                if "Licenses" in c.release.pieces:
+                    for name, path in self.repository.unpack(c.release, "Licenses").items():
+                        files[f"Licenses/{c.package['id']}/{name.removeprefix('Licenses/')}"] = path
             if c.release.manifest.get("source"):  # the object code's directions to its source (GPL §6) travel with it
+                os.makedirs(c.release.unpacked, exist_ok=True)
                 source = os.path.join(c.release.unpacked, "SOURCE")
                 with open(source, "w") as f:
                     f.write(f"{c.release.manifest['source']['url']} {c.release.manifest['source']['revision']}\n")
