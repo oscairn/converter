@@ -41,7 +41,13 @@ CONTEXTS = 8  # the plugin's sound contexts: its snapshot has a line for each
 HEADER, SNAPSHOT = "oscairn-sampler-state 4", "oscairn-sampler-contexts/4"
 HEADER3, SNAPSHOT3 = "oscairn-sampler-state 3", "oscairn-sampler-contexts/3"  # 0.9.15 and before: no element levels
 MODELS_FROM = (0, 10, 3)  # the first Sampler release with models (asset-based models)
+V0_11_FROM = (0, 11, 0)  # the first Sampler release with drum kits, detune, pan_scaling, fine_keyfollow, key_assign, part_aeg_* offsets
 MODEL_AWM2 = "org.oscairn.sampler.yamaha-awm2"  # the Yamaha AWM2 model ID (Models/*.json)
+PART_COUNT_0_10 = 185  # part parameters before 0.11.0 (0..184, ending with drum_kit)
+ELEMENT_COUNT_0_10 = 144  # element parameters before 0.11.0 (0..143, ending with key_output)
+V0_11_ELEMENT = frozenset({"pan_scaling", "fine_keyfollow", "key_assign"})
+V0_11_AEG_OFFSETS = {"AEG Attack Time": "part_aeg_attack", "AEG Decay Time": "part_aeg_decay",
+                     "AEG Sustain Level": "part_aeg_sustain", "AEG Release Time": "part_aeg_release"}
 ELEMENT_LEVELS = 32  # format 4 (0.9.16 on): Element 1-32 Level after the Output Bus, 0
 POLYPHONY = 64  # the shell's default
 DESTINATIONS = 11  # parameters 14-24, the box destinations: offsets, 0 here
@@ -100,7 +106,8 @@ ELEMENT_KEYS = [(b, k, op.removeprefix("oscairn_"), off) for b, k, op, off in aw
     [("filter", "Part LFO Phase Offset +0, +90, +120,", "plfo_phase_offset", 0), ("filter", "Filter Resonance Velocity Sensitivity", "fil_res_velsens", 64),
      ("pitch", "Pitch Velocity Sensitivity", "pitch_velsens", 64), ("pitch", "Random Pitch Depth", "pitch_random", 0)] + \
     [("filter", f"Part LFO Destination {n} Depth Ratio", f"plfo_ratio{n}", 0) for n in (1, 2, 3)] + \
-    [("e1", f"LFO Box{n} Switch", f"plfo_box_sw{n}", 0) for n in (1, 2, 3)]
+    [("e1", f"LFO Box{n} Switch", f"plfo_box_sw{n}", 0) for n in (1, 2, 3)] + \
+    [("osc", "Scaling Pan Depth", "pan_scaling", 64), ("pitch", "Fine Tune Key Follow Scaling Sensitivity", "fine_keyfollow", 64)]
 # The part LFO (part.lfo; its tempo sync is in part.p1): (block, key, id, offset).
 PART_LFO = [("lfo", "LFO Wave", "plfo_wave", 0), ("lfo", "LFO Speed", "plfo_speed", 0), ("lfo", "LFO Phase", "plfo_phase", 0),
             ("p1", "LFO Tempo Sync", "plfo_tempo_sync", 0), ("lfo", "LFO Tempo Speed", "plfo_tempo_speed", 0),
@@ -125,15 +132,40 @@ PART_READ = [("p1", "Mono/Poly Mode"), ("p1", "Key Assign Mode"), ("p1", "Portam
 DROPPED, APPROXIMATED = "dropped", "approximated"  # report.py's statuses
 LIMITS = {"elements": 32, "regions": 1024, "samples": 1024}  # the format's (docs/sound-format.md)
 LOW_PASS = {1, 2, 3, 13, 17}  # LPF24A, LPF18, LPF18s, DualLPF, LPF12+BPF6: played as type 0, the engine's two low-pass sections
+DRUM_KEY_FIRST, DRUM_KEY_LIMIT = 24, 73  # C0..C6 (notes 24..96)
+DRUM_FILTER_TYPE, DRUM_FILTER_GAIN = 4, 255  # LPF12+HPF12 with +3.25 dB passband gain to match the reference
+# (drum.key field, element parameter id, offset): value = stored - offset.
+DRUM_KEYS = [
+    ("Receive Note Off", "receive_note_off", 0), ("Alternate Group", "alternate_group", 0),
+    ("Pan", "amp_pan", 0), ("Random Pan Depth", "pan_random", 0), ("Alternate Pan Depth", "pan_alternate", 64),
+    ("Drum Key Connection Switch", "element_connection", 0), ("Drum Key Output Select", "key_output", 0),
+    ("Drum Key Level", "amp_level", 0), ("Level Velocity Sensitivity", "amp_velsens", 64),
+    ("AEG Attack Time", "ampeg_attack", 0), ("AEG Decay 1 Time", "ampeg_decay1", 0),
+    ("AEG Decay 2 Time", "ampeg_decay2", 0), ("AEG Decay 1 Level", "ampeg_decay1_level", 0),
+    ("Pitch Velocity Sensitivity", "pitch_velsens", 64),
+    ("LPF Cutoff Frequency", "fil_cutoff", 0), ("LPF Cutoff Velocity Sensitivity", "fil_velsens", 64),
+    ("LPF Resonance", "fil_resonance", 0), ("HPF Cutoff Frequency", "fil_hpf_cutoff", 0),
+    ("EQ Type", "eq_type", 0), ("EQ Q", "eq_q", 0), ("EQ 1 Frequency", "eq_freq1", 0),
+    ("EQ 1 Gain", "eq_gain1", 0), ("EQ 2 Frequency", "eq_freq2", 0), ("EQ 2 Gain", "eq_gain2", 0),
+]
 
 
-def build(p, waves, offsets, portamento_master, key_assign="source"):
-    """The sound's tables from an AWM2 Part, with what the format cannot hold left out, clamped or neutralised:
-    ({"part": {id: value}, "elements": [{id: value}], "numbers": [the element's number in the Part], "regions": [...],
-    "files": [sample file]}, blockers: [{"param", "value", "why", "fix", "status"}]). `offsets`: the Performance's,
+def _version(version):
+    return tuple(int(x) for x in version.split("."))
+
+
+def _v0_11(version):
+    return _version(version) >= V0_11_FROM
+
+
+def build(p, waves, offsets, portamento_master, key_assign="source", version="0.10.2"):
+    """The sound's tables from an AWM2 or Drum Part, with what the format cannot hold left out, clamped or neutralised:
+    ({"part": {id: value}, "elements": [{id: value}], "numbers": [the element's number in the Part, or drum key MIDI note], "regions": [...],
+    "files": [sample file], "part_offsets": {id: value}}, blockers: [{"param", "value", "why", "fix", "status"}]). `offsets`: the Performance's,
     {Part offset key: value - 64}. `key_assign`: "source" carries the source's Key Assign Mode; "single" writes every Part as Single, a difference
     from the source (its Multi stacks a voice on every strike of a sounding key)."""
     blockers = []
+    new, drum = _v0_11(version), p["engine"] == 1
 
     def block(param, value, why, fix="left out", status=DROPPED):
         b = {"param": param, "value": value, "why": why, "fix": fix, "status": status}
@@ -143,6 +175,8 @@ def build(p, waves, offsets, portamento_master, key_assign="source"):
     p1, p2, p3, lfo = (pfm.decode(p[k], "part." + k) for k in ("p1", "p2", "p3", "lfo"))
     by = {"p1": p1, "p2": p2, "p3": p3, "lfo": lfo}
     for b, key, neutral in BLOCKED_PART:
+        if new and key == "Detune":
+            continue
         if by[b][key] != neutral:
             if key == "Element Pan Switch":
                 block(key, by[b][key], "not in the engine's sound format", "the element pans centred, as the switch does", APPROXIMATED)
@@ -155,6 +189,19 @@ def build(p, waves, offsets, portamento_master, key_assign="source"):
             "portamento": p3["Portamento Time"] if p1["Portamento Switch"] and portamento_master else 0,
             "vel_depth": p2["Velocity Sensitivity Depth"], "vel_offset": p2["Velocity Sensitivity Offset"],
             **{pid: by[b][key] - off for b, key, pid, off in PART_LFO}, **{pid: steps[k] for k, pid in PART_OFFSET_IDS.items()}}
+    if new:
+        part["detune"] = p3["Detune"] - 128
+    if drum:
+        part["drum_kit"] = 1
+    part_offsets = {}
+    if new:
+        for k, pid in V0_11_AEG_OFFSETS.items():
+            if steps[k]:
+                clamped = min(63, max(-64, steps[k]))
+                if clamped != steps[k]:
+                    block(pid, steps[k], "outside the engine's range -64-63", f"clamped to {clamped}", APPROXIMATED)
+                if clamped:
+                    part_offsets[pid] = clamped
     for n, b in enumerate(boxes[16:], 17):
         if b["Controller Set Switch"] and b["Controller Set Destination"] not in HOST:
             block("Controller Set 17-32", n, "the engine's sound holds controller boxes 1-16")
@@ -171,9 +218,52 @@ def build(p, waves, offsets, portamento_master, key_assign="source"):
         part[f"knob{n}"] = p2[f"Assignable Knob {n} Value"]
     keyctrl = pfm.decode(p["keyctrl"], "part.keyctrl")
 
-    snd = {"part": part, "elements": [], "numbers": [], "sources": [], "regions": [], "files": []}
+    snd = {"part": part, "part_offsets": part_offsets, "elements": [], "numbers": [], "sources": [], "regions": [], "files": []}
     elements, regions, files = snd["elements"], snd["regions"], snd["files"]
-    for number, e in enumerate(p["elements"], 1):
+    if drum:
+        for k, raw in enumerate(p["keys"][:DRUM_KEY_LIMIT]):
+            note = DRUM_KEY_FIRST + k
+            dk = pfm.decode(raw, "drum.key")
+            if not dk["Drum Key Switch"]:
+                continue
+            bank, why = waves.regions(dk["Wave Select"], dk["Wave Number"])
+            if bank is None:
+                block("Wave Number", dk["Wave Number"], why, f"drum key {note} left out")
+                continue
+            v = {pid: dk[key] - off for key, pid, off in DRUM_KEYS}
+            v.update(key_lo=note, key_hi=note, key_assign=dk["Key Assign Mode"] if key_assign == "source" else 0,
+                     ampeg_decay2_level=0 if dk["AEG Decay 2 Time"] < 127 else dk["AEG Decay 1 Level"],
+                     fil_type=DRUM_FILTER_TYPE, fil_gain=DRUM_FILTER_GAIN, fil_keyfollow=64, fileg_depth=0, pitcheg_depth=0)
+            coarse = dk["Coarse Tune"] - 64
+            c_lo, c_hi = ELEMENT["coarse"][1:3]
+            if not c_lo <= coarse <= c_hi:
+                block("coarse", coarse, f"outside the engine's range {c_lo}-{c_hi}", f"clamped to {min(c_hi, max(c_lo, coarse))}", APPROXIMATED)
+                coarse = min(c_hi, max(c_lo, coarse))
+            fine_raw = dk["Fine Tune"] - 64
+            f_lo, f_hi = ELEMENT["fine"][1:3]
+            if not f_lo <= fine_raw <= f_hi:
+                block("fine", fine_raw, f"outside the engine's range {f_lo}-{f_hi}", f"clamped to {min(f_hi, max(f_lo, fine_raw))}", APPROXIMATED)
+                fine_raw = min(f_hi, max(f_lo, fine_raw))
+            fine = int(fine_raw * 100 / 64)
+            index = len(elements)
+            elements.append(v)
+            snd["numbers"].append(note)
+            snd["sources"].append({"wave": (dk["Wave Select"], dk["Wave Number"]), "keys": (note, note), "vels": (1, 127),
+                                   "coarse": coarse, "fine": fine_raw})
+            edges = (min(int(r.get("lokey", r.get("key", 0))) for r in bank), max(int(r.get("hikey", r.get("key", 127))) for r in bank))
+            for r in bank:
+                clip = awm2._clip(r, 60, 60, 1, 127, coarse, edges)
+                if not clip:
+                    continue
+                if r["sample"] not in files:
+                    files.append(r["sample"])
+                loop = r.get("loop_mode") == "loop_continuous"
+                tr = max(-128, min(127, int(r.get("transpose", 0)) + (60 - int(r.get("pitch_keycenter", 60))) + coarse))
+                regions.append({"key": (note, note), "vel": clip[2:], "root": note, "transpose": tr,
+                                "tune": round((float(r.get("tune", 0)) + fine) * 100), "level": round(float(r.get("volume", 0)) * 100),
+                                "pan": round(float(r.get("pan", 0)) * 100), "element": index, "sample": files.index(r["sample"]),
+                                "loop": (int(r["loop_start"]), int(r["loop_end"]) + 1) if loop else None})
+    for number, e in enumerate(() if drum else p["elements"], 1):
         el = {k: pfm.decode(e[k], "el." + k) for k in ("e1", "osc", "amp", "pitch", "filter")}
         if not el["e1"]["Element Switch"]:
             continue
@@ -185,16 +275,19 @@ def build(p, waves, offsets, portamento_master, key_assign="source"):
         if len(elements) == LIMITS["elements"]:
             block("Elements past 32", number, "the format holds 32 elements", f"element {number} left out")
             continue
-        for (b, key), neutral in BLOCKED_ELEMENT.items():
-            if el[b][key] != neutral:
-                block(key, el[b][key], "not in the engine's sound format")
+        if not new:
+            for (b, key), neutral in BLOCKED_ELEMENT.items():
+                if el[b][key] != neutral:
+                    block(key, el[b][key], "not in the engine's sound format")
         for n in range(1, 5):
             if keyctrl[f"Key Controller Set {n} Switch"] and el["e1"][f"Key Controller Set {n} Switch"]:
                 block(f"Key Controller Set {n}", 1, "not in the engine's sound format")
-        v = {pid: el[b][key] - off for b, key, pid, off in ELEMENT_KEYS}
+        v = {pid: el[b][key] - off for b, key, pid, off in ELEMENT_KEYS if new or pid not in V0_11_ELEMENT}
         if not p1["Element Pan Switch"]:
             v["amp_pan"] = 64
         for key, n in steps.items():
+            if new and key in V0_11_AEG_OFFSETS:
+                continue
             for op, step, lo, hi in awm2.PART_OFFSETS.get(key, ()) if n else ():
                 pid = op.removeprefix("oscairn_")
                 v[pid] = min(hi, max(lo, v[pid] + step * n))
@@ -232,7 +325,7 @@ def build(p, waves, offsets, portamento_master, key_assign="source"):
                                     "tune": round((float(r.get("tune", 0)) + fine) * 100), "level": round(float(r.get("volume", 0)) * 100),
                                     "pan": round(float(r.get("pan", 0)) * 100), "element": index, "sample": files.index(r["sample"]),
                                     "loop": (int(r["loop_start"]), int(r["loop_end"]) + 1) if loop else None})
-    while len(regions) > LIMITS["regions"] or len(files) > LIMITS["samples"]:
+    while not drum and (len(regions) > LIMITS["regions"] or len(files) > LIMITS["samples"]):
         block("Regions or samples past 1024", snd["numbers"][-1], "the format holds 1024 regions and 1024 samples",
               f"element {snd['numbers'][-1]} left out")
         drop(snd, {len(elements) - 1})
@@ -330,14 +423,17 @@ def text(sound, refs):
     return "\n".join(out) + "\n"
 
 
-def blob(sound, refs):
+def blob(sound, refs, version=None):
     """The sound's binary form (the engine's docs/sound-format.md: "OSMP", version 1, size, CRC-32, the tables)."""
-    part = [sound["part"].get(pid, row[3]) for pid, row in PART.items()]
+    all_params = version is None or _v0_11(version)
+    part_items = PART.items() if all_params else list(PART.items())[:PART_COUNT_0_10]
+    el_limit = len(ELEMENT) if all_params else ELEMENT_COUNT_0_10
+    part = [sound["part"].get(pid, row[3]) for pid, row in part_items]
     body = struct.pack("<4H", len(refs), len(sound["elements"]), len(sound["regions"]), len(part)) + struct.pack(f"<{len(part)}h", *part)
     for r in refs:
         body += bytes([len(r.encode())]) + r.encode()
     for e in sound["elements"]:
-        values = sorted((ELEMENT[pid][0], x) for pid, x in e.items() if x != ELEMENT[pid][3])
+        values = sorted((ELEMENT[pid][0], x) for pid, x in e.items() if x != ELEMENT[pid][3] and ELEMENT[pid][0] < el_limit)
         body += struct.pack("<H", len(values)) + b"".join(struct.pack("<Hh", i, x) for i, x in values)
     for r in sound["regions"]:
         start, end = r["loop"] or (0, 0)
@@ -455,7 +551,7 @@ def _bank(r, sid):
             int(r["loop_start"]) if loop else 0, int(r["loop_end"]) + 1 if loop else 0)
 
 
-def to_v1(snd, waves, packs):
+def to_v1(snd, waves, packs, version="0.10.2"):
     """Writes a sound (built and fixed) as sound format 1: each element plays its waveform (the provider's key banks, one
     canonical .owf per distinct set) with its limits, coarse and fine tune as element parameters; an element keeps
     explicit regions when its key or velocity limits are inverted (format 1 has one range) or its waveform is refused.
@@ -503,7 +599,7 @@ def to_v1(snd, waves, packs):
             samples.setdefault(sid, osp)
             regions.append({**r, "sample": refs.index("sample:" + sid)})
     v1 = {**snd, "regions": regions, "waveform_ids": wids}
-    snd.update(text=text(v1, refs), blob=blob(v1, refs), waveform_ids=wids, has_regions=bool(regions or wids),
+    snd.update(text=text(v1, refs), blob=blob(v1, refs, version=version), waveform_ids=wids, has_regions=bool(regions or wids),
                assets=[(f"{oscairn.SAMPLES}{sid}.osp", osp) for sid, osp in samples.items()] + [(f"{oscairn.WAVEFORMS}{w}.owf", owf[w]) for w in wids],
                v1_sizes=[[sid, os.path.getsize(osp), os.path.getsize(packs.source[sid])] for sid, osp in samples.items()])
     return findings
@@ -511,7 +607,7 @@ def to_v1(snd, waves, packs):
 
 def _v4(version):
     """Whether a Sampler of this version reads and writes format 4 (0.9.16 or later)."""
-    return tuple(int(x) for x in version.split(".")) >= (0, 9, 16)
+    return _version(version) >= (0, 9, 16)
 
 
 def _shell(knobs, precision, ribbon=0.0, levels=ELEMENT_LEVELS):
@@ -524,12 +620,17 @@ def _shell(knobs, precision, ribbon=0.0, levels=ELEMENT_LEVELS):
 def _models(version):
     """Whether a Sampler of this version has models, so the sound names its model (the Yamaha AWM2 one: these are AWM2
     Parts); an older Sampler reads no model token, and the sound is what it played before."""
-    return tuple(int(x) for x in version.split(".")) >= MODELS_FROM
+    return _version(version) >= MODELS_FROM
 
 
 def _patch(snd, precision, ribbon, version):
     knobs = [snd["part"][f"knob{n}"] for n in range(1, 9)]
     tail = f" model={MODEL_AWM2}" if _models(version) else ""
+    if _v0_11(version):
+        offsets = snd.get("part_offsets", {})
+        for pid in V0_11_AEG_OFFSETS.values():
+            if offsets.get(pid):
+                tail += f" {pid}={offsets[pid]}"
     return f'{_shell(knobs, precision, ribbon, ELEMENT_LEVELS if _v4(version) else 0)} {oscairn._quoted(snd["library"])} {oscairn._quoted(snd["path"])} ' + \
         base64.b64encode(snd["blob"]).decode() + tail
 
@@ -583,26 +684,26 @@ def find_tool(explicit=None):
     return explicit or os.environ.get("PERFCONV_PCBENCH") or shutil.which("pcbench")
 
 
-def choose(mode, p, waves, offsets, portamento_master, coverage, packs, key_assign="source"):
+def choose(mode, p, waves, offsets, portamento_master, coverage, packs, key_assign="source", version="0.10.2"):
     """(sound or None, blockers, why the Part cannot play or None) for a sample Part, `mode` "pcm" (else None, [], None).
     Best effort: the sound holds everything the engine supports; what it does not is left out or neutralised (build, fix)
     and listed in the blockers with what was done (an empty list: fully covered). Unplayable, and muted by the caller: a
-    drum kit, a Part none of whose elements can play. `packs`: the Packs that make the samples (to_v1). The sound:
+    drum kit on Sampler before 0.11.0, or a Part none of whose elements can play. `packs`: the Packs that make the sample engine's samples (to_v1). The sound:
     {"blob", "text", "library", "path", "assets": [(archive path, file or bytes)], "part", ...}. `coverage`: as Coverage,
     called with the sound's text and a store folder holding its packs and waveforms. A sound the engine refuses is a
     converter bug: it raises."""
     if mode != "pcm":
         return None, [], None
-    if p["engine"] != 0:
+    if p["engine"] != 0 and not (p["engine"] == 1 and _v0_11(version)):
         return None, [{"param": "Drum Part", "value": p["engine"], "why": "the converter writes no drum kit for the engine",
                        "fix": "the part is muted", "status": DROPPED}], "a drum kit (no drum-kit form in the engine's sound format)"
-    snd, blockers = build(p, waves, offsets, portamento_master, key_assign)
+    snd, blockers = build(p, waves, offsets, portamento_master, key_assign, version=version)
     with tempfile.TemporaryDirectory() as store:
         attempt = 0
         while True:  # a round whose only gap is the region one drops an element and is not counted, so it ends with the elements
-            if not snd["regions"]:
+            if not (snd["elements"] if p["engine"] == 1 else snd["regions"]):
                 return None, blockers, "no element can play"
-            snd["v1_findings"] = to_v1(snd, waves, packs)
+            snd["v1_findings"] = to_v1(snd, waves, packs, version=version)
             snd.update(library="", path="")  # every reference is an id: no base asset
             if not snd["has_regions"]:
                 return None, blockers, "no element can play"

@@ -24,6 +24,7 @@ PLUGIN_ID = "org.oscairn.fm"
 PLUGIN_FILE = "oscairn-fm.clap"
 STATE_HEADER, SOUND_HEADER = "fm-state 1", "fm-sound/1"
 MODELS_FROM = (0, 6, 10)  # the first FM release with models (asset-based models)
+KEY_BOXES_FROM = (0, 6, 12)  # the first FM release with key controller sets 1-4 (ids 600-627)
 MODEL_FM_X = "org.oscairn.fm.yamaha-fm-x"  # the Yamaha FM-X model ID (Models/*.json)
 
 with open(os.path.join(os.path.dirname(__file__), "fm2_params.json")) as _f:
@@ -135,6 +136,11 @@ RIBBON_SOURCE = 6
 # engine field, the model's key (without "Controller Set "), offset: the ratio is stored plus 128
 BOX_FIELDS = [("src", "Source", 0), ("dst", "Destination", 0), ("ratio", "Ratio", 128), ("pol", "Polarity", 0),
               ("bank", "Curve Bank", 0), ("curve", "Curve Type", 0), ("p1", "Curve Parameter 1", 0), ("p2", "Curve Parameter 2", 0)]
+KEY_BOX_FIELDS = BOX_FIELDS[1:]  # key controller sets 1-4 have no source field (always per-key polyphonic aftertouch)
+_KEY_BOX_SPEC = [("dst", 0, 58, 0), ("ratio", -128, 127, 0), ("pol", 0, 1, 0), ("bank", 0, 25, 0),
+                 ("curve", 0, 31, 0), ("p1", 0, 127, 5), ("p2", 0, 127, 0)]
+KEY_BOX_PARAMS = {f"key_box{b + 1}_{n}": (600 + 7 * b + k, lo, hi, df)
+                  for b in range(4) for k, (n, lo, hi, df) in enumerate(_KEY_BOX_SPEC)}
 
 
 def engine_boxes(p):
@@ -165,7 +171,7 @@ def _apply(values, block, names, offsets, prefix=""):
         values[prefix + name] = block[key] - (0 if name in STORED else offsets.get(key, 0))  # stored as is: what fmx does not map
 
 
-def convert(f, pb, section, portamento_master, offsets=None, note_shift=0, boxes=(), key_assign="source"):
+def convert(f, pb, section, portamento_master, offsets=None, note_shift=0, boxes=(), key_assign="source", version="0.6.8"):
     """{engine name: value} for the Part (`f`: its FM-X engine data, `pb`: its part blocks, as fmx.convert; `boxes`:
     engine_boxes(p)). Reads every
     field fmx reads, and the controller sets, sensitivities and micro tuning it leaves out; the boxes by the engine's raw
@@ -205,12 +211,20 @@ def convert(f, pb, section, portamento_master, offsets=None, note_shift=0, boxes
     _apply(values, pb["lfo"], PART_LFO, _OFFSETS["lfo"])
     for n, b in boxes:
         values.update({f"box{n}_{field}": b[f"Controller Set {key}"] - off for field, key, off in BOX_FIELDS})
+    if _key_boxes(version) and "keyctrl" in pb:
+        kc = pb["keyctrl"]
+        for n in range(1, 5):
+            if kc[f"Key Controller Set {n} Switch"]:
+                values.update({f"key_box{n}_{field}": kc[f"Key Controller Set {n} {key}"] - off for field, key, off in KEY_BOX_FIELDS})
+            else:
+                for _, key, _ in KEY_BOX_FIELDS:
+                    kc.skip(f"Key Controller Set {n} {key}")
     for n in range(1, 9):
         values[f"knob{n}"] = pb["p2"][f"Assignable Knob {n} Value"]
     if any(b["Controller Set Source"] == RIBBON_SOURCE for _, b in boxes):
         values["ribbon"] = round(controls.PHYSICAL[RIBBON_SOURCE][2] * 127)
     for name, v in values.items():
-        lo, hi = PARAMS[name][1:3]
+        lo, hi = (KEY_BOX_PARAMS if name in KEY_BOX_PARAMS else PARAMS)[name][1:3]
         if lo <= v <= hi:
             continue
         if name not in SUMS:
@@ -224,17 +238,27 @@ def sound_text(values):
     """The engine's text form of the values away from its defaults: the part-wide ones on one line, each operator's on its own."""
     lines = [SOUND_HEADER]
     groups = [[]] + [[] for _ in range(OPS)]
-    for name, (_, _, _, df) in sorted(PARAMS.items(), key=lambda kv: kv[1][0]):
+    all_params = PARAMS if not any(k in KEY_BOX_PARAMS for k in values) else {**PARAMS, **KEY_BOX_PARAMS}
+    for name, (_, _, _, df) in sorted(all_params.items(), key=lambda kv: kv[1][0]):
         v = values.get(name, df)
         if v != df:
             groups[int(name[2]) if name.startswith("op") and name[2].isdigit() else 0].append(f"{name}={v}")
     return "\n".join(lines + [" ".join(g) for g in groups if g]) + "\n"
 
 
+def _version(version):
+    return tuple(int(x) for x in version.split("."))
+
+
 def _models(version):
     """Whether an Oscairn FM of this version has models, so the state names its model (the Yamaha FM-X one: these are FM-X
     Parts); an older FM reads no model line, and the sound is what it played before."""
-    return tuple(int(x) for x in version.split(".")) >= MODELS_FROM
+    return _version(version) >= MODELS_FROM
+
+
+def _key_boxes(version):
+    """Whether an Oscairn FM of this version has key controller sets 1-4 (ids 600-627)."""
+    return _version(version) >= KEY_BOXES_FROM
 
 
 def state(text, name, version="0.6.8"):

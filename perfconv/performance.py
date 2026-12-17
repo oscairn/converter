@@ -245,10 +245,11 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
         if with_effects:
             fx_params.update(effects.rotary_box_params(fx, index, rotary_why))
         send_map = {dst: (kind, bool(fx[kind][1])) for dst, kind in ((50, "reverb"), (51, "variation")) if fx and fx[kind]}  # boxes on the sends
-        pcm_sound = unplayable = None
+        pcm_sound = unplayable = pcm_version = None
         if p["engine"] in (0, 1) and sample_engine == "pcm":
+            pcm_version = plugins.version(pcm.PLUGIN_ID)
             pcm_sound, blocked, unplayable = pcm.choose(sample_engine, p, waves, offsets, portamento_master, pcm_coverage,
-                                                        pcm_packs, key_assign)
+                                                        pcm_packs, key_assign, version=pcm_version)
             sec["pcm_blocked"] = blocked  # empty: fully covered
             if pcm_sound:  # what it packs, for the summary
                 sec["pcm_v1"] = {"waveforms": pcm_sound["waveform_ids"], "findings": pcm_sound["v1_findings"],
@@ -258,12 +259,13 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
                         add(sec, b["status"], "pcm", b["param"], f"{b['why']}; {b['fix']}", b["value"])
             if unplayable:
                 sec["pcm_unplayable"] = unplayable
-            if p["engine"] == 0:
+            if p["engine"] == 0 or (p["engine"] == 1 and pcm_sound):
                 written = [d for d, v in fx_params.items() if not isinstance(v, str)]  # the insertion parameters with a target
                 sec["pcm_host_missing"] = sorted({pcm.host_name(d) for _, d in pcm.host_missing(p, [*written, *send_map])})
         if p["engine"] == 2 and fm_engine == "fm2":
             taken = fm2.engine_boxes(p)  # the boxes in the sound; their parameter sources are the plugin's parameters
-            values = fm2.convert(p["fmx"], pb, sec, portamento_master, offsets, perf_shift, taken, key_assign)
+            values = fm2.convert(p["fmx"], pb, sec, portamento_master, offsets, perf_shift, taken, key_assign,
+                                 version=plugins.version(fm2.PLUGIN_ID))
             report_key_assign(sec, p1, key_assign)
             fm2_text = fm2.sound_text(values)
             fm2.report_gaps(sec, fm2_coverage(fm2_text), taken)
@@ -337,8 +339,10 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
             report_key_assign(sec, p1, key_assign)
             for block, key in pcm.PART_READ:  # the sound holds them (or they are neutral: pcm.BLOCKED_PART)
                 pb[block].skip(key)
-            for k in awm2.PART_OFFSETS:  # added to the elements' values as on the sfizz path (the engine has the others)
-                if p2[k] - 64 + offsets.get(k, 0):
+            for k in awm2.PART_OFFSETS:  # added to the elements' values as on the sfizz path (0.11.0+ holds AEG offsets itself)
+                if pcm._v0_11(pcm_version) and k in pcm.V0_11_AEG_OFFSETS:
+                    p2.skip(k)
+                elif p2[k] - 64 + offsets.get(k, 0):
                     add(sec, APPROXIMATED, "part.p2", k, "with the Performance's: added in steps of one, not measured", p2.peek(k) - 64 + offsets.get(k, 0))
             taken = pcm.engine_boxes(p)  # the boxes in the sound; their parameter sources are the plugin's parameters
             boxes = controls.Part(sec, p["ctrlbox"], p2, [], None, None, level_of, fx_params=fx_params, sends=send_map,
