@@ -48,7 +48,7 @@ class Mapping(unittest.TestCase):
         self.assertEqual(fm2.PARAMS["op3.level"][0], 1000 + 200 + 40 + 24)  # ids: 1000 + 100 op + k
 
     def test_the_table_is_the_released_plugins(self):
-        self.assertEqual((fm2.TABLE["commit"], fm2.TABLE["plugin_version"]), ("8ad39dc", "0.6.8"))
+        self.assertEqual((fm2.TABLE["commit"], fm2.TABLE["plugin_version"]), ("e771785", "0.6.12"))
         self.assertEqual(performance.RELEASED[fm2.PLUGIN_ID], fm2.TABLE["plugin_version"])
 
     def test_the_part_converted_at_its_defaults_sounds_as_the_stored_defaults(self):
@@ -179,7 +179,7 @@ class Selection(unittest.TestCase):
                 {"param": "slfo_tempo_sync", "value": 1, "why": "not covered (no tempo input)"}]
         sec, node, ns = self.run_perf(p, fm_engine="fm2", fm2_coverage=lambda t: seen.append(t) or gaps)
         self.assertEqual((node["plugin"]["id"], ns.plugin_id, sec["target"]), ("org.oscairn.fm", "org.oscairn.fm", "Oscairn FM"))
-        self.assertEqual(ns.state, fm2.state(seen[0], sec["name"]))
+        self.assertEqual(ns.state, fm2.state(seen[0], sec["name"], version=performance.RELEASED[fm2.PLUGIN_ID]))
         self.assertIn("algorithm=12", seen[0])
         self.assertEqual(sec["fm2_blocked"], ["op2.ctrl_set3", "slfo_tempo_sync"])
         dropped = {(i["block"], i["param"]): i for i in sec["items"] if i["status"] == "dropped"}

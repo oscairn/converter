@@ -38,6 +38,7 @@ from . import awm2, oscairn, pfm
 PLUGIN_ID = "org.oscairn.sampler"
 PLUGIN_FILE = "oscairn-sampler.clap"
 CONTEXTS = 8  # the plugin's sound contexts: its snapshot has a line for each
+HEADER6, SNAPSHOT6 = "oscairn-sampler-state 6", "oscairn-sampler-contexts/6"  # 0.10.0+: 6 extra box destinations after element levels
 HEADER, SNAPSHOT = "oscairn-sampler-state 4", "oscairn-sampler-contexts/4"
 HEADER3, SNAPSHOT3 = "oscairn-sampler-state 3", "oscairn-sampler-contexts/3"  # 0.9.15 and before: no element levels
 MODELS_FROM = (0, 10, 3)  # the first Sampler release with models (asset-based models)
@@ -49,6 +50,7 @@ V0_11_ELEMENT = frozenset({"pan_scaling", "fine_keyfollow", "key_assign"})
 V0_11_AEG_OFFSETS = {"AEG Attack Time": "part_aeg_attack", "AEG Decay Time": "part_aeg_decay",
                      "AEG Sustain Level": "part_aeg_sustain", "AEG Release Time": "part_aeg_release"}
 ELEMENT_LEVELS = 32  # format 4 (0.9.16 on): Element 1-32 Level after the Output Bus, 0
+EXTRA_DESTINATIONS = 6  # format 6 (0.10.0 on): FEG/AEG time/decay box destinations after Element 1-32 Level, 0
 POLYPHONY = 64  # the shell's default
 DESTINATIONS = 11  # parameters 14-24, the box destinations: offsets, 0 here
 MOD_WHEEL, ELFO = 1, {64: "elfo_pitch_ratio", 65: "elfo_amp_ratio"}  # the mod wheel's element LFO boxes are element ratios
@@ -631,18 +633,20 @@ def _patch(snd, precision, ribbon, version):
         for pid in V0_11_AEG_OFFSETS.values():
             if offsets.get(pid):
                 tail += f" {pid}={offsets[pid]}"
-    return f'{_shell(knobs, precision, ribbon, ELEMENT_LEVELS if _v4(version) else 0)} {oscairn._quoted(snd["library"])} {oscairn._quoted(snd["path"])} ' + \
+    return f'{_shell(knobs, precision, ribbon, ELEMENT_LEVELS + (EXTRA_DESTINATIONS if _v0_11(version) else 0) if _v4(version) else 0)} {oscairn._quoted(snd["library"])} {oscairn._quoted(snd["path"])} ' + \
         base64.b64encode(snd["blob"]).decode() + tail
 
 
 def state(snd, ribbon=0.0, version="0.10.2"):
     """The plugin's CLAP state with one sound: its shell values, the base asset reference, the blob in base64."""
-    return f"{HEADER if _v4(version) else HEADER3}\n {_patch(snd, 9, ribbon, version)}\n".encode()
+    hdr = HEADER6 if _v0_11(version) else HEADER if _v4(version) else HEADER3
+    return f"{hdr}\n {_patch(snd, 9, ribbon, version)}\n".encode()
 
 
 def snapshot(snd, name, ribbon=0.0, version="0.10.2"):
     """The plugin's sound-contexts snapshot as it saves one: the sound in slot 0, every channel on it, the other slots free."""
-    return (f"{SNAPSHOT if _v4(version) else SNAPSHOT3}\n1 {oscairn._quoted(name)} {_patch(snd, 17, ribbon, version)}\n" + "0\n" * (CONTEXTS - 1) + "0 " * 16 + "\n").encode()
+    hdr = SNAPSHOT6 if _v0_11(version) else SNAPSHOT if _v4(version) else SNAPSHOT3
+    return (f"{hdr}\n1 {oscairn._quoted(name)} {_patch(snd, 17, ribbon, version)}\n" + "0\n" * (CONTEXTS - 1) + "0 " * 16 + "\n").encode()
 
 
 class Coverage:

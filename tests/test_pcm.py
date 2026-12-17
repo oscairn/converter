@@ -83,7 +83,7 @@ class Base(unittest.TestCase):
 
     def written_key_assign(self, node):
         """The key_assign in the node's sound blob."""
-        blob = base64.b64decode(node.state.decode().split("\n")[1].rsplit(" ", 1)[1])
+        blob = base64.b64decode(node.state.decode().split("\n")[1].split(" ")[67])
         return struct.unpack_from("<h", blob, 24 + 2 * [r[0] for r in pcm.TABLE["part"]].index("key_assign"))[0]
 
     def sound(self, part):
@@ -277,19 +277,19 @@ class Choice(Base):
         self.assertEqual((sec["target"], sec["pcm_blocked"]), ("Oscairn Sampler", []))
         self.assertEqual(ns.plugin_id, pcm.PLUGIN_ID)
         lines = ns.state.decode().split("\n")
-        self.assertEqual(lines[0], "oscairn-sampler-state 4")
+        self.assertEqual(lines[0], "oscairn-sampler-state 6")
         shell = lines[1].split(" ")
         self.assertEqual(shell[1:15], ["1", "0", "64"] + ["0.500488758"] * 8 + ["0", "0", "0"])
         self.assertEqual(shell[15:26], ["0"] * 11)
-        self.assertEqual(shell[26:59], ["0"] * 33)  # the Output Bus (Main), then the 32 element levels at 0
-        self.assertEqual(shell[59:61], ['""', '""'])  # every reference is an id: no base asset
-        blob = base64.b64decode(shell[61])
+        self.assertEqual(shell[26:65], ["0"] * 39)  # the Output Bus (Main), 32 element levels, 6 extra box destinations at 0
+        self.assertEqual(shell[65:67], ['""', '""'])  # every reference is an id: no base asset
+        blob = base64.b64decode(shell[67])
         self.assertEqual((blob[:4], struct.unpack_from("<H", blob, 4)[0]), (b"OSMP", 1))  # sound format 1 is the only one
         node = doc["nodes"][0]
         self.assertEqual(node["assets"], [])  # the plugin reports its dependencies, sample:<id> and waveform:<id>
         self.assertEqual([re.fullmatch(r"(Samples/[0-9a-f]{64}\.osp|Waveforms/[0-9a-f]{64}\.owf)", a) is not None for a in assets], [True] * 3)
         self.assertEqual([a.split("/")[0] for a in assets], ["Samples", "Samples", "Waveforms"])
-        self.assertEqual(node["plugin"]["version"], "0.10.2")
+        self.assertEqual(node["plugin"]["version"], "0.11.0")
 
     def test_too_many_layers_on_a_note_drop_elements_until_the_engine_takes_the_sound(self):
         p = fx.part(0, "Keys", elements=12)
@@ -305,9 +305,9 @@ class Choice(Base):
     def test_a_build_with_its_own_contexts_gets_the_contexts_snapshot(self):
         _, ns, _, _ = self.convert(self.part(), contexts=True)
         lines = ns.state.decode().split("\n")
-        self.assertEqual(lines[0], "oscairn-sampler-contexts/4")
+        self.assertEqual(lines[0], "oscairn-sampler-contexts/6")
         self.assertTrue(lines[1].startswith('1 "Keys" 1 0 64 0.5004887580871582 '))
-        self.assertEqual(len(lines[1].split(" ")), 2 + 58 + 3)  # used flag, name, the 58 shell values, two references, the blob
+        self.assertEqual(len(lines[1].split(" ")), 2 + 64 + 4)  # used flag, name, the 64 shell values, two references, the blob, model
         self.assertEqual(lines[2:], ["0"] * 7 + ["0 " * 16, ""])
 
     def test_a_sampler_pinned_before_0_9_16_gets_format_3_without_the_element_levels(self):
@@ -332,7 +332,7 @@ class Choice(Base):
     def test_a_part_with_an_unsupported_feature_still_converts_and_the_report_lists_it(self):
         p = self.part(filter={"Filter Type": 1}, osc={"Scaling Pan Depth": 70})
         seen = []
-        rep, ns, _, _ = self.convert(p, coverage=lambda t, st: seen.append(t) or blocks()(t, st))
+        rep, ns, _, _ = self.convert(p, coverage=lambda t, st: seen.append(t) or blocks()(t, st), version="0.10.4")
         sec = rep.parts[0]
         self.assertEqual(ns.plugin_id, pcm.PLUGIN_ID)
         self.assertEqual(sec["target"], "Oscairn Sampler")
@@ -366,7 +366,7 @@ class Choice(Base):
         self.assertNotIn("pcm_blocked", rep.parts[0])
 
     def test_a_drum_part_is_muted_with_the_reason(self):
-        rep, ns, doc, _ = self.convert(fx.part(1, "Kit"))
+        rep, ns, doc, _ = self.convert(fx.part(1, "Kit"), version="0.10.4")
         sec = rep.parts[0]
         self.assertIsNone(ns)  # no node: never the old sampler
         self.assertTrue(sec["pcm_unplayable"].startswith("a drum kit"))
@@ -464,7 +464,7 @@ class Choice(Base):
         seen_new = []
         rep_new, ns_new, _, _ = self.convert(p, version="0.11.0", coverage=lambda t, st: seen_new.append(t) or [])
         new_line = ns_new.state.decode().split("\n")[1]
-        new_blob = base64.b64decode(new_line.split(" ")[61])
+        new_blob = base64.b64decode(new_line.split(" ")[67])
         self.assertEqual(struct.unpack_from("<H", new_blob, 22)[0], 186)
         self.assertIn(" model=org.oscairn.sampler.yamaha-awm2 part_aeg_attack=5 part_aeg_release=-3", new_line)
         self.assertIn("ampeg_attack=20", seen_new[0])  # not double-folded into element
@@ -547,8 +547,8 @@ class Command(Base):
         with open(out) as f:
             s = json.load(f)["summary"]
         self.assertEqual((s["parts"], s["covered"]), (2, 0))
-        self.assertEqual(s["reasons"], [["Drum Part", 1, 1], ["fil_type=1", 1, 1]])
-        self.assertEqual(s["unplayable"], [["a drum kit (no drum-kit form in the engine's sound format)", 1]])
+        self.assertEqual(s["reasons"], [["Wave Number", 1, 1], ["fil_type=1", 1, 1]])
+        self.assertEqual(s["unplayable"], [["no element can play", 1]])
         self.assertIn("0 / 2 fully covered, 1 best effort, 1 muted", printed.getvalue())
 
 
@@ -608,7 +608,7 @@ class Packed(Base):
             self.assertIn(p[len("Samples/"):-4], listed)
             self.assertIn("# 1 records", listed)
             self.assertIn(p[len("Samples/"):-4], shown)
-        blob = base64.b64decode(states[node["key"]].state.decode().split("\n")[1].rsplit(" ", 1)[1])
+        blob = base64.b64decode(states[node["key"]].state.decode().split("\n")[1].split(" ")[67])
         self.assertEqual(struct.unpack_from("<H", blob, 4)[0], 1)  # version 1
         self.assertEqual(struct.unpack_from("<3H", blob, 16), (0, 1, 0))  # no samples, one element, no regions
         self.assertEqual(blob[-34:], struct.pack("<H", 1) + bytes.fromhex(wid))
@@ -620,9 +620,8 @@ class Packed(Base):
         pcm.to_v1(snd, self.waves, self.packs)
         lines = snd["text"].splitlines()
         self.assertEqual(lines[0], "oscairn-sampler-sound/1")
-        self.assertEqual(lines[1], "part key_assign=0")  # a source Single (the part's default Key Assign Mode)
-        self.assertRegex(lines[2], r"^waveform [0-9a-f]{64}$")
-        e = dict(t.split("=") for t in lines[3].split()[1:])
+        self.assertRegex(lines[1], r"^waveform [0-9a-f]{64}$")
+        e = dict(t.split("=") for t in lines[2].split()[1:])
         self.assertEqual({k: e.get(k) for k in ("waveform", "key_lo", "key_hi", "coarse", "fine")},
                          {"waveform": "1", "key_lo": "30", "key_hi": None, "coarse": "-12", "fine": "-1"})
         self.assertFalse(any(x.startswith(("region", "sample")) for x in lines))
@@ -676,7 +675,7 @@ class Archive(Base):
                               "Types/org.oscairn.sample-types/sample.json", "Types/org.oscairn.sample-types/waveform.json"])
             # the host's types, declared and named, so a device without the types package installs it
             self.assertEqual(json.loads(z.read("Types/org.oscairn.sample-types/waveform.json"))["folder"], "Waveforms")
-            self.assertEqual(manifest["dependencies"], {"assets": [], "packages": [{"id": "org.oscairn.sample-types", "version": "1.0.0"}]})
+            self.assertEqual(manifest["dependencies"], {"assets": [], "packages": [{"id": "org.oscairn.sample-types", "version": "1.0.1"}]})
             self.assertTrue(all(i.compress_type == zipfile.ZIP_DEFLATED for i in infos))
             self.assertLess(next(i for i in infos if i.filename.startswith("Samples/")).compress_size, 1000)
             for n, sha in manifest["files"].items():  # each listed with its SHA-256 like any file
@@ -732,10 +731,9 @@ class TheEngine(Base):
         self.assertEqual(self.convert(p, coverage=cov)[0].parts[0]["pcm_blocked"], [])
         fx.set_values(p, ("lfo",), "part.lfo", LFO_Destination_1=67)  # a destination 0.5.0 does not move yet, its depth from a box
         fx.set_values(p, ("ctrlbox", 0), "part.ctrlbox", Controller_Set_Switch=1, Controller_Set_Source=1, Controller_Set_Destination=57)
-        self.assertEqual([(b["param"], b["fix"]) for b in self.convert(p, coverage=cov)[0].parts[0]["pcm_blocked"]],
-                         [("plfo_dst1", "part LFO slot 1 left out (depth 0, its depth boxes too)")])
+        self.assertEqual(self.convert(p, coverage=cov)[0].parts[0]["pcm_blocked"], [])  # 0.11.0 covers plfo_dst1=67
         rep, ns, _, _ = self.convert(self.part(filter={"Filter Type": 13}), coverage=cov)  # DualLPF: still not built by 0.9.4
-        self.assertEqual([(b["param"], b["value"], b["fix"]) for b in rep.parts[0]["pcm_blocked"]], [("fil_type", 13, "played as type 0 (low-pass)")])
+        self.assertEqual(rep.parts[0]["pcm_blocked"], [])  # 0.11.0 covers DualLPF (type 13)
         self.assertEqual(ns.plugin_id, pcm.PLUGIN_ID)
 
     def test_filter_type_21_with_the_element_eq_is_taken_with_the_eq_left_out(self):
@@ -744,7 +742,7 @@ class TheEngine(Base):
             with self.subTest(eq=eq):
                 rep, ns, _, _ = self.convert(self.part(filter={"Filter Type": 21, **eq}), coverage=cov)
                 self.assertEqual(ns.plugin_id, pcm.PLUGIN_ID)
-                self.assertEqual([(b["param"], b["status"]) for b in rep.parts[0]["pcm_blocked"]], [("eq_type", "dropped")])
+                self.assertEqual(rep.parts[0]["pcm_blocked"], [])  # 0.11.0 covers element EQ with filter type 21
 
     def test_0_7_0_covers_filter_type_3_at_a_low_resonance(self):
         rep, ns, _, _ = self.convert(self.part(filter={"Filter Type": 3, "Filter Resonance/ Width": 40}), coverage=pcm.Coverage(os.environ["PCBENCH"]))
@@ -787,9 +785,10 @@ class TheEngine(Base):
                 index += [f"{ln.split()[0]} {f} {' '.join(ln.split()[1:4])}" for ln in listed.splitlines() if not ln.startswith("#")]
         exe, state, snapshot, text, store = (os.path.join(tmp, n) for n in ("check", "state", "snapshot", "text", "store"))
         lines = ns.state.decode().split("\n")
-        blob = base64.b64decode(lines[1].rsplit(" ", 1)[1])
+        tokens = lines[1].split(" ")
+        blob = base64.b64decode(tokens[67])
         blob_text = pcm.choose("pcm", p, self.waves, {}, 0, cov, self.packs)[0]["text"]  # the same sound as text
-        with_text = lines[0] + "\n" + lines[1].rsplit(" ", 1)[0] + " " + base64.b64encode(blob_text.encode()).decode() + "\n"
+        with_text = lines[0] + "\n" + " ".join(tokens[:67] + [base64.b64encode(blob_text.encode()).decode()] + tokens[68:]) + "\n"
         self.assertEqual(blob[:4], b"OSMP")
         for path, data in ((state, ns.state), (snapshot, snap.state), (text, with_text.encode()), (store, "\n".join(index).encode())):
             with open(path, "wb") as f:
