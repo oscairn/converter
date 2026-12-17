@@ -277,7 +277,7 @@ SAMPLE_TYPES = {f"Types/org.oscairn.sample-types/{kind}.json": (
     f'{{"format": "oscairn.type", "version": 1, "id": "org.oscairn.sample-types.{kind}", "name": "{kind.title()}", "plural": "{folder}",\n'
     f' "recognize": {{"extensions": [".{ext}"]}}, "storage": "content", "folder": "{folder}", "identity": "content", "handler": "{kind}", "fields": []}}\n').encode()
     for kind, folder, ext in (("sample", "Samples", "osp"), ("waveform", "Waveforms", "owf"))}
-SAMPLE_TYPES_PACKAGE = {"id": "org.oscairn.sample-types", "version": "1.0.0"}
+SAMPLE_TYPES_PACKAGE = {"id": "org.oscairn.sample-types", "version": "1.0.1"}
 
 
 def _in_order(paths):

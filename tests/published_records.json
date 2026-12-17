@@ -1,99 +1,99 @@
 {
- "source": "github.com/oscairn/packages a390b59",
+ "source": "github.com/oscairn/packages a1db853",
  "rootKey": "6a7eceba0a34104fea44e99e8c904fc53f410b4ad7ee615bbb51bf6876630841",
  "releases": [
   {
    "id": "org.oscairn.fm",
-   "release": "0.6.8",
+   "release": "0.6.12",
    "channel": "stable",
    "yanked": null,
    "kind": "plugin",
    "plugins": [
     [
      "org.oscairn.fm",
-     "0.6.8"
+     "0.6.12"
     ]
    ]
   },
   {
    "id": "org.oscairn.sampler",
-   "release": "0.10.2",
+   "release": "0.11.0",
    "channel": "stable",
    "yanked": null,
    "kind": "plugin",
    "plugins": [
     [
      "org.oscairn.sampler",
-     "0.10.2"
+     "0.11.0"
     ]
    ]
   },
   {
    "id": "org.oscairn.va",
-   "release": "0.13.0",
+   "release": "0.15.1",
    "channel": "stable",
    "yanked": null,
    "kind": "plugin",
    "plugins": [
     [
      "org.oscairn.va",
-     "0.13.0"
+     "0.15.1"
     ]
    ]
   },
   {
    "id": "org.oscairn.arpeggiator",
-   "release": "0.2.0",
+   "release": "0.2.3",
    "channel": "stable",
    "yanked": null,
    "kind": "plugin",
    "plugins": [
     [
      "org.oscairn.arpeggiator",
-     "0.2.0"
+     "0.2.3"
     ]
    ]
   },
   {
    "id": "org.oscairn.effects",
-   "release": "0.3.8",
+   "release": "0.3.9",
    "channel": "stable",
    "yanked": null,
    "kind": "plugin",
    "plugins": [
     [
      "org.oscairn.effects.reverb",
-     "0.7.0"
+     "0.7.1"
     ],
     [
      "org.oscairn.effects.eq",
-     "0.1.12"
+     "0.1.13"
     ],
     [
      "org.oscairn.effects.delay",
-     "0.2.10"
+     "0.2.11"
     ],
     [
      "org.oscairn.effects.dynamics",
-     "0.3.4"
+     "0.3.5"
     ],
     [
      "org.oscairn.effects.tremolo-rotary",
-     "0.2.10"
+     "0.2.11"
     ],
     [
      "org.oscairn.effects.chorus",
-     "0.2.7"
+     "0.2.8"
     ],
     [
      "org.oscairn.effects.amp-chain",
-     "0.2.5"
+     "0.2.6"
     ]
    ]
   },
   {
    "id": "org.oscairn.sample-types",
-   "release": "1.0.0",
+   "release": "1.0.1",
    "channel": "stable",
    "yanked": null,
    "kind": "library",

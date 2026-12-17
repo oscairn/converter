@@ -442,7 +442,7 @@ class Official(unittest.TestCase):
                 self.assertEqual(len(found), 1)
                 self.assertTrue(published.supported(pid, found[0][1]))
                 self.assertEqual(performance.RELEASED.get(pid, found[0][1]), found[0][1])
-        self.assertIn(("org.oscairn.sample-types", "1.0.0"), [(r["id"], r["release"]) for r in self.records["releases"]])
+        self.assertIn(("org.oscairn.sample-types", "1.0.1"), [(r["id"], r["release"]) for r in self.records["releases"]])
 
 
 if __name__ == "__main__":

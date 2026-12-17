@@ -1,4 +1,4 @@
-{"source": "oscairn/va core/params.inc (AGPL-3.0-or-later)", "commit": "7486ebe", "plugin": "0.13.0", "params_sha256": "e31e6acc7b29438c671838681a53c2ba74b208493f98f808f018bb633fe99972", "params": [
+{"source": "oscairn/va core/params.inc (AGPL-3.0-or-later)", "commit": "9786397", "plugin": "0.15.1", "params_sha256": "ae0b43bd2dfc990b796bbabe9d3e975afcdfb4b2aebfeaa57ecefaa741f56eec", "params": [
 ["RandomPanDepth", "Random Pan Depth", 0, 127, 0],
 ["AlternatePanDepth", "Alternate Pan Depth", 0, 127, 64],
 ["ScalingPanDepth", "Scaling Pan Depth", 0, 127, 64],
@@ -468,11 +468,11 @@
 ["PartLfoLFOHoldTime", "Part LFO Hold Time", 0, 127, 127],
 ["PartLfoLFOFadeOutTime", "Part LFO Fade Out Time", 0, 127, 64],
 ["PartLfoLFOKeyOnReset", "Part LFO Key On Reset", 0, 2, 2],
-["PartLfoLFODestination1", "Part LFO Destination 1", 0, 69, 2],
+["PartLfoLFODestination1", "Part LFO Destination 1", 0, 88, 2],
 ["PartLfoLFODepth1", "Part LFO Depth 1", 0, 127, 0],
-["PartLfoLFODestination2", "Part LFO Destination 2", 0, 69, 4],
+["PartLfoLFODestination2", "Part LFO Destination 2", 0, 88, 4],
 ["PartLfoLFODepth2", "Part LFO Depth 2", 0, 127, 0],
-["PartLfoLFODestination3", "Part LFO Destination 3", 0, 69, 4],
+["PartLfoLFODestination3", "Part LFO Destination 3", 0, 88, 4],
 ["PartLfoLFODepth3", "Part LFO Depth 3", 0, 127, 0],
 ["PartLfoUserLFOCycle", "Part User LFO Cycle", 0, 6, 6],
 ["PartLfoUserLFOSlope", "Part User LFO Slope", 0, 3, 0],

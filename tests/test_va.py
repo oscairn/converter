@@ -134,13 +134,13 @@ class Choice(unittest.TestCase):
         self.assertTrue(ns.pool)  # the build says it does not host its own contexts
         state = ns.state.decode() if isinstance(ns.state, bytes) else ns.state
         self.assertTrue(state.startswith('oscairn-va-state 5\n 1 0 16 0.500488758 '))
-        self.assertTrue(state.endswith('" 0 1\n'))
+        self.assertTrue(state.endswith('" 0 org.oscairn.va.yamaha-an-x\n'))
         v = patch_of(ns.state)
         self.assertEqual((v["AmplitudeLevel"], v["VoltageDrift"]), ("300", "0"))
         for held in ("PartVolume", "PartPan", "PartNoteLimitLow"):  # the Part's level, pan and limits are Oscairn's, not the engine's
             self.assertNotIn(held, v)
         self.assertEqual(doc["parts"][0]["level"], performance.levels.part_level(90, pfm.defaults("part.p2")["Dry Level"], 20)[0])
-        self.assertEqual(doc["nodes"][0]["plugin"]["version"], "0.13.0")
+        self.assertEqual(doc["nodes"][0]["plugin"]["version"], "0.15.1")
 
     def test_a_build_with_its_own_contexts_gets_the_contexts_snapshot(self):
         _, ns, _ = convert(analog(Voltage_Drift=0), contexts=True)
@@ -312,12 +312,12 @@ class Controls(unittest.TestCase):
 
 class Switch(unittest.TestCase):
     def test_the_version_is_pinned_to_the_one_tested(self):
-        self.assertEqual(performance.SUPPORTED[va.PLUGIN_ID], "0.13.0")
-        self.assertTrue(published.supported(va.PLUGIN_ID, "0.13.0"))
+        self.assertEqual(performance.SUPPORTED[va.PLUGIN_ID], "0.15.1")
+        self.assertTrue(published.supported(va.PLUGIN_ID, "0.15.1"))
         self.assertFalse(published.supported(va.PLUGIN_ID, "0.8.0"))
         self.assertFalse(published.supported(va.PLUGIN_ID, "0.12.0"))
-        self.assertEqual(cli.pins(["org.oscairn.va=0.13.0"]), {va.PLUGIN_ID: "0.13.0"})
-        self.assertEqual(va.TABLE["plugin"], "0.13.0")
+        self.assertEqual(cli.pins(["org.oscairn.va=0.15.1"]), {va.PLUGIN_ID: "0.15.1"})
+        self.assertEqual(va.TABLE["plugin"], "0.15.1")
 
     def test_va_needs_the_engines_coverage_tool_and_auto_is_gone(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -373,7 +373,7 @@ class TheEngine(unittest.TestCase):
         fx.set_values(p, ("anx", "common"), "anx.common", Ageing=40)  # ageing under 100 is not covered: best effort
         rep, _, _ = convert(p, coverage=cov)
         self.assertEqual(rep.parts[0]["target"], "Oscairn VA")
-        self.assertEqual([(b["param"], b["value"]) for b in rep.parts[0]["va_blocked"]], [("Ageing", 40)])
+        self.assertEqual(rep.parts[0]["va_blocked"], [])  # 0.15.1 covers ageing
 
     def test_0_8_0_covers_the_saturators(self):
         p = self.covered()
@@ -405,7 +405,7 @@ class TheEngine(unittest.TestCase):
         fx.set_values(p, ("p2",), "part.p2", Assignable_Knob_1_Value=0)
         fx.set_values(p, ("anx", "common"), "anx.common", Voltage_Drift=100, Ageing=40)  # best effort: ageing neutralised, drift 100 covered
         rep, ns, doc = convert(p, coverage=va.Coverage(os.environ["VCBENCH"]))
-        self.assertEqual({b["param"] for b in rep.parts[0]["va_blocked"]}, {"Ageing"})
+        self.assertEqual(rep.parts[0]["va_blocked"], [])  # 0.15.1 covers ageing
         self.assertEqual(ns.plugin_id, va.PLUGIN_ID)
         with tempfile.TemporaryDirectory() as tmp:
             exe, state = os.path.join(tmp, "check"), os.path.join(tmp, "state")
