@@ -196,6 +196,18 @@ class Selection(unittest.TestCase):
             node = next(n for n in doc["nodes"] if n["plugin"]["id"] == fm2.PLUGIN_ID)
             self.assertEqual(b"\nmodel org.oscairn.fm.yamaha-fm-x\n" in states[node["key"]].state, has_model)
 
+    def test_key_controller_sets_are_emitted_from_0_6_12(self):
+        p = fm_part()
+        fx.set_values(p, ("keyctrl",), "part.keyctrl", Key_Controller_Set_1_Switch=1, Key_Controller_Set_1_Destination=12,
+                      Key_Controller_Set_1_Ratio=128 + 30, Key_Controller_Set_1_Polarity=1, Key_Controller_Set_1_Curve_Type=2)
+        for version, has_kb in (("0.6.11", False), ("0.6.12", True)):
+            plugins = performance.Plugins(versions={fm2.PLUGIN_ID: version}, contexts={fm2.PLUGIN_ID: True})
+            seen = []
+            performance.convert(pfm.write(fx.performance(p)), "t.pfm", Waves(None, None, []),
+                                plugins, None, None, fm_engine="fm2", fm2_coverage=lambda t: seen.append(t) or [])
+            self.assertEqual("key_box1_dst=12" in seen[0], has_kb)
+            self.assertEqual("key_box1_ratio=30" in seen[0], has_kb)
+
     def test_key_assign_defaults_to_the_source_and_single_option_is_reported_for_multi(self):
         for mode in (0, 1):
             p = fm_part()

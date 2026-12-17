@@ -109,7 +109,7 @@ class Table(unittest.TestCase):
         # the rest are written by build() itself
         self.assertEqual(set(pcm.ELEMENT) - set(ids), {"element_number", "elfo_mode", "elfo_pitch_ratio", "elfo_amp_ratio",
                                                        "keyon_delay", "keyon_delay_note", "waveform", "key_lo", "key_hi", "vel_lo", "vel_hi",
-                                                       "coarse", "fine", "receive_note_off", "alternate_group", "key_output"})  # the drum key parameters are not written
+                                                       "coarse", "fine", "receive_note_off", "alternate_group", "key_output", "key_assign"})
 
 
 class Mapping(Base):
@@ -372,6 +372,106 @@ class Choice(Base):
         self.assertTrue(sec["pcm_unplayable"].startswith("a drum kit"))
         self.assertTrue(doc["parts"][0]["mute"])
         self.assertIn("muted: a drum kit", [i.get("note", "") for i in sec["items"] if i["param"] == "(part)"][0])
+
+    def test_a_drum_part_converts_on_0_11_0_with_deduplicated_waveforms_and_key_fields(self):
+        p = fx.part(1, "Kit")
+        for i in range(73):
+            fx.set_values(p, ("keys", i), "drum.key", Drum_Key_Switch=0)
+        # key 0 (MIDI 24): active with custom fields
+        fx.set_values(p, ("keys", 0), "drum.key", Drum_Key_Switch=1, Wave_Select=0, Wave_Number=6,
+                      Receive_Note_Off=1, Alternate_Group=3, Key_Assign_Mode=0, Drum_Key_Level=100, Pan=50,
+                      Coarse_Tune=64 + 5, Fine_Tune=64 - 16, LPF_Cutoff_Frequency=400, LPF_Resonance=20,
+                      HPF_Cutoff_Frequency=80, AEG_Attack_Time=4, AEG_Decay_1_Time=30, AEG_Decay_2_Time=60,
+                      AEG_Decay_1_Level=90)
+        # key 12 (MIDI 36): active sharing the same waveform, default key_assign=1 (multi), hold decay2=127
+        fx.set_values(p, ("keys", 12), "drum.key", Drum_Key_Switch=1, Wave_Select=0, Wave_Number=6,
+                      Receive_Note_Off=0, Alternate_Group=3, Key_Assign_Mode=1, AEG_Decay_2_Time=127, AEG_Decay_1_Level=110)
+        # key 72 (MIDI 96): active with a second distinct waveform
+        sfz2 = "<region> sample=../samples/low.wav lokey=0 hikey=127 pitch_keycenter=60 lovel=1 hivel=127\n"
+        with open(os.path.join(self.tmp.name, "sfz", "0007 Second Wave.sfz"), "w") as f:
+            f.write(sfz2)
+        waves = Waves(preset=os.path.join(self.tmp.name, "sfz"))
+        fx.set_values(p, ("keys", 72), "drum.key", Drum_Key_Switch=1, Wave_Select=0, Wave_Number=7)
+
+        # Before 0.11.0: still muted
+        _, old_ns, _, _ = self.convert(p, version="0.10.4")
+        self.assertIsNone(old_ns)
+
+        # 0.11.0: emitted as a waveform-backed drum kit
+        seen = []
+        plugins = performance.Plugins(contexts={pcm.PLUGIN_ID: False}, versions={pcm.PLUGIN_ID: "0.11.0"})
+        rep, (doc, states), _, _ = performance.convert(pfm.write(fx.performance(p)), "t.pfm", waves, plugins, None, None,
+                                                       pack_samples="test", sample_engine="pcm",
+                                                       pcm_coverage=lambda t, st: seen.append(t) or [], pcm_packs=self.packs)
+        sec = rep.parts[0]
+        self.assertEqual((sec["target"], sec["pcm_blocked"]), ("Oscairn Sampler", []))
+        self.assertFalse(doc["parts"][0]["mute"])
+        lines = seen[0].splitlines()
+        self.assertEqual(lines[0], "oscairn-sampler-sound/1")
+        part_kv = dict(t.split("=") for t in lines[1].split()[1:])
+        self.assertEqual(part_kv["drum_kit"], "1")
+        wf_lines = [l for l in lines if l.startswith("waveform ")]
+        self.assertEqual(len(wf_lines), 2)  # deduplicated across keys 24 and 36
+        self.assertTrue(all(re.fullmatch(r"waveform [0-9a-f]{64}", l) for l in wf_lines))
+        el_lines = [dict(t.split("=") for t in l.split()[1:]) for l in lines if l.startswith("element ")]
+        self.assertEqual(len(el_lines), 3)
+        k24, k36, k96 = el_lines
+        self.assertEqual({k: k24.get(k) for k in ("key_lo", "key_hi", "waveform", "receive_note_off", "alternate_group",
+                                                  "key_assign", "amp_level", "amp_pan", "coarse", "fine",
+                                                  "fil_type", "fil_cutoff", "fil_resonance", "fil_hpf_cutoff", "fil_gain",
+                                                  "ampeg_attack", "ampeg_decay1", "ampeg_decay2", "ampeg_decay1_level", "ampeg_decay2_level")},
+                         {"key_lo": "24", "key_hi": "24", "waveform": "1", "receive_note_off": "1", "alternate_group": "3",
+                          "key_assign": "0", "amp_level": "100", "amp_pan": "50", "coarse": "5", "fine": "-16",
+                          "fil_type": "4", "fil_cutoff": "400", "fil_resonance": "20", "fil_hpf_cutoff": "80", "fil_gain": "255",
+                          "ampeg_attack": "4", "ampeg_decay1": "30", "ampeg_decay2": "60", "ampeg_decay1_level": "90", "ampeg_decay2_level": "0"})
+        self.assertEqual((k36["key_lo"], k36["key_hi"], k36["waveform"], k36.get("key_assign"), k36.get("receive_note_off"), k36["ampeg_decay2_level"]),
+                         ("36", "36", "1", None, None, "110"))
+        self.assertEqual((k96["key_lo"], k96["key_hi"], k96["waveform"]), ("96", "96", "2"))
+
+    def test_a_drum_part_supports_73_distinct_waveforms(self):
+        p = fx.part(1, "Full Kit")
+        for i in range(73):
+            with open(os.path.join(self.tmp.name, "sfz", f"{100 + i:04d} W{i}.sfz"), "w") as f:
+                f.write(f"<region> sample=../samples/low.wav lokey=0 hikey=127 pitch_keycenter=60 lovel=1 hivel=127 tune={i}\n")
+            fx.set_values(p, ("keys", i), "drum.key", Drum_Key_Switch=1, Wave_Select=0, Wave_Number=100 + i)
+        waves = Waves(preset=os.path.join(self.tmp.name, "sfz"))
+        snd, blockers, why = pcm.choose("pcm", p, waves, {}, 0, COVERED, self.packs, version="0.11.0")
+        self.assertEqual((blockers, why), ([], None))
+        self.assertEqual(len(snd["waveform_ids"]), 73)
+        self.assertEqual(len(snd["elements"]), 73)
+        self.assertIn("waveform=73", snd["text"])
+        self.assertEqual(struct.unpack_from("<H", snd["blob"], 18)[0], 73)
+
+    def test_0_11_0_emits_new_sampler_fields_and_older_versions_stay_gated(self):
+        p = self.part(osc={"Scaling Pan Depth": 64 + 12}, pitch={"Fine Tune Key Follow Scaling Sensitivity": 64 - 8},
+                      amp={"AEG Attack Time": 20, "AEG Release Time": 40})
+        fx.set_values(p, ("p3",), "part.p3", Detune=128 + 15)
+        fx.set_values(p, ("p2",), "part.p2", AEG_Attack_Time=64 + 5, AEG_Release_Time=64 - 3)
+        # Before 0.11.0: detune/pan_scaling/fine_keyfollow are blocked, blob has 185 part params, AEG offsets fold into elements
+        seen_old = []
+        rep_old, ns_old, _, _ = self.convert(p, version="0.10.4", coverage=lambda t, st: seen_old.append(t) or [])
+        old_line = ns_old.state.decode().split("\n")[1]
+        old_blob = base64.b64decode(old_line.split(" ")[61])
+        self.assertEqual(struct.unpack_from("<H", old_blob, 22)[0], 185)
+        self.assertNotIn("part_aeg_", old_line)
+        self.assertIn("ampeg_attack=25", seen_old[0])
+        self.assertNotIn("pan_scaling=", seen_old[0])
+        self.assertNotIn("fine_keyfollow=", seen_old[0])
+        self.assertNotIn("detune=", seen_old[0])
+        self.assertEqual({b["param"] for b in rep_old.parts[0]["pcm_blocked"]},
+                         {"Detune", "Scaling Pan Depth", "Fine Tune Key Follow Scaling Sensitivity"})
+        # 0.11.0: emitted in sound/blob/state without blocking, AEG offsets move to trailing shell tokens
+        seen_new = []
+        rep_new, ns_new, _, _ = self.convert(p, version="0.11.0", coverage=lambda t, st: seen_new.append(t) or [])
+        new_line = ns_new.state.decode().split("\n")[1]
+        new_blob = base64.b64decode(new_line.split(" ")[61])
+        self.assertEqual(struct.unpack_from("<H", new_blob, 22)[0], 186)
+        self.assertIn(" model=org.oscairn.sampler.yamaha-awm2 part_aeg_attack=5 part_aeg_release=-3", new_line)
+        self.assertIn("ampeg_attack=20", seen_new[0])  # not double-folded into element
+        self.assertIn("pan_scaling=12", seen_new[0])
+        self.assertIn("fine_keyfollow=-8", seen_new[0])
+        self.assertIn("detune=15", seen_new[0])
+        self.assertEqual(rep_new.parts[0]["pcm_blocked"], [])
 
     def test_a_box_on_a_host_destination_without_a_host_target_is_named_and_does_not_block(self):
         p = self.part({1: {"Controller_Set_Source": 1, "Controller_Set_Destination": 356},  # Part Pan

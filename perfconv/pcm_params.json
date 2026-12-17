@@ -1,4 +1,4 @@
-{"source": "oscairn/sampler core/params.inc, core/partparams.inc (AGPL-3.0-or-later)", "commit": "b461840", "plugin": "0.10.2", "element_sha256": "67412b983e80517f4ee5bcd70b14dc3a148190d032caceb6b04f7302024f0eba", "part_sha256": "56c6afed6a51c09d09ff0f7115e0b70f181066c76aa4f45154ea33e9d18dabff", "element": [
+{"source": "oscairn/sampler core/params.inc, core/partparams.inc (AGPL-3.0-or-later)", "commit": "f55f4e2", "plugin": "0.11.0", "element_sha256": "602b8151ec8813ea1ef3dfca47dcc6e9c04cef0fac44f5c0ee1d040bff0c0fe1", "part_sha256": "edef34ac2845567f6768b5b00adba7414ce0c6f08699c7151563e412296811cc", "element": [
 ["ampeg_initial_level", 0, 127, 0],
 ["ampeg_attack", 0, 127, 0],
 ["ampeg_attack_level", 0, 127, 127],
@@ -130,7 +130,7 @@
 ["fil_res_velsens", -64, 63, 0],
 ["pitch_velsens", -64, 63, 0],
 ["pitch_random", 0, 127, 0],
-["waveform", 0, 32, 0],
+["waveform", 0, 73, 0],
 ["key_lo", 0, 127, 0],
 ["key_hi", 0, 127, 127],
 ["vel_lo", 1, 127, 1],
@@ -142,7 +142,10 @@
 ["pan_alternate", -64, 63, 0],
 ["receive_note_off", 0, 1, 0],
 ["alternate_group", 0, 127, 0],
-["key_output", 0, 95, 0]
+["key_output", 0, 95, 0],
+["pan_scaling", -64, 63, 0],
+["fine_keyfollow", -64, 63, 0],
+["key_assign", 0, 1, 1]
 ], "part": [
 ["bend_up", 0, 24, 2],
 ["bend_down", -48, 0, -2],
@@ -328,5 +331,6 @@
 ["key_assign", 0, 1, 1],
 ["portamento_mode", 0, 1, 1],
 ["portamento_time_mode", 0, 3, 0],
-["drum_kit", 0, 1, 0]
+["drum_kit", 0, 1, 0],
+["detune", -128, 127, 0]
 ]}
