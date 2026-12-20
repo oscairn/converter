@@ -473,6 +473,100 @@ class Choice(Base):
         self.assertIn("detune=15", seen_new[0])
         self.assertEqual(rep_new.parts[0]["pcm_blocked"], [])
 
+    def test_0_11_2_emits_boxes_17_to_32_and_older_versions_stay_gated(self):
+        p = self.part(e1={"Controller Set 21 Switch": 0})
+        p["ctrlbox"] += [fx.D("part.ctrlbox") for _ in range(16)]
+        fx.set_values(p, ("ctrlbox", 20), "part.ctrlbox", Controller_Set_Switch=1, Controller_Set_Source=8,
+                      Controller_Set_Destination=60, Controller_Set_Ratio=128 - 25, Controller_Set_Polarity=1)
+        fx.set_values(p, ("ctrlbox", 21), "part.ctrlbox", Controller_Set_Switch=1, Controller_Set_Source=9,
+                      Controller_Set_Destination=61, Controller_Set_Ratio=128 + 40)
+        # Before 0.11.2: boxes 17-32 are blocked, blob has 186 part params, box_sw21 omitted
+        seen_old = []
+        rep_old, ns_old, doc_old, _ = self.convert(p, version="0.11.1", coverage=lambda t, st: seen_old.append(t) or [])
+        old_blob = base64.b64decode(ns_old.state.decode().split("\n")[1].split(" ")[67])
+        self.assertEqual(struct.unpack_from("<H", old_blob, 22)[0], 186)
+        self.assertNotIn("box21_", seen_old[0])
+        self.assertNotIn("box_sw21=", seen_old[0])
+        self.assertEqual([(b["param"], b["value"]) for b in rep_old.parts[0]["pcm_blocked"]],
+                         [("Controller Set 17-32", 21), ("Controller Set 17-32", 22)])
+        # 0.11.2: boxes 17-32 and box_sw17..32 emitted, knob source in box 22 drives plugin param, blob has 314 part params
+        seen_new = []
+        rep_new, ns_new, doc_new, _ = self.convert(p, version="0.11.2", coverage=lambda t, st: seen_new.append(t) or [])
+        new_blob = base64.b64decode(ns_new.state.decode().split("\n")[1].split(" ")[67])
+        self.assertEqual(struct.unpack_from("<H", new_blob, 22)[0], 314)
+        self.assertIn("box21_src=8", seen_new[0])
+        self.assertIn("box21_dst=60", seen_new[0])
+        self.assertIn("box21_ratio=-25", seen_new[0])
+        self.assertIn("box21_pol=1", seen_new[0])
+        self.assertIn("box_sw21=0", seen_new[0])
+        self.assertEqual(rep_new.parts[0]["pcm_blocked"], [])
+        targets = {(t["kind"], t["param"]) for c in doc_new["controls"] for t in c["targets"]}
+        self.assertIn(("parameter", 3), targets)  # knob 1 (src 8) from box 21
+        self.assertIn(("parameter", 4), targets)  # knob 2 (src 9) from box 22
+
+    def test_0_11_3_emits_tuning_pan_bend_delay_and_key_boxes_and_older_versions_stay_gated(self):
+        p = self.part(osc={"Element Pan": 80, "Key On Delay Note Length": 14},
+                      e1={"Key On Delay Tempo Sync Switch": 1, "Key Controller Set 1 Switch": 1, "Key Controller Set 2 Switch": 0})
+        fx.set_values(p, ("p1",), "part.p1", Element_Pan_Switch=0)
+        fx.set_values(p, ("p3",), "part.p3", Micro_Tuning_Scale=4, Micro_Tuning_Root=7,
+                      Pitch_Bend_Range_Upper=64 - 12, Pitch_Bend_Range_Lower=64 + 2)
+        fx.set_values(p, ("keyctrl",), "part.keyctrl", Key_Controller_Set_1_Switch=1, Key_Controller_Set_1_Destination=9,
+                      Key_Controller_Set_1_Ratio=128 + 30, Key_Controller_Set_1_Polarity=1, Key_Controller_Set_1_Curve_Bank=2,
+                      Key_Controller_Set_1_Curve_Type=3, Key_Controller_Set_1_Curve_Parameter_1=10, Key_Controller_Set_1_Curve_Parameter_2=20)
+        # Before 0.11.3: el_pan_sw, tuning_scale, key_box1 blocked; bend_up/down clamped; blob has 314 part params
+        seen_old = []
+        rep_old, ns_old, _, _ = self.convert(p, version="0.11.2", coverage=lambda t, st: seen_old.append(t) or [])
+        old_blob = base64.b64decode(ns_old.state.decode().split("\n")[1].split(" ")[67])
+        self.assertEqual(struct.unpack_from("<H", old_blob, 22)[0], 314)
+        self.assertNotIn("el_pan_sw=", seen_old[0])
+        self.assertNotIn("tuning_scale=", seen_old[0])
+        self.assertNotIn("tuning_root=", seen_old[0])
+        self.assertNotIn("key_box1_", seen_old[0])
+        self.assertNotIn("key_box_sw2=", seen_old[0])
+        self.assertIn("bend_up=0", seen_old[0])
+        self.assertIn("bend_down=0", seen_old[0])
+        self.assertNotIn("amp_pan=80", seen_old[0])  # centred to 64 (default) before 0.11.3
+        self.assertEqual({b["param"] for b in rep_old.parts[0]["pcm_blocked"]},
+                         {"Micro Tuning Scale", "Element Pan Switch", "Key Controller Set 1", "bend_up", "bend_down"})
+        # 0.11.3: all emitted without clamping or blocking; blob has 345 part params
+        seen_new = []
+        rep_new, ns_new, _, _ = self.convert(p, version="0.11.3", coverage=lambda t, st: seen_new.append(t) or [])
+        new_blob = base64.b64decode(ns_new.state.decode().split("\n")[1].split(" ")[67])
+        self.assertEqual(struct.unpack_from("<H", new_blob, 22)[0], 345)
+        self.assertIn("el_pan_sw=0", seen_new[0])
+        self.assertIn("amp_pan=80", seen_new[0])  # preserved when engine handles el_pan_sw
+        self.assertIn("tuning_scale=4", seen_new[0])
+        self.assertIn("tuning_root=7", seen_new[0])
+        self.assertIn("bend_up=-12", seen_new[0])
+        self.assertIn("bend_down=2", seen_new[0])
+        self.assertIn("keyon_delay_note=14", seen_new[0])
+        for tok in ("key_box1_dst=9", "key_box1_ratio=30", "key_box1_pol=1", "key_box1_bank=2",
+                    "key_box1_curve=3", "key_box1_p1=10", "key_box1_p2=20", "key_box_sw2=0"):
+            self.assertIn(tok, seen_new[0])
+        self.assertEqual(rep_new.parts[0]["pcm_blocked"], [])
+        dropped_blocks = {(i["block"], i["param"]) for i in rep_new.parts[0]["items"] if i["status"] == "dropped"}
+        self.assertNotIn(("part.p3", "Micro Tuning Root"), dropped_blocks)
+        self.assertFalse(any(blk == "part.keyctrl" for blk, _ in dropped_blocks))
+
+        # Drum kit with Element Pan Switch=0 also emits el_pan_sw=0 on 0.11.3 without blocking
+        drum = fx.part(1, "Kit")
+        for i in range(73):
+            fx.set_values(drum, ("keys", i), "drum.key", Drum_Key_Switch=0)
+        fx.set_values(drum, ("keys", 0), "drum.key", Drum_Key_Switch=1, Wave_Select=0, Wave_Number=6, Pan=50)
+        fx.set_values(drum, ("p1",), "part.p1", Element_Pan_Switch=0)
+        seen_drum = []
+        rep_drum, _, _, _ = self.convert(drum, version="0.11.3", coverage=lambda t, st: seen_drum.append(t) or [])
+        self.assertEqual(rep_drum.parts[0]["pcm_blocked"], [])
+        self.assertIn("drum_kit=1", seen_drum[0])
+        self.assertIn("el_pan_sw=0", seen_drum[0])
+
+        # fix() drops an unsupported key_box cleanly
+        snd, _ = pcm.build(p, self.waves, {}, 0, version="0.11.3")
+        gaps = [{"param": "key_box1_curve", "value": 3, "why": "w"}]
+        pcm.fix(snd, gaps)
+        self.assertEqual(gaps[0]["fix"], "key box 1 left out")
+        self.assertFalse(any(k.startswith("key_box1_") for k in snd["part"]))
+
     def test_a_box_on_a_host_destination_without_a_host_target_is_named_and_does_not_block(self):
         p = self.part({1: {"Controller_Set_Source": 1, "Controller_Set_Destination": 356},  # Part Pan
                        2: {"Controller_Set_Source": 1, "Controller_Set_Destination": 160}})  # Reverb Effect Parameter 10

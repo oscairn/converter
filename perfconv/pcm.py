@@ -43,10 +43,22 @@ HEADER, SNAPSHOT = "oscairn-sampler-state 4", "oscairn-sampler-contexts/4"
 HEADER3, SNAPSHOT3 = "oscairn-sampler-state 3", "oscairn-sampler-contexts/3"  # 0.9.15 and before: no element levels
 MODELS_FROM = (0, 10, 3)  # the first Sampler release with models (asset-based models)
 V0_11_FROM = (0, 11, 0)  # the first Sampler release with drum kits, detune, pan_scaling, fine_keyfollow, key_assign, part_aeg_* offsets
+V0_11_2_FROM = (0, 11, 2)  # the first Sampler release with controller boxes 17-32 (box17..32_*, box_sw17..32)
+V0_11_3_FROM = (0, 11, 3)  # the first Sampler release with tuning_scale/root, el_pan_sw, key_box1..4, key_box_sw1..4, full bend range
 MODEL_AWM2 = "org.oscairn.sampler.yamaha-awm2"  # the Yamaha AWM2 model ID (Models/*.json)
 PART_COUNT_0_10 = 185  # part parameters before 0.11.0 (0..184, ending with drum_kit)
 ELEMENT_COUNT_0_10 = 144  # element parameters before 0.11.0 (0..143, ending with key_output)
+PART_COUNT_0_11 = 186  # part parameters in 0.11.0-0.11.1 (0..185, ending with detune)
+ELEMENT_COUNT_0_11 = 147  # element parameters in 0.11.0-0.11.1 (0..146, ending with key_assign)
+PART_COUNT_0_11_2 = 314  # part parameters in 0.11.2 (0..313, ending with box32_p2)
+ELEMENT_COUNT_0_11_2 = 163  # element parameters in 0.11.2 (0..162, ending with box_sw32)
 V0_11_ELEMENT = frozenset({"pan_scaling", "fine_keyfollow", "key_assign"})
+V0_11_2_ELEMENT = frozenset(f"box_sw{n}" for n in range(17, 33))
+V0_11_3_ELEMENT = frozenset(f"key_box_sw{n}" for n in range(1, 5))
+OLD_PART_RANGES_0_11_2 = {"bend_up": (0, 24), "bend_down": (-48, 0)}  # widened to -48..+24 in 0.11.3
+KEY_BOX_FIELDS = [("dst", "Destination", 0), ("ratio", "Ratio", 128), ("pol", "Polarity", 0),
+                  ("bank", "Curve Bank", 0), ("curve", "Curve Type", 0),
+                  ("p1", "Curve Parameter 1", 0), ("p2", "Curve Parameter 2", 0)]
 V0_11_AEG_OFFSETS = {"AEG Attack Time": "part_aeg_attack", "AEG Decay Time": "part_aeg_decay",
                      "AEG Sustain Level": "part_aeg_sustain", "AEG Release Time": "part_aeg_release"}
 ELEMENT_LEVELS = 32  # format 4 (0.9.16 on): Element 1-32 Level after the Output Bus, 0
@@ -104,7 +116,8 @@ ELEMENT_KEYS = [(b, k, op.removeprefix("oscairn_"), off) for b, k, op, off in aw
     ("filter", "LFO Fade In Time", "elfo_fade", 0)] + \
     [("filter", f"Filter Cutoff Scaling Break Point {n}", f"fil_scaling_key{n}", 0) for n in range(1, 5)] + \
     [("filter", f"Filter Cutoff Scaling Offset {n}", f"fil_scaling_offset{n}", 128) for n in range(1, 5)] + \
-    [("e1", f"Controller Set {n} Switch", f"box_sw{n}", 0) for n in range(1, 17)] + \
+    [("e1", f"Controller Set {n} Switch", f"box_sw{n}", 0) for n in range(1, 33)] + \
+    [("e1", f"Key Controller Set {n} Switch", f"key_box_sw{n}", 0) for n in range(1, 5)] + \
     [("filter", "Part LFO Phase Offset +0, +90, +120,", "plfo_phase_offset", 0), ("filter", "Filter Resonance Velocity Sensitivity", "fil_res_velsens", 64),
      ("pitch", "Pitch Velocity Sensitivity", "pitch_velsens", 64), ("pitch", "Random Pitch Depth", "pitch_random", 0)] + \
     [("filter", f"Part LFO Destination {n} Depth Ratio", f"plfo_ratio{n}", 0) for n in (1, 2, 3)] + \
@@ -160,6 +173,24 @@ def _v0_11(version):
     return _version(version) >= V0_11_FROM
 
 
+def _v0_11_2(version):
+    return _version(version) >= V0_11_2_FROM
+
+
+def _v0_11_3(version):
+    return _version(version) >= V0_11_3_FROM
+
+
+def _param_counts(version):
+    if version is None or _v0_11_3(version):
+        return len(PART), len(ELEMENT)
+    if _v0_11_2(version):
+        return PART_COUNT_0_11_2, ELEMENT_COUNT_0_11_2
+    if _v0_11(version):
+        return PART_COUNT_0_11, ELEMENT_COUNT_0_11
+    return PART_COUNT_0_10, ELEMENT_COUNT_0_10
+
+
 def build(p, waves, offsets, portamento_master, key_assign="source", version="0.10.2"):
     """The sound's tables from an AWM2 or Drum Part, with what the format cannot hold left out, clamped or neutralised:
     ({"part": {id: value}, "elements": [{id: value}], "numbers": [the element's number in the Part, or drum key MIDI note], "regions": [...],
@@ -167,7 +198,7 @@ def build(p, waves, offsets, portamento_master, key_assign="source", version="0.
     {Part offset key: value - 64}. `key_assign`: "source" carries the source's Key Assign Mode; "single" writes every Part as Single, a difference
     from the source (its Multi stacks a voice on every strike of a sounding key)."""
     blockers = []
-    new, drum = _v0_11(version), p["engine"] == 1
+    new, v0112, v0113, drum = _v0_11(version), _v0_11_2(version), _v0_11_3(version), p["engine"] == 1
 
     def block(param, value, why, fix="left out", status=DROPPED):
         b = {"param": param, "value": value, "why": why, "fix": fix, "status": status}
@@ -178,6 +209,8 @@ def build(p, waves, offsets, portamento_master, key_assign="source", version="0.
     by = {"p1": p1, "p2": p2, "p3": p3, "lfo": lfo}
     for b, key, neutral in BLOCKED_PART:
         if new and key == "Detune":
+            continue
+        if v0113 and key in ("Micro Tuning Scale", "Element Pan Switch"):
             continue
         if by[b][key] != neutral:
             if key == "Element Pan Switch":
@@ -193,6 +226,10 @@ def build(p, waves, offsets, portamento_master, key_assign="source", version="0.
             **{pid: by[b][key] - off for b, key, pid, off in PART_LFO}, **{pid: steps[k] for k, pid in PART_OFFSET_IDS.items()}}
     if new:
         part["detune"] = p3["Detune"] - 128
+    if v0113:
+        part["el_pan_sw"] = p1["Element Pan Switch"]
+        part["tuning_scale"] = p3["Micro Tuning Scale"]
+        part["tuning_root"] = p3["Micro Tuning Root"]
     if drum:
         part["drum_kit"] = 1
     part_offsets = {}
@@ -204,10 +241,12 @@ def build(p, waves, offsets, portamento_master, key_assign="source", version="0.
                     block(pid, steps[k], "outside the engine's range -64-63", f"clamped to {clamped}", APPROXIMATED)
                 if clamped:
                     part_offsets[pid] = clamped
-    for n, b in enumerate(boxes[16:], 17):
-        if b["Controller Set Switch"] and b["Controller Set Destination"] not in HOST:
-            block("Controller Set 17-32", n, "the engine's sound holds controller boxes 1-16")
-    for n, b in enumerate(boxes[:16], 1):
+    box_limit = 32 if v0112 else 16
+    if not v0112:
+        for n, b in enumerate(boxes[16:], 17):
+            if b["Controller Set Switch"] and b["Controller Set Destination"] not in HOST:
+                block("Controller Set 17-32", n, "the engine's sound holds controller boxes 1-16")
+    for n, b in enumerate(boxes[:box_limit], 1):
         on = b["Controller Set Switch"] and b["Controller Set Destination"] not in HOST and not \
             (b["Controller Set Source"] == MOD_WHEEL and b["Controller Set Destination"] in ELFO)
         if not on:
@@ -219,6 +258,11 @@ def build(p, waves, offsets, portamento_master, key_assign="source", version="0.
     for n in range(1, 9):
         part[f"knob{n}"] = p2[f"Assignable Knob {n} Value"]
     keyctrl = pfm.decode(p["keyctrl"], "part.keyctrl")
+    if v0113:
+        for n in range(1, 5):
+            if keyctrl[f"Key Controller Set {n} Switch"]:
+                part.update({f"key_box{n}_{field}": keyctrl[f"Key Controller Set {n} {key}"] - off
+                             for field, key, off in KEY_BOX_FIELDS})
 
     snd = {"part": part, "part_offsets": part_offsets, "elements": [], "numbers": [], "sources": [], "regions": [], "files": []}
     elements, regions, files = snd["elements"], snd["regions"], snd["files"]
@@ -281,11 +325,13 @@ def build(p, waves, offsets, portamento_master, key_assign="source", version="0.
             for (b, key), neutral in BLOCKED_ELEMENT.items():
                 if el[b][key] != neutral:
                     block(key, el[b][key], "not in the engine's sound format")
-        for n in range(1, 5):
-            if keyctrl[f"Key Controller Set {n} Switch"] and el["e1"][f"Key Controller Set {n} Switch"]:
-                block(f"Key Controller Set {n}", 1, "not in the engine's sound format")
-        v = {pid: el[b][key] - off for b, key, pid, off in ELEMENT_KEYS if new or pid not in V0_11_ELEMENT}
-        if not p1["Element Pan Switch"]:
+        if not v0113:
+            for n in range(1, 5):
+                if keyctrl[f"Key Controller Set {n} Switch"] and el["e1"][f"Key Controller Set {n} Switch"]:
+                    block(f"Key Controller Set {n}", 1, "not in the engine's sound format")
+        v = {pid: el[b][key] - off for b, key, pid, off in ELEMENT_KEYS
+             if (new or pid not in V0_11_ELEMENT) and (v0112 or pid not in V0_11_2_ELEMENT) and (v0113 or pid not in V0_11_3_ELEMENT)}
+        if not v0113 and not p1["Element Pan Switch"]:
             v["amp_pan"] = 64
         for key, n in steps.items():
             if new and key in V0_11_AEG_OFFSETS:
@@ -298,7 +344,7 @@ def build(p, waves, offsets, portamento_master, key_assign="source", version="0.
         else:
             v["keyon_delay"] = el["osc"]["Key On Delay Time Length"]
         v["element_number"] = number
-        for k, b in enumerate(boxes[:16], 1):
+        for k, b in enumerate(boxes[:box_limit], 1):
             if b["Controller Set Switch"] and b["Controller Set Source"] == MOD_WHEEL and b["Controller Set Destination"] in ELFO \
                     and el["e1"][f"Controller Set {k} Switch"]:
                 v[ELFO[b["Controller Set Destination"]]] = b["Controller Set Ratio"] - 128
@@ -334,7 +380,7 @@ def build(p, waves, offsets, portamento_master, key_assign="source", version="0.
     for values, table in (([part], PART), (elements, ELEMENT)):
         for vals in values:
             for pid, x in vals.items():
-                lo, hi = table[pid][1:3]
+                lo, hi = OLD_PART_RANGES_0_11_2[pid] if (not v0113 and table is PART and pid in OLD_PART_RANGES_0_11_2) else table[pid][1:3]
                 if not lo <= x <= hi:
                     vals[pid] = min(hi, max(lo, x))
                     block(pid, x, f"outside the engine's range {lo}-{hi}", f"clamped to {vals[pid]}", APPROXIMATED)
@@ -365,7 +411,7 @@ def fix(snd, gaps):
         e, pid, value = g.get("element"), g["param"], g["value"]
         if e is not None:
             g["number"] = snd["numbers"][e]  # the element's number in the Part, for the report
-        box = re.match(r"box(\d+)_", pid)
+        box = re.match(r"(key_)?box(\d+)_", pid)
         if pid == "fil_type":
             snd["elements"][e]["fil_type"] = 0 if value in LOW_PASS else 18
             g["fix"], g["status"] = ("played as type 0 (low-pass)", APPROXIMATED) if value in LOW_PASS else ("played through (type 18)", DROPPED)
@@ -375,7 +421,7 @@ def fix(snd, gaps):
         elif box:
             for k in [k for k in snd["part"] if k.startswith(box[0])]:
                 del snd["part"][k]
-            g["fix"], g["status"] = f"box {box[1]} left out", DROPPED
+            g["fix"], g["status"] = f"{'key ' if box[1] else ''}box {box[2]} left out", DROPPED
         elif pid == "xa_control":
             el = snd["elements"][e]
             if value in (3, 4) and (value, el["element_group"]) in chosen or value in (6, 7):
@@ -427,9 +473,8 @@ def text(sound, refs):
 
 def blob(sound, refs, version=None):
     """The sound's binary form (the engine's docs/sound-format.md: "OSMP", version 1, size, CRC-32, the tables)."""
-    all_params = version is None or _v0_11(version)
-    part_items = PART.items() if all_params else list(PART.items())[:PART_COUNT_0_10]
-    el_limit = len(ELEMENT) if all_params else ELEMENT_COUNT_0_10
+    part_limit, el_limit = _param_counts(version)
+    part_items = list(PART.items())[:part_limit]
     part = [sound["part"].get(pid, row[3]) for pid, row in part_items]
     body = struct.pack("<4H", len(refs), len(sound["elements"]), len(sound["regions"]), len(part)) + struct.pack(f"<{len(part)}h", *part)
     for r in refs:
@@ -676,10 +721,11 @@ class Coverage:
         return out
 
 
-def engine_boxes(p):
-    """[(box number, source, destination)] for the Part's active boxes 1-16 the engine takes (all but HOST's)."""
+def engine_boxes(p, version="0.10.2"):
+    """[(box number, source, destination)] for the Part's active boxes the engine takes (all but HOST's): 1-16 before 0.11.2, 1-32 from 0.11.2."""
+    box_limit = 32 if _v0_11_2(version) else 16
     return [(k, b["Controller Set Source"], b["Controller Set Destination"]) for k, b in
-            enumerate((pfm.decode(raw, "part.ctrlbox") for raw in p["ctrlbox"][:16]), 1)
+            enumerate((pfm.decode(raw, "part.ctrlbox") for raw in p["ctrlbox"][:box_limit]), 1)
             if b["Controller Set Switch"] and b["Controller Set Destination"] not in HOST]
 
 
