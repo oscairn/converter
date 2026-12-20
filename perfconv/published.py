@@ -103,8 +103,9 @@ def supported(plugin_id, version):
 
 def holds(package_id, plugin_id):
     """Whether a package of this ID is where the plugin is looked for: its own ID, or one it is under
-    (org.oscairn.effects for org.oscairn.effects.eq)."""
-    return plugin_id == package_id or plugin_id.startswith(package_id + ".")
+    (org.oscairn.effects for org.oscairn.effects.eq and org.oscairn.rotary)."""
+    return (plugin_id == package_id or plugin_id.startswith(package_id + ".")
+            or (package_id == "org.oscairn.effects" and plugin_id == "org.oscairn.rotary"))
 
 
 class _Capped:
@@ -606,6 +607,17 @@ class Plugins(performance.Plugins):
         except NotPublished:
             return False
         return True
+
+    def package_version(self, plugin_id):
+        """The published package release version holding `plugin_id`, or None if unavailable.
+        Does not mark `plugin_id` as chosen/used."""
+        if plugin_id in self.chosen:
+            return self.chosen[plugin_id].version["version"]
+        try:
+            _, version, _, _ = self.repository.find(plugin_id, self.pins.get(plugin_id), self.newest)
+            return version["version"]
+        except NotPublished:
+            return None
 
     def pooled(self, plugin_id):
         self._need(plugin_id)

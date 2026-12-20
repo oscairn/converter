@@ -755,6 +755,19 @@ def oscs(state):
     return version, {struct.unpack_from("<I", state, 13 + 12 * i)[0]: struct.unpack_from("<d", state, 17 + 12 * i)[0] for i in range(n)}
 
 
+def oscs_model(state):
+    """The SDK v4 rotary state's MDL1 model ID string, or None."""
+    import struct
+    assert state[:5] == b"OSCS\x01"
+    _, n = struct.unpack_from("<II", state, 5)
+    body_len = struct.unpack_from("<I", state, 13 + 12 * n)[0]
+    body = state[17 + 12 * n: 17 + 12 * n + body_len]
+    if len(body) >= 6 and body[:4] == b"MDL1":
+        mlen = struct.unpack_from("<H", body, 4)[0]
+        return body[6: 6 + mlen].decode("utf-8")
+    return None
+
+
 class VcmRotary(unittest.TestCase):
     def perf(self, raw=FAKE_PLASTIC_TREES, t=0x06 * 128 + 0x42, on=1, ins_b=1, box_ratio=60, parts=1):
         ps = [fx.part(0 if i == 0 else 2, f"Part {i + 1}") for i in range(parts)]
@@ -805,7 +818,8 @@ class VcmRotary(unittest.TestCase):
         self.assertEqual(by_key[chain[-1]]["role"], "insertion-b")
         self.assertNotIn(effects.ROTARY, [by_key[k]["plugin"]["id"] for k in doc["parts"][1]["chain"]])
         version, values = oscs(states[chain[-1]].state)
-        self.assertEqual((version, values[1], values[24], values[25]), (3, 2.0, 0.0, 0.0))
+        self.assertEqual((version, values[1], values[24], values[25]), (4, 2.0, 0.0, 0.0))
+        self.assertEqual(oscs_model(states[chain[-1]].state), "org.oscairn.rotary.yamaha-vcm-studio")
         # the wheel: Speed and Stop as tables over its travel; +60 from Slow: Stop from wheel 46, Fast from 91
         (wheel,) = [c for c in doc["controls"] if c["name"] == "Mod Wheel"]
         speed, stop = wheel["targets"]
@@ -862,10 +876,15 @@ class VcmRotary(unittest.TestCase):
         self.assertFalse(plugins.available(effects.ROTARY))
 
     def test_each_type_takes_its_own_model(self):
-        for t, model in ((0x06 * 128 + 0x40, 3), (0x06 * 128 + 0x41, 4), (0x06 * 128 + 0x42, 2)):
+        for t, model, model_id in (
+            (0x06 * 128 + 0x40, 3, "org.oscairn.rotary.yamaha-vcm-classic"),
+            (0x06 * 128 + 0x41, 4, "org.oscairn.rotary.yamaha-vcm-overdrive"),
+            (0x06 * 128 + 0x42, 2, "org.oscairn.rotary.yamaha-vcm-studio"),
+        ):
             rep, doc, states = self.convert(self.perf(t=t))
             (key,) = [n["key"] for n in doc["nodes"] if n["plugin"]["id"] == effects.ROTARY]
             self.assertEqual(oscs(states[key].state)[1][1], model)
+            self.assertEqual(oscs_model(states[key].state), model_id)
             self.assertEqual(self.items(rep, "common.rotary"), [])
 
     def test_the_background_noise_follows_the_level_table(self):
@@ -945,6 +964,171 @@ class VcmRotary(unittest.TestCase):
         _, doc, states = self.convert(perf)
         (key,) = [n["key"] for n in doc["nodes"] if n["plugin"]["id"] == effects.ROTARY]
         self.assertAlmostEqual(oscs(states[key].state)[1][3], (110 / 127) ** 2)  # 78 + trunc(128 x 32 / 64 x 0.5)
+        self.assertEqual(oscs_model(states[key].state), "org.oscairn.rotary.yamaha-vcm-studio")
+
+
+class RotarySpeakerABAndVersionGating(unittest.TestCase):
+    RS1_DEFAULT = [19, 26, 91, 93, 77, 14, 49, 56, 64, 0, 24, 64, 36, 64, 30, 0]
+    RS2_DEFAULT = [1, 0, 50, 64, 127, 1, 64, 0, 0, 0, 64, 64, 65, 65, 64, 64, 64, 64]
+
+    def convert(self, perf, effects_version=None):
+        versions = {effects.PACKAGE_ID: effects_version} if effects_version is not None else None
+        rep, (doc, states), sounds, _ = performance.convert(
+            pfm.write(perf), "x.pfm", Waves(None, None, []), performance.Plugins(versions=versions), None, None)
+        return rep, doc, states
+
+    def ins_perf(self, t, raw, slot=0, boxes=(), knob=None):
+        p = fx.part(2, "Organ")
+        ins(p, slot, t, **{str(n): v for n, v in enumerate(raw, 1)})
+        for k, (src, dst, ratio, bipolar) in enumerate(boxes):
+            fx.set_values(p, ("ctrlbox", k), "part.ctrlbox", _={
+                "Controller Set Switch": 1, "Controller Set Source": src, "Controller Set Destination": dst,
+                "Controller Set Polarity": int(bipolar), "Controller Set Ratio": 128 + ratio})
+        if knob is not None:
+            fx.set_values(p, ("p2",), "part.p2", _={"Assignable Knob 1 Value": knob})
+        return fx.performance(p)
+
+    def test_published_holds_rotary_under_effects(self):
+        self.assertTrue(published.holds("org.oscairn.effects", effects.ROTARY))
+        self.assertFalse(published.holds("org.oscairn.sampler", effects.ROTARY))
+
+    def test_rotary_speaker_1_parameter_mapping(self):
+        values, clamped = effects.rotary_speaker_1(self.RS1_DEFAULT)
+        self.assertEqual(clamped, [])
+        self.assertEqual(values[1], 5)
+        self.assertEqual((values[24], values[25], values[2]), (0, 0, 1))
+        self.assertAlmostEqual(values[3], 0.8)
+        self.assertAlmostEqual(values[4], 0.8)
+        self.assertAlmostEqual(values[9], effects.speed_hz(19))
+        self.assertAlmostEqual(values[5], effects.speed_hz(26))
+        self.assertAlmostEqual(values[10], effects.speed_hz(91))
+        self.assertAlmostEqual(values[6], effects.speed_hz(93))
+        self.assertAlmostEqual(values[11], 0.03768 * 77)
+        self.assertAlmostEqual(values[12], 0.03577 * 77)
+        self.assertAlmostEqual(values[7], 0.0374 * 14)
+        self.assertAlmostEqual(values[8], 0.0364 * 14)
+        self.assertEqual(values[13], 800.0)
+        self.assertAlmostEqual(values[14], 0.7)
+        self.assertAlmostEqual(values[15], 0.7)
+        self.assertEqual(values[17], 90.0)
+        self.assertEqual(values[26], effects.VCM_NOISE_OFF)
+        # Fast speed and extreme balance
+        fast_horn = list(self.RS1_DEFAULT)
+        fast_horn[8], fast_horn[15] = 127, 1
+        v2, _ = effects.rotary_speaker_1(fast_horn)
+        self.assertEqual((v2[24], v2[25], v2[2]), (1, 0, 2))
+        self.assertAlmostEqual(v2[3], 0.8)
+        self.assertAlmostEqual(v2[4], 0.0)
+
+    def test_rotary_speaker_2_parameter_mapping(self):
+        values, clamped = effects.rotary_speaker_2(self.RS2_DEFAULT)
+        self.assertEqual(clamped, [])
+        self.assertEqual(values[1], 6)
+        self.assertEqual((values[24], values[25], values[2]), (1, 0, 2))
+        self.assertAlmostEqual(values[3], 0.8)
+        self.assertAlmostEqual(values[4], 0.8)
+        self.assertAlmostEqual(values[9], 45.4 / 60)
+        self.assertAlmostEqual(values[5], 46.1 / 60)
+        self.assertAlmostEqual(values[10], 373.5 / 60)
+        self.assertAlmostEqual(values[6], 413.8 / 60)
+        self.assertAlmostEqual(values[7], 0.55)
+        self.assertAlmostEqual(values[8], 0.65)
+        self.assertAlmostEqual(values[11], 6.0)
+        self.assertAlmostEqual(values[12], 3.8)
+        self.assertEqual(values[13], 600.0)
+        self.assertAlmostEqual(values[14], 0.7)
+        self.assertAlmostEqual(values[15], 0.7)
+        self.assertEqual(values[17], 90.0)
+        self.assertAlmostEqual(values[18], 0.5)
+        self.assertAlmostEqual(values[20], 0.0)
+        self.assertAlmostEqual(values[21], 0.0)
+        self.assertEqual(values[26], effects.VCM_NOISE_OFF)
+        # Custom drive, tone, mic angle 180 deg, input +3 dB, mod depth 63, x2.00 accel/decel
+        custom = [0, 75, 80, 1, 127, 3, 70, 63, 0, 0, 127, 127, 65, 65, 64, 64, 127, 127]
+        v2, _ = effects.rotary_speaker_2(custom)
+        self.assertEqual((v2[24], v2[25], v2[2]), (0, 0, 1))
+        self.assertAlmostEqual(v2[21], 0.75)
+        self.assertAlmostEqual(v2[18], 0.80)
+        self.assertAlmostEqual(v2[3], 0.0)
+        self.assertAlmostEqual(v2[4], 0.8)
+        self.assertEqual(v2[17], 180.0)
+        self.assertAlmostEqual(v2[20], 3.0)
+        self.assertAlmostEqual(v2[14], 1.0)
+        self.assertAlmostEqual(v2[7], 0.275)
+        self.assertAlmostEqual(v2[8], 0.325)
+        self.assertAlmostEqual(v2[11], 3.0)
+        self.assertAlmostEqual(v2[12], 1.9)
+
+    def test_version_gating_039_vs_041_vs_042(self):
+        # VCM Rotary (06 42 Studio): dropped at 0.3.9, org.oscairn.rotary at 0.4.1 and 0.4.2
+        vcm_perf = VcmRotary().perf(t=0x06 * 128 + 0x42)
+        rep39, doc39, _ = self.convert(vcm_perf, "0.3.9")
+        self.assertNotIn(effects.ROTARY, [n["plugin"]["id"] for n in doc39["nodes"]])
+        for ver in ("0.4.1", "0.4.2"):
+            _, doc, states = self.convert(vcm_perf, ver)
+            (key,) = [n["key"] for n in doc["nodes"] if n["plugin"]["id"] == effects.ROTARY]
+            self.assertEqual(oscs(states[key].state)[0], 4)
+            self.assertEqual(oscs_model(states[key].state), "org.oscairn.rotary.yamaha-vcm-studio")
+
+        # Rotary Speaker 1 (06 20): tremolo-rotary at 0.3.9 and 0.4.1, org.oscairn.rotary at 0.4.2
+        rs1_perf = self.ins_perf(effects.ROTARY_SPEAKER_1, self.RS1_DEFAULT)
+        for ver in ("0.3.9", "0.4.1"):
+            _, doc, _ = self.convert(rs1_perf, ver)
+            ids = [n["plugin"]["id"] for n in doc["nodes"]]
+            self.assertIn(effects.TREMOLO_ROTARY, ids)
+            self.assertNotIn(effects.ROTARY, ids)
+        _, doc42, states42 = self.convert(rs1_perf, "0.4.2")
+        (key,) = [n["key"] for n in doc42["nodes"] if n["plugin"]["id"] == effects.ROTARY]
+        self.assertEqual(oscs(states42[key].state)[0], 4)
+        self.assertEqual(oscs(states42[key].state)[1][1], 5.0)
+        self.assertEqual(oscs_model(states42[key].state), "org.oscairn.rotary.yamaha-rotary-speaker-1")
+
+        # Rotary Speaker 2 (06 30): dropped at 0.3.9 and 0.4.1, org.oscairn.rotary at 0.4.2
+        rs2_perf = self.ins_perf(effects.ROTARY_SPEAKER_2, self.RS2_DEFAULT)
+        for ver in ("0.3.9", "0.4.1"):
+            _, doc, _ = self.convert(rs2_perf, ver)
+            self.assertNotIn(effects.ROTARY, [n["plugin"]["id"] for n in doc["nodes"]])
+        _, doc42, states42 = self.convert(rs2_perf, "0.4.2")
+        (key,) = [n["key"] for n in doc42["nodes"] if n["plugin"]["id"] == effects.ROTARY]
+        self.assertEqual(oscs(states42[key].state)[0], 4)
+        self.assertEqual(oscs(states42[key].state)[1][1], 6.0)
+        self.assertEqual(oscs_model(states42[key].state), "org.oscairn.rotary.yamaha-rotary-speaker-2")
+
+    def test_rotary_ab_boxes_and_rest_state_preserve_model_id(self):
+        # RS1 Speed Control box (p16 -> param 24) at 0.4.2
+        perf1 = self.ins_perf(effects.ROTARY_SPEAKER_1, self.RS1_DEFAULT, boxes=((1, 16, 64, False),))
+        _, doc1, states1 = self.convert(perf1, "0.4.2")
+        (key1,) = [n["key"] for n in doc1["nodes"] if n["plugin"]["id"] == effects.ROTARY]
+        (wheel,) = [c for c in doc1["controls"] if c["name"] == "Mod Wheel"]
+        self.assertEqual((wheel["targets"][0]["node"], wheel["targets"][0]["param"]), (key1, 24))
+        self.assertEqual(oscs_model(states1[key1].state), "org.oscairn.rotary.yamaha-rotary-speaker-1")
+
+        # RS2 Speed Control (p1 -> param 24) and Drive (p2 -> param 21) with bipolar knob at top
+        raw2 = list(self.RS2_DEFAULT)
+        raw2[1] = 40  # Drive 0.4
+        perf2 = self.ins_perf(effects.ROTARY_SPEAKER_2, raw2, boxes=((1, 1, 64, False), (8, 2, 32, True)), knob=1023)
+        _, doc2, states2 = self.convert(perf2, "0.4.2")
+        (key2,) = [n["key"] for n in doc2["nodes"] if n["plugin"]["id"] == effects.ROTARY]
+        by_name = {c["name"]: c["targets"][0] for c in doc2["controls"]}
+        self.assertEqual((by_name["Mod Wheel"]["node"], by_name["Mod Wheel"]["param"]), (key2, 24))
+        self.assertEqual((by_name["Assign 1"]["node"], by_name["Assign 1"]["param"]), (key2, 21))
+        self.assertAlmostEqual(oscs(states2[key2].state)[1][21], 0.65)
+        self.assertEqual(oscs_model(states2[key2].state), "org.oscairn.rotary.yamaha-rotary-speaker-2")
+
+    def test_rotary_ab_in_variation_and_master_effect_at_042(self):
+        perf = fx.performance(fx.part(2, "Organ"))
+        fx.set_values(perf["common"], ("c1",), "common.c1", _={"Variation Switch": 1, "Master Effect Switch": 1})
+        fx.set_values(perf["common"], ("variation",), "common.variation", _={
+            "Variation Type": effects.ROTARY_SPEAKER_1,
+            **{f"Variation Parameter {n}": v for n, v in enumerate(self.RS1_DEFAULT, 1)}})
+        fx.set_values(perf["common"], ("mfx",), "common.mfx", _={
+            "Master Effect Type": effects.ROTARY_SPEAKER_2,
+            **{f"Master Effect Parameter {n}": v for n, v in enumerate(self.RS2_DEFAULT, 1)}})
+        _, doc, states = self.convert(perf, "0.4.2")
+        rotaries = {n["role"]: n["key"] for n in doc["nodes"] if n["plugin"]["id"] == effects.ROTARY}
+        self.assertEqual(set(rotaries), {"variation", "master-effect"})
+        self.assertEqual(oscs_model(states[rotaries["variation"]].state), "org.oscairn.rotary.yamaha-rotary-speaker-1")
+        self.assertEqual(oscs_model(states[rotaries["master-effect"]].state), "org.oscairn.rotary.yamaha-rotary-speaker-2")
 
 
 @unittest.skipUnless(os.path.isdir(cli_factory := "/Library/Audio/Plug-Ins/Components/Expanded Softsynth Plugin for MONTAGE M.component/"
