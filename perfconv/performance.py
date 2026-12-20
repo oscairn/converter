@@ -73,17 +73,18 @@ class Plugins:
 
 
 DEFAULT_VERSION = "0.1.0"  # for an engine whose build is not here, or not loadable on this machine
-RELEASED = {anx.PLUGIN_ID: "0.2.0", awm2.PLUGIN_ID: "0.6.0", va.PLUGIN_ID: "0.15.1", pcm.PLUGIN_ID: "0.11.0",
+RELEASED = {anx.PLUGIN_ID: "0.2.0", awm2.PLUGIN_ID: "0.6.0", va.PLUGIN_ID: "0.15.2", pcm.PLUGIN_ID: "0.11.3",
             fm2.PLUGIN_ID: "0.6.12", arp.PLUGIN_ID: "0.2.3",  # engines whose current release is past DEFAULT_VERSION
-            # the effect plugins as org.oscairn.effects 0.3.9 holds them
-            effects.REVERB: "0.7.1", effects.EQ: "0.1.13", effects.DELAY: "0.2.11", effects.DYNAMICS: "0.3.5",
-            effects.TREMOLO_ROTARY: "0.2.11", effects.CHORUS: "0.2.8", effects.AMP_CHAIN_PLUGIN: "0.2.6"}
+            # the effect plugins as org.oscairn.effects 0.4.1 holds them
+            effects.REVERB: "0.8.0", effects.EQ: "0.2.0", effects.DELAY: "0.3.0", effects.DYNAMICS: "0.4.0",
+            effects.TREMOLO_ROTARY: "0.3.0", effects.CHORUS: "0.3.0", effects.AMP_CHAIN_PLUGIN: "0.3.0",
+            effects.ROTARY: "0.1.0"}
 # The plugin versions whose formats the converter writes, by series (0.x: a new minor version may
 # change them): --published takes the newest published release in its plugin's series.
-SUPPORTED = {fmx.PLUGIN_ID: "0.5", anx.PLUGIN_ID: "0.4", awm2.PLUGIN_ID: "0.8", arp.PLUGIN_ID: "0.2", va.PLUGIN_ID: "0.15.1",
-             pcm.PLUGIN_ID: "0.11.0", fm2.PLUGIN_ID: "0.6",
-             effects.EQ: "0.1", effects.DELAY: "0.2", effects.DYNAMICS: effects.DYNAMICS_SERIES, effects.REVERB: "0.7",
-             effects.TREMOLO_ROTARY: "0.2", effects.CHORUS: effects.CHORUS_SERIES,
+SUPPORTED = {fmx.PLUGIN_ID: "0.5", anx.PLUGIN_ID: "0.4", awm2.PLUGIN_ID: "0.8", arp.PLUGIN_ID: "0.2", va.PLUGIN_ID: "0.15.2",
+             pcm.PLUGIN_ID: "0.11.3", fm2.PLUGIN_ID: "0.6",
+             effects.EQ: "0.2", effects.DELAY: "0.3", effects.DYNAMICS: effects.DYNAMICS_SERIES, effects.REVERB: "0.8",
+             effects.TREMOLO_ROTARY: "0.3", effects.CHORUS: effects.CHORUS_SERIES,
              effects.AMP_CHAIN_PLUGIN: effects.AMP_CHAIN_SERIES, effects.ROTARY: effects.ROTARY_SERIES}
 PLUGIN_FILES = {fmx.PLUGIN_ID: "oscairn-fm.clap", anx.PLUGIN_ID: "oscairn-analog.clap", arp.PLUGIN_ID: arp.PLUGIN_FILE,
                 va.PLUGIN_ID: va.PLUGIN_FILE, pcm.PLUGIN_ID: pcm.PLUGIN_FILE, fm2.PLUGIN_ID: fm2.PLUGIN_FILE,
