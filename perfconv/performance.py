@@ -339,12 +339,16 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
             report_key_assign(sec, p1, key_assign)
             for block, key in pcm.PART_READ:  # the sound holds them (or they are neutral: pcm.BLOCKED_PART)
                 pb[block].skip(key)
+            if pcm._v0_11_3(pcm_version):
+                pb["p3"].skip("Micro Tuning Root")
+                for key in pb["keyctrl"].values:
+                    pb["keyctrl"].skip(key)
             for k in awm2.PART_OFFSETS:  # added to the elements' values as on the sfizz path (0.11.0+ holds AEG offsets itself)
                 if pcm._v0_11(pcm_version) and k in pcm.V0_11_AEG_OFFSETS:
                     p2.skip(k)
                 elif p2[k] - 64 + offsets.get(k, 0):
                     add(sec, APPROXIMATED, "part.p2", k, "with the Performance's: added in steps of one, not measured", p2.peek(k) - 64 + offsets.get(k, 0))
-            taken = pcm.engine_boxes(p)  # the boxes in the sound; their parameter sources are the plugin's parameters
+            taken = pcm.engine_boxes(p, pcm_version)  # the boxes in the sound; their parameter sources are the plugin's parameters
             boxes = controls.Part(sec, p["ctrlbox"], p2, [], None, None, level_of, fx_params=fx_params, sends=send_map,
                                   handled={(src, dst) for _, src, dst in taken})
             for _, src, _ in taken:
