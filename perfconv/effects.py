@@ -46,10 +46,20 @@ plan measured (section 15), written again for this converter:
   63, then 1024 + 32 (i - 64), 1472 + 64 (i - 77), 2304 + 128 (i - 89), 4096 + 256 (i - 102),
   7424 + 512 (i - 114) and 14080 + 1024 (i - 126) from 64, 77, 89, 102, 114 and 126 (Table #1
   prints these to 0.01 Hz).
-* ROTARY SPEAKER 1 (Rotary A): Speed Control (parameter 16) 0 slow, 1 fast; the four speeds s(i);
-  rotor and horn ramp times 0.1 v s; depths 100 v / 127 %; balance 100 (v - 64) / 63 %; EQ shelves
-  Table #3 at v, gains v - 64 dB; mic angle 3 v degrees (the plugin steps the depths, balance and
-  angle itself).
+* ROTARY SPEAKER 1 (06 20): before org.oscairn.effects 0.4.2, maps to Tremolo & Rotary's Rotary A mode:
+  Speed Control (parameter 16) 0 slow, 1 fast; the four speeds s(i); rotor and horn ramp times 0.1 v s;
+  depths 100 v / 127 %; balance 100 (v - 64) / 63 %; EQ shelves Table #3 at v, gains v - 64 dB; mic angle
+  3 v degrees. From org.oscairn.effects 0.4.2 on, maps to Oscairn Rotary (`org.oscairn.rotary`, state v4
+  `MDL1` model `org.oscairn.rotary.yamaha-rotary-speaker-1`): speeds s(i), time constants scaled from the
+  measured defaults (rotor 0.03768 / 0.03577 s/step, horn 0.0374 / 0.0364 s/step), balance 0.8 linear
+  crossfade around R=H (64), Doppler/AM scaled around default depths (49, 56 -> 0.7), mic angle 3 v deg,
+  Speed Control 0 Slow / 1 Fast.
+* ROTARY SPEAKER 2 (06 30, from org.oscairn.effects 0.4.2): Oscairn Rotary (`org.oscairn.rotary`, state v4
+  `MDL1` model `org.oscairn.rotary.yamaha-rotary-speaker-2`): Speed Control (p1) 0 Slow / 1 Fast; Drive (p2)
+  and Tone (p3) v / 100; Rotor/Horn Balance (p4) 0.8 linear crossfade around 64; Output Level (p5, 20 log10
+  (v / 127) dB) plus Input Level (p7, (v - 64) * 0.5 dB) as Output; Mic L-R Angle (p6) 0/90/120/180 deg;
+  Modulation Depth (p8) 0.7 + 0.3 v / 63; speeds (p13-16) Tables #56-59 / 60 Hz; Horn/Rotor Accel/Decel
+  (p11, p12, p17, p18) model default time constant / Table #49 multiplier.
 * AUTO PAN: speed s(v); L/R depth 100 trunc(32768 v / 127) / 32768 %; F/R depth
   100 floor(v / 4) / 31 %; direction, wave and input mode as stored; low, high and mid frequency
   Table #3 at v, gains v - 64 dB, mid width v / 10.
@@ -126,6 +136,7 @@ DELAY_LCR = 0x02 * 128 + 0x50
 AUTO_PAN = 0x06 * 128 + 0x00
 TREMOLO = 0x06 * 128 + 0x10
 ROTARY_SPEAKER_1 = 0x06 * 128 + 0x20
+ROTARY_SPEAKER_2 = 0x06 * 128 + 0x30
 CHORUS_A = 0x03 * 128 + 0x00  # G CHORUS
 DUAL_MODULATOR = 0x03 * 128 + 0x10  # 2 MODULATOR
 CHORUS_B = 0x03 * 128 + 0x20  # SPX CHORUS
@@ -144,11 +155,47 @@ REVERB_01_02 = 0x01 * 128 + 0x02  # Hall B
 REVERB_01_30 = 0x01 * 128 + 0x30  # Stage A
 ROTARY = "org.oscairn.rotary"  # Oscairn Rotary (oscairn/effects): its own plugin, the SDK's binary state
 ROTARY_SERIES = "0.1"
-ROTARY_STATE_VERSION = 3
+ROTARY_STATE_VERSION = 4
+PACKAGE_ID = "org.oscairn.effects"
+PACKAGE_PLUGINS = frozenset({EQ, DELAY, DYNAMICS, REVERB, TREMOLO_ROTARY, CHORUS, AMP_CHAIN_PLUGIN, ROTARY})
+ROTARY_VCM_FROM = (0, 4, 1)  # org.oscairn.effects 0.4.1 bundles org.oscairn.rotary with the Yamaha VCM models
+ROTARY_AB_FROM = (0, 4, 2)  # org.oscairn.effects 0.4.2 adds Yamaha Rotary Speaker 1 and 2 models (06 20, 06 30)
 VCM_ROTARY_TYPES = {0x06 * 128 + 0x40: "Classic", 0x06 * 128 + 0x41: "Overdrive", 0x06 * 128 + 0x42: "Studio"}
 VCM_MODELS = {0x06 * 128 + 0x40: 3, 0x06 * 128 + 0x41: 4, 0x06 * 128 + 0x42: 2}  # the rotary's Yamaha VCM model per type
+ROTARY_MODEL_IDS = {
+    0x06 * 128 + 0x42: (2, "org.oscairn.rotary.yamaha-vcm-studio"),
+    0x06 * 128 + 0x40: (3, "org.oscairn.rotary.yamaha-vcm-classic"),
+    0x06 * 128 + 0x41: (4, "org.oscairn.rotary.yamaha-vcm-overdrive"),
+    ROTARY_SPEAKER_1: (5, "org.oscairn.rotary.yamaha-rotary-speaker-1"),
+    ROTARY_SPEAKER_2: (6, "org.oscairn.rotary.yamaha-rotary-speaker-2"),
+}
 VCM_SPEED_CONTROL_DEST = 379  # controller box destination VCM Rotary Parameter 3 (377-400: parameters 1-24, Part 1 only)
 VCM_NOISE_OFF = -120.0  # the rotary's Noise at which it is off (dB)
+
+
+def _version(version):
+    parts = []
+    for p in (version or "").split("."):
+        try:
+            parts.append(int(p))
+        except ValueError:
+            break
+    return tuple(parts)
+
+
+def rotary_vcm_enabled(available, effects_version=None):
+    """Whether VCM Rotary Speaker (06 40-42) routes to org.oscairn.rotary (>= 0.4.1, or local build when version is None)."""
+    return bool(available) and (effects_version is None or _version(effects_version) >= ROTARY_VCM_FROM)
+
+
+def rotary_ab_enabled(available, effects_version=None):
+    """Whether Rotary Speaker 1 & 2 (06 20, 06 30) route to org.oscairn.rotary (>= 0.4.2)."""
+    return bool(available) and effects_version is not None and _version(effects_version) >= ROTARY_AB_FROM
+
+
+def is_built(t, rotary_ab=False):
+    """Whether effect type `t` can be built given `rotary_ab` (>= 0.4.2)."""
+    return t in BUILT or (rotary_ab and t == ROTARY_SPEAKER_2)
 
 
 # Node roles (RFC 0016) by the names effects get here
@@ -162,7 +209,7 @@ def plugin_of(text):
     return ROTARY if isinstance(text, bytes) else text.split("\n", 1)[0].split()[1]
 
 
-def rotary_part(sec, fx, index, p1, available):
+def rotary_part(sec, fx, index, p1, available, effects_version=None):
     """Part `index`'s VCM Rotary as a chain entry (label, state, display name) for Insertion B's slot (Part 1 only, with
     that slot's switch on and the rotary available) or None, and the reason it is left out (None when it is in or there
     is none)."""
@@ -173,6 +220,8 @@ def rotary_part(sec, fx, index, p1, available):
         why = "the VCM Rotary plays only while Part 1's Insertion B switch is on (measured), and it is off"
     elif not available:
         why = f"{ROTARY} is not published yet (a local build with --plugin-dir includes it)"
+    elif not rotary_vcm_enabled(available, effects_version):
+        why = f"{ROTARY} requires {PACKAGE_ID} >= 0.4.1 (got {effects_version})"
     else:
         return ("VCM Rotary", r["state"], display_name(r["type"])), None
     add(sec, DROPPED, "common.rotary", "VCM Rotary Speaker Type", why, r["type"])
@@ -528,12 +577,23 @@ def vcm_multiplier(v):
     return VCM_MULTIPLIER[min(127, max(14, v)) - 14]
 
 
-def oscs_state(version, values):
-    """The SDK's plugin state (oscairn-plugin): OSCS, format 1, the plugin's state version, the (ID, value) pairs, no body."""
+def oscs_state(version, values, body=b""):
+    """The SDK's plugin state (oscairn-plugin): OSCS, format 1, the plugin's state version, the (ID, value) pairs, and body."""
     out = b"OSCS" + bytes([1]) + struct.pack("<II", version, len(values))
     for pid in sorted(values):
         out += struct.pack("<Id", pid, float(values[pid]))
-    return out + struct.pack("<I", 0)
+    return out + struct.pack("<I", len(body)) + body
+
+
+def rotary_model_body(model_id):
+    """State v4 body for org.oscairn.rotary: MDL1 + u16 length + UTF-8 model id."""
+    raw = model_id.encode("utf-8")
+    return b"MDL1" + struct.pack("<H", len(raw)) + raw
+
+
+def rotary_state(values, model_id):
+    """State v4 for org.oscairn.rotary with MDL1 model id body."""
+    return oscs_state(ROTARY_STATE_VERSION, values, rotary_model_body(model_id))
 
 
 def vcm_noise_db(level, switch):
@@ -589,13 +649,15 @@ def vcm_speed_states(stored, ratio, bipolar, points):
 
 
 def oscs_patch(state, values):
-    """An SDK state (oscs_state's) with the given parameters' values replaced."""
+    """An SDK state (oscs_state's) with the given parameters' values replaced, preserving any trailing body."""
     if not values:
         return state
     version, n = struct.unpack_from("<II", state, 5)
     pairs = {struct.unpack_from("<I", state, 13 + 12 * i)[0]: struct.unpack_from("<d", state, 17 + 12 * i)[0] for i in range(n)}
+    body_len = struct.unpack_from("<I", state, 13 + 12 * n)[0]
+    body = state[17 + 12 * n: 17 + 12 * n + body_len]
     pairs.update(values)
-    return oscs_state(version, pairs)
+    return oscs_state(version, pairs, body)
 
 
 def vcm_rotary(params, kind=0x06 * 128 + 0x42):
@@ -607,6 +669,93 @@ def vcm_rotary(params, kind=0x06 * 128 + 0x42):
     for n, name in VCM_PARAM_NAMES.items():
         pid, lo, hi, law = VCM_BOX_PARAMS[n]
         values[pid] = law(p[n - 1]) if n in (1, 2, 8, 9) else c(name, law(p[n - 1]), lo, hi)
+    return values, c.out
+
+
+def _rotary_balance(bal):
+    """Rotor/Horn Balance (1-127, 64 = R=H) -> (horn_level, drum_level), both 0.8 at center."""
+    b = (min(127, max(1, bal)) - 64) / 63.0
+    return 0.8 * (1.0 - max(0.0, -b)), 0.8 * (1.0 - max(0.0, b))
+
+
+def rotary_speaker_1(params):
+    """Parameter 1-16 (raw) of Rotary Speaker 1 (06 20) -> Oscairn Rotary's parameters {ID: value} with
+    org.oscairn.rotary.yamaha-rotary-speaker-1."""
+    c, p = Clamp(), params
+    fast = 1 if p[15] else 0
+    horn_level, drum_level = _rotary_balance(p[8])
+    depth = min(1.0, max(0.0, 0.7 * (min(127, max(0, p[6])) + min(127, max(0, p[7]))) / 105.0))
+    values = {
+        1: ROTARY_MODEL_IDS[ROTARY_SPEAKER_1][0],
+        2: 2 if fast else 1,
+        3: horn_level,
+        4: drum_level,
+        5: c("Horn Speed Slow", speed_hz(p[1]), 0.2, 4.0),
+        6: c("Horn Speed Fast", speed_hz(p[3]), 2.0, 14.0),
+        7: c("Horn Acceleration", 0.0374 * p[5], 0.05, 40.0),
+        8: c("Horn Deceleration", 0.0364 * p[5], 0.05, 40.0),
+        9: c("Rotor Speed Slow", speed_hz(p[0]), 0.1, 2.0),
+        10: c("Rotor Speed Fast", speed_hz(p[2]), 0.5, 13.0),
+        11: c("Rotor Acceleration", 0.03768 * p[4], 0.05, 40.0),
+        12: c("Rotor Deceleration", 0.03577 * p[4], 0.05, 40.0),
+        13: 800.0,
+        14: depth,
+        15: depth,
+        16: 0.42,
+        17: c("Mic L-R Angle", 3 * p[14], 0.0, 180.0),
+        18: 0.5,
+        19: 1.0,
+        20: 0.0,
+        21: 0.0,
+        22: 1.0,
+        23: 1.0,
+        24: fast,
+        25: 0,
+        26: VCM_NOISE_OFF,
+    }
+    return values, c.out
+
+
+RS2_MIC_ANGLES = (0.0, 90.0, 120.0, 180.0)
+
+
+def rotary_speaker_2(params):
+    """Parameter 1-18 (raw) of Rotary Speaker 2 (06 30) -> Oscairn Rotary's parameters {ID: value} with
+    org.oscairn.rotary.yamaha-rotary-speaker-2."""
+    c, p = Clamp(), params
+    fast = 1 if p[0] else 0
+    horn_level, drum_level = _rotary_balance(p[3])
+    out_db = 20 * math.log10(p[4] / 127.0) if p[4] > 0 else -60.0
+    in_db = (p[6] - 64) * 0.5
+    mod_depth = 0.7 + 0.3 * min(63, max(0, p[7])) / 63.0
+    values = {
+        1: ROTARY_MODEL_IDS[ROTARY_SPEAKER_2][0],
+        2: 2 if fast else 1,
+        3: horn_level,
+        4: drum_level,
+        5: c("Horn Speed Slow", _hz(VCM_HORN_SLOW_RPM)(p[13]), 0.2, 4.0),
+        6: c("Horn Speed Fast", _hz(VCM_HORN_FAST_RPM, 1)(p[15]), 2.0, 14.0),
+        7: c("Horn Acceleration", 0.55 / vcm_multiplier(p[10]), 0.05, 40.0),
+        8: c("Horn Deceleration", 0.65 / vcm_multiplier(p[11]), 0.05, 40.0),
+        9: c("Rotor Speed Slow", _hz(VCM_ROTOR_SLOW_RPM)(p[12]), 0.1, 2.0),
+        10: c("Rotor Speed Fast", _hz(VCM_ROTOR_FAST_RPM, 1)(p[14]), 0.5, 13.0),
+        11: c("Rotor Acceleration", 6.0 / vcm_multiplier(p[16]), 0.05, 40.0),
+        12: c("Rotor Deceleration", 3.8 / vcm_multiplier(p[17]), 0.05, 40.0),
+        13: 600.0,
+        14: mod_depth,
+        15: mod_depth,
+        16: 0.42,
+        17: RS2_MIC_ANGLES[min(3, max(0, p[5]))],
+        18: min(100, max(0, p[2])) / 100.0,
+        19: 1.0,
+        20: c("Output Level", out_db + in_db, -60.0, 12.0),
+        21: min(100, max(0, p[1])) / 100.0,
+        22: 1.0,
+        23: 1.0,
+        24: fast,
+        25: 0,
+        26: VCM_NOISE_OFF,
+    }
     return values, c.out
 
 
@@ -803,8 +952,28 @@ TANK_REVERBS = (REVERB_01_02, REVERB_01_30, REVERB_01_01)
 DELAYS = (CROSS_DELAY, TEMPO_CROSS_DELAY, TEMPO_DELAY_STEREO, TEMPO_DELAY_MONO, DELAY_LR, DELAY_LCR)
 
 
-def build(sec, b, prefix, t):
+def build(sec, b, prefix, t, rotary_ab=False):
     """A built type's state from its block's parameters (the block is finished here)."""
+    if rotary_ab and t == ROTARY_SPEAKER_1:
+        for n in (*range(1, 10), *range(11, 17)):
+            b[f"{prefix} Parameter {n}"]
+        raw = [b.peek(f"{prefix} Parameter {n}") for n in range(1, 17)]
+        values, out = rotary_speaker_1(raw)
+        _clamped(sec, b.label, out)
+        for idx, name in ((11, "Low Gain"), (13, "High Gain")):
+            if raw[idx] != 64:
+                add(sec, APPROXIMATED, b.label, f"{prefix} Parameter {idx + 1}",
+                    f"EQ {name}: {ROTARY} has no built-in 2-band shelf EQ", raw[idx])
+        b.finish("unused by this type")
+        return rotary_state(values, ROTARY_MODEL_IDS[ROTARY_SPEAKER_1][1])
+    if rotary_ab and t == ROTARY_SPEAKER_2:
+        for n in (*range(1, 9), *range(11, 19)):
+            b[f"{prefix} Parameter {n}"]
+        raw = [b.peek(f"{prefix} Parameter {n}") for n in range(1, 19)]
+        values, out = rotary_speaker_2(raw)
+        _clamped(sec, b.label, out)
+        b.finish("unused by this type")
+        return rotary_state(values, ROTARY_MODEL_IDS[ROTARY_SPEAKER_2][1])
     plugin, mode, read, fn = BUILT[t]
     for n in read:
         b[f"{prefix} Parameter {n}"]
@@ -983,7 +1152,20 @@ def plugin_param(t, n, raw):
     return (moved.pop(), values) if len(moved) == 1 else None
 
 
-def box_params(p, p1, vcm=False):
+# org.oscairn.rotary parameter ranges (min, max, stepped) matching plugin/src/rotary.rs
+ROTARY_PARAM_RANGES = {
+    3: (0.0, 1.0, False), 4: (0.0, 1.0, False), 5: (0.2, 4.0, False), 6: (2.0, 14.0, False),
+    7: (0.05, 40.0, False), 8: (0.05, 40.0, False), 9: (0.1, 2.0, False), 10: (0.5, 13.0, False),
+    11: (0.05, 40.0, False), 12: (0.05, 40.0, False), 13: (200.0, 2000.0, False), 14: (0.0, 1.0, False),
+    15: (0.0, 1.0, False), 16: (0.1, 3.0, False), 17: (0.0, 180.0, False), 18: (0.0, 1.0, False),
+    19: (0.0, 1.0, False), 20: (-60.0, 12.0, False), 21: (0.0, 1.0, False), 24: (0.0, 1.0, True),
+    25: (0.0, 1.0, True), 26: (-120.0, 0.0, False),
+}
+RS1_ROTARY_BOX = {1: 9, 2: 5, 3: 10, 4: 6, 15: 17, 16: 24}
+RS2_ROTARY_BOX = {1: 24, 2: 21, 3: 18, 5: 20, 6: 17, 11: 7, 12: 8, 13: 9, 14: 5, 15: 10, 16: 6, 17: 11, 18: 12}
+
+
+def box_params(p, p1, vcm=False, rotary_ab=False):
     """{controller box destination 1-48 (Insertion A and B Parameter 1-24): (effect name, parameter ID, min, max, stepped,
     stored value) or the reason a box on it is not converted}: the plugin parameter each insertion parameter maps to,
     the stored value as the insertion's state holds it; only the destinations the Part's active boxes have."""
@@ -995,14 +1177,24 @@ def box_params(p, p1, vcm=False):
         t, prefix = v[f"Insertion-{letter} Type"], f"Insertion-{letter}"
         why = (f"Insertion {letter} is off" if not t or not p1.peek(f"Insertion FX {letter} Switch") else
                "Part 1's Insertion B plays the VCM Rotary, not its own type" if vcm and letter == "B" else
-               f"type {type_name(t)} is not built in the effects plugins yet" if t not in BUILT else
+               f"type {type_name(t)} is not built in the effects plugins yet" if not is_built(t, rotary_ab) else
                amp_chain_unbuilt(prefix, v.__getitem__) if t == AMP_CHAIN else None)
-        raw = None if why else [v[f"{prefix} Parameter {n}"] for n in range(1, 17)]
+        nmax = 18 if (rotary_ab and t == ROTARY_SPEAKER_2) else 16
+        raw = None if why else [v[f"{prefix} Parameter {n}"] for n in range(1, nmax + 1)]
+        rotary_values = (rotary_speaker_1(raw)[0] if t == ROTARY_SPEAKER_1 else rotary_speaker_2(raw)[0]) \
+            if not why and rotary_ab and t in (ROTARY_SPEAKER_1, ROTARY_SPEAKER_2) else None
         for n in range(1, 25):
             if INS_PARAM_FIRST[i] + n - 1 not in boxed:
                 continue
             if not why and t == AMP_CHAIN and n in AMP_OPTIONS:
                 out[INS_PARAM_FIRST[i] + n - 1] = f"amp chain: the plugin builds only some {AMP_OPTIONS[n][0]} values"
+                continue
+            if rotary_values is not None:
+                pid = (RS1_ROTARY_BOX if t == ROTARY_SPEAKER_1 else RS2_ROTARY_BOX).get(n)
+                if pid is None:
+                    out[INS_PARAM_FIRST[i] + n - 1] = f"the {display_name(t)} plugin has no parameter for it"
+                else:
+                    out[INS_PARAM_FIRST[i] + n - 1] = (f"Insertion {letter}", pid, *ROTARY_PARAM_RANGES[pid], rotary_values[pid])
                 continue
             found = None if why or n > 16 else plugin_param(t, n, raw)
             if found is None:
@@ -1015,7 +1207,7 @@ def box_params(p, p1, vcm=False):
     return out
 
 
-def part(sec, p, pb, rotary=None):
+def part(sec, p, pb, rotary=None, rotary_ab=False):
     """The Part's Insertion A and B and its Part EQs, in signal order (the insertions in the
     Part's connection order, then the 3-band and 2-band EQs): [(label, state text, display name)]. Insertion
     types the plugins do not build yet are left out and reported."""
@@ -1035,12 +1227,12 @@ def part(sec, p, pb, rotary=None):
                 b.skip(key)
         elif not on:
             b.finish(f"Insertion {letter} is switched off", whole=True)
-        elif t in BUILT and not (why := unbuilt(t, b, f"Insertion-{letter}")):
+        elif is_built(t, rotary_ab) and not (why := unbuilt(t, b, f"Insertion-{letter}")):
             b.skip(f"Insertion-{letter} Type")
-            inserts.append((f"Insertion {letter}", build(sec, b, f"Insertion-{letter}", t), display_name(t)))
+            inserts.append((f"Insertion {letter}", build(sec, b, f"Insertion-{letter}", t, rotary_ab=rotary_ab), display_name(t)))
             side_chain(sec, p3, f"Insertion-{letter} Side Chain Part", t)
         else:
-            b.finish(why if t in BUILT else f"type {type_name(t)} is not built in the effects plugins yet", whole=True)
+            b.finish(why if is_built(t, rotary_ab) else f"type {type_name(t)} is not built in the effects plugins yet", whole=True)
     order = p3["Insertion Connection Type"]  # 0 parallel, 1 A to B, 2 B to A
     if order == 2:
         inserts.reverse()
@@ -1092,7 +1284,7 @@ def return_gain(v):
     return 0.0 if db is None else 10 ** (db / 20)
 
 
-def common(sec, c, c1, c2):
+def common(sec, c, c1, c2, rotary_ab=False):
     """The Performance's effects: {"master": master EQ state or None, "mfx": Master Effect state or
     None, "mfx_name": its display name, "reverb"/"variation": (type, state or None, return gain, pan value) or None}. Blocks are
     read and finished here."""
@@ -1105,11 +1297,11 @@ def common(sec, c, c1, c2):
     meq.finish("the Master EQ is off or flat" if not out["master"] else "")
     mfx = Block(sec, "common.mfx", c["mfx"])
     t = mfx.peek("Master Effect Type")
-    why = unbuilt(t, mfx, "Master Effect") if t in BUILT else f"type {type_name(t)} is not built in the effects plugins yet"
+    why = unbuilt(t, mfx, "Master Effect") if is_built(t, rotary_ab) else f"type {type_name(t)} is not built in the effects plugins yet"
     if c1["Master Effect Switch"] and not why:
         mfx.skip("Master Effect Type")
         mfx.skip("Master Effect Preset Number")
-        out["mfx"], out["mfx_name"] = build(sec, mfx, "Master Effect", t), display_name(t)
+        out["mfx"], out["mfx_name"] = build(sec, mfx, "Master Effect", t, rotary_ab=rotary_ab), display_name(t)
         side_chain(sec, c2, "Master Effect Side Chain Part", t)
         c2.skip("Master Effect Side Chain Part")
     elif c1["Master Effect Switch"]:
@@ -1135,7 +1327,7 @@ def common(sec, c, c1, c2):
         values, clamped = vcm_rotary(raw, t)
         _clamped(sec, rot.label, clamped)
         rot.finish("unused by this type")
-        out["rotary"] = {"state": oscs_state(ROTARY_STATE_VERSION, values), "speed": raw[2], "type": t, "raw": raw}
+        out["rotary"] = {"state": rotary_state(values, ROTARY_MODEL_IDS[t][1]), "speed": raw[2], "type": t, "raw": raw}
     elif c2["VCM Rotary Speaker Switch"]:
         rot.finish(f"type {type_name(t)} is not a VCM Rotary Speaker type", whole=True)
     else:
@@ -1150,11 +1342,11 @@ def common(sec, c, c1, c2):
                 b.skip(key)
             continue
         built = None
-        why = unbuilt(t, b, name) if t in BUILT else f"type {type_name(t)} is not built in the effects plugins yet"
+        why = unbuilt(t, b, name) if is_built(t, rotary_ab) else f"type {type_name(t)} is not built in the effects plugins yet"
         if not why:
             b.skip(f"{name} Type")
             b.skip(f"{name} Preset Number")
-            built = build(sec, b, name, t)
+            built = build(sec, b, name, t, rotary_ab=rotary_ab)
             if t == REV_X_HALL:
                 add(sec, APPROXIMATED, b.label, "Reverb Type", "REV-X Hall as Hall A, a first version whose decay "
                     "is off for some settings (the effects fork's known difference 23)", t)

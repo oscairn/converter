@@ -399,7 +399,12 @@ class Part:
         rounded as the host rounds it. A binary state (the VCM Rotary's) takes its boxes' values at rest."""
         if isinstance(text, bytes):
             from .effects import oscs_patch
-            return oscs_patch(text, self.fx_rest_values.get(effect, {}))
+            patch = dict(self.fx_rest_values.get(effect, {}))
+            for (name, param), (lo, hi, stepped, value, off) in self.fx_rest.items():
+                if name == effect and off:
+                    v = min(hi, max(lo, value + off * (hi - lo)))
+                    patch[param] = float(math.floor(v + 0.5) if stepped else v)
+            return oscs_patch(text, patch)
         for (name, param), (lo, hi, stepped, value, off) in self.fx_rest.items():
             if name == effect and off:
                 v = min(hi, max(lo, value + off * (hi - lo)))

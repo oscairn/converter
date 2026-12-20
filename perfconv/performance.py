@@ -36,6 +36,10 @@ class Plugins:
         """Whether a node may use the plugin: local builds are named whether installed here or not."""
         return True
 
+    def package_version(self, plugin_id):
+        """The bundle/package version holding `plugin_id`, if known (e.g. '0.4.2' for org.oscairn.effects)."""
+        return self.versions.get(effects.PACKAGE_ID) if plugin_id in effects.PACKAGE_PLUGINS else None
+
     def pooled(self, plugin_id):
         """Whether Oscairn wraps this instrument in a pool: unless its build hosts its own sound
         contexts (for a build not read here, oscairn.NATIVE_CONTEXTS says)."""
@@ -152,7 +156,12 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
     perf_arp = arp.common_settings(c1, c2, carp) if arps else None
     for n in range(1, 9):
         c1.skip(f"Assignable Knob{n} Link Switch")  # read with the Super Knob (controls.common)
-    fx = effects.common(common, c, c1, c2) if with_effects else None
+    rotary_ab = False
+    if with_effects:
+        ev = plugins.package_version(effects.ROTARY)
+        if ev is not None and effects._version(ev) >= effects.ROTARY_AB_FROM:
+            rotary_ab = effects.rotary_ab_enabled(plugins.available(effects.ROTARY), ev)
+    fx = effects.common(common, c, c1, c2, rotary_ab=rotary_ab) if with_effects else None
     if fx and not fx["reverb"]:
         c2.skip("Send Variation To Reverb")
     elif fx:
@@ -239,9 +248,13 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
                             (p2["Note Limit Low"], p2["Note Limit High"]), velocities, zone_shift, shift)
         part_id = len(parts) + 1
         chain, origin, node_assets = [], None, []
-        rotary_entry, rotary_why = effects.rotary_part(sec, fx, index, p1, plugins.available(effects.ROTARY)) \
-            if with_effects and fx and fx.get("rotary") and index == 0 else (None, None)
-        fx_params = effects.box_params(p, p1, vcm=bool(rotary_entry)) if with_effects else {}
+        if with_effects and fx and fx.get("rotary") and index == 0:
+            rotary_avail = plugins.available(effects.ROTARY)
+            rotary_ev = plugins.package_version(effects.ROTARY) if rotary_avail else None
+            rotary_entry, rotary_why = effects.rotary_part(sec, fx, index, p1, rotary_avail, effects_version=rotary_ev)
+        else:
+            rotary_entry, rotary_why = None, None
+        fx_params = effects.box_params(p, p1, vcm=bool(rotary_entry), rotary_ab=rotary_ab) if with_effects else {}
         if with_effects:
             fx_params.update(effects.rotary_box_params(fx, index, rotary_why))
         send_map = {dst: (kind, bool(fx[kind][1])) for dst, kind in ((50, "reverb"), (51, "variation")) if fx and fx[kind]}  # boxes on the sends
@@ -458,7 +471,7 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
             fx_nodes = {}
             sends = boxes.sends(sends, send_raw)  # before the controls: their send targets are based on these
             if with_effects:
-                for label, text, ename in effects.part(sec, p, pb, rotary_entry):
+                for label, text, ename in effects.part(sec, p, pb, rotary_entry, rotary_ab=rotary_ab):
                     ekey, eskey = f"node-{len(nodes) + 1}", f"node-{len(snodes) + 1}"
                     fid, role = effects.plugin_of(text), effects.ROLES.get(label)
                     nodes.append(oscairn.effect_node(ekey, unique(ename), fid, plugins.version(fid),
