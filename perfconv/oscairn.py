@@ -1,4 +1,4 @@
-"""Oscairn documents: Performances (format 13), Sounds (format 8) and library archives (format 3).
+"""Oscairn documents: Performances (format 14), Sounds (format 9) and library archives (format 3).
 
 Formats: oscairn/docs/performance-format.md and docs/library-archive.md (RFC 0021, RFC 0006).
 Documents are written compactly, as Oscairn writes them; `info.hash` is computed as Oscairn
@@ -13,8 +13,8 @@ import re
 import shutil
 import zipfile
 
-PERFORMANCE_VERSION = 13
-SOUND_VERSION = 8
+PERFORMANCE_VERSION = 14
+SOUND_VERSION = 9
 LIBRARY_VERSION = 3
 MAJOR = {"root": 0, "scale": [0, 2, 4, 5, 7, 9, 11]}  # a Performance's key, C major by default
 
@@ -198,6 +198,37 @@ class NodeState:
             f.write(self.state if isinstance(self.state, bytes) else self.state.encode())
 
 
+_ITEM_TYPE = re.compile(r"^[a-z0-9-]+(\.[a-z0-9-]+)+$")
+_ITEM_HASH = re.compile(r"^[0-9a-f]{64}$")
+
+
+def item_dependencies(nodes):
+    """Model item dependencies of `nodes` (RFC 0052): optional asset refs with an empty library
+    and `<type ID>:<id>` path (excluding `sample:` and `waveform:`), deduplicated and sorted by
+    (type, id, sha256), at most 4096."""
+    seen = set()
+    for n in nodes:
+        for a in n.get("assets", ()):
+            if not a.get("optional") or a.get("library", "") != "":
+                continue
+            path = a.get("path", "")
+            if ":" not in path:
+                continue
+            item_type, item_id = path.split(":", 1)
+            if item_type in ("sample", "waveform"):
+                continue
+            if (len(item_type) > 128 or not _ITEM_TYPE.match(item_type)
+                    or not item_id or len(item_id.encode("utf-8")) > 64 or "\0" in item_id):
+                raise ValueError(f"invalid model item reference: {path!r}")
+            sha256 = a.get("sha256", "")
+            if not _ITEM_HASH.match(sha256):
+                raise ValueError(f"invalid item sha256: {sha256!r}")
+            seen.add((item_type, item_id, sha256))
+    if len(seen) > 4096:
+        raise ValueError("too many model item dependencies")
+    return {"items": [{"type": t, "id": i, "sha256": h} for t, i, h in sorted(seen)]}
+
+
 def write_item(folder, doc, node_states, document_name):
     """Writes a Performance (document_name performance.json) or Sound (sound.json) folder and
     fills in its content hash. node_states: {node key: NodeState}."""
@@ -207,6 +238,8 @@ def write_item(folder, doc, node_states, document_name):
     nodes = os.path.join(folder, "nodes")
     for key, ns in node_states.items():
         ns.write(os.path.join(nodes, key))
+    if doc.get("format") in ("oscairn.performance", "oscairn.sound"):
+        doc["dependencies"] = item_dependencies(doc.get("nodes", ()))
     doc["info"]["hash"] = content_hash(doc, nodes)
     with open(os.path.join(folder, document_name), "w", encoding="utf-8") as f:
         f.write(_compact(doc) + "\n")
@@ -215,6 +248,7 @@ def write_item(folder, doc, node_states, document_name):
 
 def performance_doc(item_info, tempo, nodes, wires, parts):
     return {"format": "oscairn.performance", "version": PERFORMANCE_VERSION, "info": item_info, "libraries": [],
+            "dependencies": item_dependencies(nodes),
             "transport": {"tempo": tempo, "clockSource": "internal"}, "audioInputs": [],
             "audioOutputs": [{"id": 0, "channels": 2, "flags": 0}], "nodes": nodes, "wires": wires,
             "parts": parts, "mappings": [], "pads": pads(), "key": dict(MAJOR), "master": {"level": 1.0, "pan": 0.0}, "scenes": [], "sceneUntouched": [],
@@ -224,6 +258,7 @@ def performance_doc(item_info, tempo, nodes, wires, parts):
 def sound_doc(item_info, *sound_nodes):
     """A Sound: its nodes, in chain order."""
     return {"format": "oscairn.sound", "version": SOUND_VERSION, "info": item_info, "libraries": [],
+            "dependencies": item_dependencies(sound_nodes),
             "nodes": list(sound_nodes), "wires": [], "part": {"chain": [n["key"] for n in sound_nodes], "splits": []},
             "mappings": [], "controls": [], "assignments": [], "lock": {"plugins": []}}
 
