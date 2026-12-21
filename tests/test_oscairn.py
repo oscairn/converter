@@ -58,14 +58,69 @@ class Documents(unittest.TestCase):
 
     def test_document_shape(self):
         doc = json.load(open(os.path.join(self.write_performance(), "performance.json")))
-        self.assertEqual((doc["format"], doc["version"]), ("oscairn.performance", 13))
+        self.assertEqual((doc["format"], doc["version"]), ("oscairn.performance", 14))
+        self.assertEqual(doc["dependencies"], {"items": []})
+        self.assertEqual(list(doc)[:5], ["format", "version", "info", "libraries", "dependencies"])
         self.assertTrue(all("sound" in n and n["sound"] is None for n in doc["nodes"]))  # no shared instance
         sound = oscairn.sound_doc(oscairn.info("0123456789abcdee", "Lead"), *doc["nodes"])
-        self.assertEqual((sound["format"], sound["version"]), ("oscairn.sound", 8))
+        self.assertEqual((sound["format"], sound["version"]), ("oscairn.sound", 9))
+        self.assertEqual(sound["dependencies"], {"items": []})
+        self.assertEqual(list(sound)[:5], ["format", "version", "info", "libraries", "dependencies"])
         self.assertEqual(doc["master"], {"level": 1.0, "pan": 0.0})
         self.assertEqual(len(doc["pads"]["banks"]), 8)
         self.assertEqual(doc["parts"][0]["input"]["zones"][0]["keys"], [36, 60])
         self.assertEqual(open(os.path.join(self.tmp.name, "P.oscairn/nodes/node-1/state/plugin.id")).read(), "org.oscairn.fm")
+
+    def test_item_dependencies_normalized_and_hashed(self):
+        h1, h2 = "a" * 64, "b" * 64
+        assets = [
+            # ordinary user asset (optional or not): not a model item dependency
+            {"library": "user", "path": "0123456789abcdef/phrase.oarp", "sha256": h1, "optional": True},
+            # draft-4 sample/waveform refs: not model item dependencies
+            {"library": "", "path": "sample:abc123", "sha256": h1, "optional": True},
+            {"library": "", "path": "waveform:def456", "sha256": h1, "optional": True},
+            # non-optional empty-library ref: not a model item dependency
+            {"library": "", "path": "org.oscairn.effects.rotary-model:ignored", "sha256": h1},
+            # model item references, unsorted and with duplicates
+            {"library": "", "path": "org.oscairn.organ.voicing:b3-classic", "sha256": h2, "optional": True},
+            {"library": "", "path": "org.oscairn.effects.rotary-model:yamaha-vcm-classic", "sha256": h1, "optional": True},
+            {"library": "", "path": "org.oscairn.effects.rotary-model:yamaha-vcm-classic", "sha256": h1, "optional": True},
+        ]
+        n = oscairn.node("node-1", "Organ", "org.oscairn.organ", "0.2.3", "/x/oscairn-organ.clap", assets=assets)
+        expected = {"items": [
+            {"type": "org.oscairn.effects.rotary-model", "id": "yamaha-vcm-classic", "sha256": h1},
+            {"type": "org.oscairn.organ.voicing", "id": "b3-classic", "sha256": h2},
+        ]}
+        doc = oscairn.performance_doc(oscairn.info("0123456789abcdef", "Organ"), 120, [n],
+                                      [oscairn.wire("notes", 1, "input", "node-1", False),
+                                       oscairn.wire("audio", 1, "node-1", "output", True)],
+                                      [oscairn.part(1, "Organ", ["node-1"], [oscairn.zone()])])
+        self.assertEqual(doc["dependencies"], expected)
+        sound = oscairn.sound_doc(oscairn.info("0123456789abcdee", "Organ"), n)
+        self.assertEqual(sound["dependencies"], expected)
+        folder = os.path.join(self.tmp.name, "O.oscairn")
+        oscairn.write_item(folder, doc, {"node-1": oscairn.NodeState("org.oscairn.organ", b"state")}, "performance.json")
+        text = open(os.path.join(folder, "performance.json")).read()
+        written = json.loads(text)
+        self.assertEqual(written["dependencies"], expected)
+        a, b = info_span(text)
+        summary = text[:a] + text[b:] + "\n"
+        for rel in ["node-1/snapshot", "node-1/state/plugin.id", "node-1/state/state.clap"]:
+            data = open(os.path.join(folder, "nodes", rel), "rb").read()
+            summary += rel + " " + hashlib.sha256(data).hexdigest() + "\n"
+        self.assertEqual(written["info"]["hash"], hashlib.sha256(summary.encode()).hexdigest())
+
+    def test_item_dependencies_reject_invalid_references(self):
+        good_hash = "0" * 64
+        for bad in (
+            {"library": "", "path": "notdotted:id", "sha256": good_hash, "optional": True},
+            {"library": "", "path": "org.oscairn.model:", "sha256": good_hash, "optional": True},
+            {"library": "", "path": "org.oscairn.model:" + "x" * 65, "sha256": good_hash, "optional": True},
+            {"library": "", "path": "org.oscairn.model:id", "sha256": "ABCDEF" + "0" * 58, "optional": True},
+        ):
+            n = oscairn.node("node-1", "X", "org.oscairn.fm", "0.1.0", "/x/a.clap", assets=[bad])
+            with self.assertRaises(ValueError):
+                oscairn.item_dependencies([n])
 
     def test_pool_snapshot(self):
         d = os.path.join(self.tmp.name, "n")
