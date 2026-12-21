@@ -96,7 +96,7 @@ import math
 import os
 import struct
 
-from . import levels, pfm
+from . import levels, oscairn, pfm
 from .report import APPROXIMATED, DROPPED, Block, add
 
 PLUGIN_FILE = "oscairn-effects.clap"
@@ -106,19 +106,19 @@ DYNAMICS = "org.oscairn.effects.dynamics"
 REVERB = "org.oscairn.effects.reverb"
 TREMOLO_ROTARY = "org.oscairn.effects.tremolo-rotary"
 CHORUS = "org.oscairn.effects.chorus"
-# The chorus plugin's own version series the converter writes (its descriptor says 0.3.0, in bundle package 0.4.1).
+# The chorus plugin's own version series the converter writes (its descriptor says 0.3.1, in bundle package 0.4.5).
 # On the next bundle: if the plugin's own version moves out of this series, change this constant (performance.SUPPORTED
 # and the test repository's packages in tests/make_repository.sh follow it by hand); nothing else names it.
 CHORUS_SERIES = "0.3"
 AMP_CHAIN_PLUGIN = "org.oscairn.effects.amp-chain"
-# The amp chain plugin's own version series (its descriptor says 0.3.0, in bundle package 0.4.1). On the next bundle: if its
+# The amp chain plugin's own version series (its descriptor says 0.3.1, in bundle package 0.4.5). On the next bundle: if its
 # version moves out of this series, change this constant (performance.SUPPORTED and tests/make_repository.sh follow by hand).
 AMP_CHAIN_SERIES = "0.3"
 AMP_CHAIN_A_MODE = 1
 FIVE_BAND, TWO_BAND, THREE_BAND, MASTER_EQ = 1, 2, 3, 4  # the EQ plugin's modes
 TEMPO_CROSS, CROSS, TEMPO_STEREO, LR, LCR, TEMPO_MONO = 1, 2, 3, 4, 5, 6  # the delay plugin's modes
 CIRCUIT_COMPRESSOR, COMPRESSOR_A_MODE = 1, 2  # the dynamics plugin's modes
-# The dynamics plugin's own version series the converter writes (its descriptor says 0.4.0, in bundle package 0.4.1).
+# The dynamics plugin's own version series the converter writes (its descriptor says 0.4.1, in bundle package 0.4.5).
 # On the next bundle: if its version moves out of this series, change this constant (performance.SUPPORTED
 # and the test repository's packages in tests/make_repository.sh follow it by hand); nothing else names it.
 DYNAMICS_SERIES = "0.4"
@@ -154,12 +154,25 @@ REVERB_01_21 = 0x01 * 128 + 0x21  # HD Plate
 REVERB_01_02 = 0x01 * 128 + 0x02  # Hall B
 REVERB_01_30 = 0x01 * 128 + 0x30  # Stage A
 ROTARY = "org.oscairn.rotary"  # Oscairn Rotary (oscairn/effects): its own plugin, the SDK's binary state
-ROTARY_SERIES = "0.1"
+ROTARY_SERIES = "0.2"
 ROTARY_STATE_VERSION = 4
+MODE_PARAM_ID = 1  # legacy Mode parameter id (hidden from effects 0.5.0)
+TYPE_PARAM_ID = 2  # Effect Type parameter id (0-based stepped selector, effects >= 0.5.0)
+MODE_STATE_VERSION = 2  # ModeFx state version 2 with MDL2 model body (effects >= 0.5.0)
 PACKAGE_ID = "org.oscairn.effects"
 PACKAGE_PLUGINS = frozenset({EQ, DELAY, DYNAMICS, REVERB, TREMOLO_ROTARY, CHORUS, AMP_CHAIN_PLUGIN, ROTARY})
 ROTARY_VCM_FROM = (0, 4, 1)  # org.oscairn.effects 0.4.1 bundles org.oscairn.rotary with the Yamaha VCM models
 ROTARY_AB_FROM = (0, 4, 2)  # org.oscairn.effects 0.4.2 adds Yamaha Rotary Speaker 1 and 2 models (06 20, 06 30)
+ROTARY_MODEL_ITEMS_FROM = (0, 4, 5)  # org.oscairn.effects 0.4.5 ships RFC 0052 rotary-model items (org.oscairn.rotary 0.2.1)
+MODE_MODELS_FROM = (0, 5, 0)  # org.oscairn.effects 0.5.0 splits Mode -> Type + Model (MDL2, RFC 0052 item types)
+ROTARY_MODEL_ITEM_TYPE = "org.oscairn.effects.rotary-model"
+REVERB_MODEL_ITEM_TYPE = "org.oscairn.effects.reverb-model"
+DELAY_MODEL_ITEM_TYPE = "org.oscairn.effects.delay-model"
+EQ_MODEL_ITEM_TYPE = "org.oscairn.effects.eq-model"
+DYNAMICS_MODEL_ITEM_TYPE = "org.oscairn.effects.dynamics-model"
+TREMOLO_MODEL_ITEM_TYPE = "org.oscairn.effects.tremolo-model"
+CHORUS_MODEL_ITEM_TYPE = "org.oscairn.effects.chorus-model"
+AMP_MODEL_ITEM_TYPE = "org.oscairn.effects.amp-model"
 VCM_ROTARY_TYPES = {0x06 * 128 + 0x40: "Classic", 0x06 * 128 + 0x41: "Overdrive", 0x06 * 128 + 0x42: "Studio"}
 VCM_MODELS = {0x06 * 128 + 0x40: 3, 0x06 * 128 + 0x41: 4, 0x06 * 128 + 0x42: 2}  # the rotary's Yamaha VCM model per type
 ROTARY_MODEL_IDS = {
@@ -169,6 +182,81 @@ ROTARY_MODEL_IDS = {
     ROTARY_SPEAKER_1: (5, "org.oscairn.rotary.yamaha-rotary-speaker-1"),
     ROTARY_SPEAKER_2: (6, "org.oscairn.rotary.yamaha-rotary-speaker-2"),
 }
+ROTARY_MODEL_SHAS = {
+    "org.oscairn.rotary.yamaha-vcm-studio": "ee722605b8fb58897912b8efbdf970356f47f7a5e50e5288792adf7beeb92ab8",
+    "org.oscairn.rotary.yamaha-vcm-classic": "7aa600acc4a939e5cf07dc864563be6fe9da1e88b136609a5b33ff793087248c",
+    "org.oscairn.rotary.yamaha-vcm-overdrive": "affb6693960564a25c66a70586f3475be5864c32f996871f8fbe8e653bcef160",
+    "org.oscairn.rotary.yamaha-rotary-speaker-1": "4ce9470fa2f174a9cde8a0b04117c9f58ec7d53c312f42a43e40c93ffdb28acd",
+    "org.oscairn.rotary.yamaha-rotary-speaker-2": "86d23178763046cc8cfa03f3e924e40c1c5d37db0443f50f815b7db53fa6832c",
+}
+# Legacy (plugin_id, mode) -> (effect_type, model_id, item_type, picker_id, sha256) matching oscairn/effects plugin/src/modes.rs.
+MODE_MODELS = {
+    # Reverb: Types 0 Hall, 1 Room, 2 Plate
+    (REVERB, HALL_A): (0, "org.oscairn.reverb.yamaha-rev-x-hall", REVERB_MODEL_ITEM_TYPE, "model",
+                       "038a9f15073c0905e8ea364ddd8f1f970760be4fa03f17447c660b45d352c231"),
+    (REVERB, HALL_B): (0, "org.oscairn.reverb.yamaha-spx-hall", REVERB_MODEL_ITEM_TYPE, "model",
+                       "591e30fdafd6a18171f11be2c630174e742524b35d169f0da8b54d3cacff19e8"),
+    (REVERB, STAGE_A): (0, "org.oscairn.reverb.yamaha-spx-stage", REVERB_MODEL_ITEM_TYPE, "model",
+                        "ed58a9cc21a98c94fc4ae6b33b2c1cbe0b4433ee500a524578dfd17894f215fa"),
+    (REVERB, HALL_C): (0, "org.oscairn.reverb.yamaha-r3-hall", REVERB_MODEL_ITEM_TYPE, "model",
+                       "76d424141cdf74510eca6f6a4908b8ea42cc7e9354a2c675d2df7c78cfb0bdf6"),
+    (REVERB, HD_HALL): (0, "org.oscairn.reverb.yamaha-hd-hall", REVERB_MODEL_ITEM_TYPE, "model",
+                        "b8688a8c5ef0b4e32f229821d64bbec6a022deaecf233e391b87d61bbedb45e8"),
+    (REVERB, HD_ROOM): (1, "org.oscairn.reverb.yamaha-hd-room", REVERB_MODEL_ITEM_TYPE, "model",
+                        "a02af46d1e692f7b2e97668acab5aaaa51614b1f91573f3a3acbde6357c979ed"),
+    (REVERB, HD_PLATE): (2, "org.oscairn.reverb.yamaha-hd-plate", REVERB_MODEL_ITEM_TYPE, "model",
+                         "84cdb538b6ab9a0b58a12b85941d0372904d5fec1f3c7dd170468fbad15bafbf"),
+    # Delay: Types 0 Cross Delay, 1 Stereo Delay, 2 LCR Delay, 3 Mono Delay
+    (DELAY, TEMPO_CROSS): (0, "org.oscairn.delay.yamaha-tempo-cross-delay", DELAY_MODEL_ITEM_TYPE, "model",
+                           "032a0b24ffd7f7ecfa573d4b1d93872b1f73f1c44536afd129c104c7782b2a8d"),
+    (DELAY, CROSS): (0, "org.oscairn.delay.yamaha-cross-delay", DELAY_MODEL_ITEM_TYPE, "model",
+                     "3a10ff9ce2d2d6aa5937855dde182e8af2387f74a4d7fce37028c8b0526ca6dc"),
+    (DELAY, TEMPO_STEREO): (1, "org.oscairn.delay.yamaha-tempo-delay-stereo", DELAY_MODEL_ITEM_TYPE, "model",
+                            "1d71c19bf0e2f51c3c466c0de1d559043f48644cb8745ae33b6cc83596c5cedb"),
+    (DELAY, LR): (1, "org.oscairn.delay.yamaha-delay-lr", DELAY_MODEL_ITEM_TYPE, "model",
+                  "2f7ef2fdc95d78e353dc1602041f0c38e27ecd07c1f9579d58d85d328d235fb3"),
+    (DELAY, LCR): (2, "org.oscairn.delay.yamaha-delay-lcr", DELAY_MODEL_ITEM_TYPE, "model",
+                   "7db3f5460032913926affacee5c237e2218fa221c1cf35e8590f4d19e09dcda3"),
+    (DELAY, TEMPO_MONO): (3, "org.oscairn.delay.yamaha-tempo-delay-mono", DELAY_MODEL_ITEM_TYPE, "model",
+                          "2105fdc90c3055bb670da5fec6e04d8441a9ebe38570f176a9c1e8cd21d7f0c5"),
+    # EQ: Type 0 Parametric EQ
+    (EQ, FIVE_BAND): (0, "org.oscairn.eq.yamaha-vcm-eq-501", EQ_MODEL_ITEM_TYPE, "model",
+                      "fb48aa5cd8c0af715bac1d26aa8f6e580392fddfc9f37710494acfe9a8b8087d"),
+    (EQ, TWO_BAND): (0, "org.oscairn.eq.yamaha-2-band-eq", EQ_MODEL_ITEM_TYPE, "model",
+                     "0e829bed1d297defd6acd6a8b5d007295dc222375b328c6d346f66dd48cbdd4d"),
+    (EQ, THREE_BAND): (0, "org.oscairn.eq.yamaha-3-band-eq", EQ_MODEL_ITEM_TYPE, "model",
+                       "f576de49cf1622a89090783b13e876c0661661c2002f09917934df88da1eb7bb"),
+    (EQ, MASTER_EQ): (0, "org.oscairn.eq.yamaha-5-band-eq", EQ_MODEL_ITEM_TYPE, "model",
+                      "6918e2c8e207e8a9924e838de9a67bccb1abe0cd6b5ab31392338509ee52e5ce"),
+    # Dynamics: Type 0 Compressor
+    (DYNAMICS, CIRCUIT_COMPRESSOR): (0, "org.oscairn.dynamics.yamaha-vcm-compressor-376", DYNAMICS_MODEL_ITEM_TYPE, "model",
+                                     "f3e2369292e0fd2beb481f68869622e7171448e3deb5ee5ca26d8a2986876572"),
+    (DYNAMICS, COMPRESSOR_A_MODE): (0, "org.oscairn.dynamics.yamaha-classic-compressor", DYNAMICS_MODEL_ITEM_TYPE, "model",
+                                    "21e685c9451446456ddb8fa2fcdc0b873884940d60b2fbf60b506553e1b30b19"),
+    # Tremolo & Rotary: Types 0 Rotary (picker "rotary"), 1 Auto Pan, 2 Tremolo (picker "tremolo")
+    (TREMOLO_ROTARY, ROTARY_A): (0, "org.oscairn.rotary.yamaha-rotary-speaker-1", ROTARY_MODEL_ITEM_TYPE, "rotary",
+                                 "4ce9470fa2f174a9cde8a0b04117c9f58ec7d53c312f42a43e40c93ffdb28acd"),
+    (TREMOLO_ROTARY, AUTO_PAN_MODE): (1, "org.oscairn.tremolo.yamaha-auto-pan", TREMOLO_MODEL_ITEM_TYPE, "tremolo",
+                                      "0e9e972e87e417cd573e858a0de4129ad7de849b7b0062395ef3a93fbe05d2c8"),
+    (TREMOLO_ROTARY, TREMOLO_MODE): (2, "org.oscairn.tremolo.yamaha-tremolo", TREMOLO_MODEL_ITEM_TYPE, "tremolo",
+                                     "5101b7f43f04013ff49095a9e8411b31fee7cdffa166fbaad320b4d0cf3c5961"),
+    # Chorus: Types 0 Chorus, 1 Dual Modulator, 2 Detune
+    (CHORUS, CHORUS_A_MODE): (0, "org.oscairn.chorus.yamaha-g-chorus", CHORUS_MODEL_ITEM_TYPE, "model",
+                              "82fdeb28f6822e3e62aae6d6bb180e6dee0d9764d2d2cf2b80a49c770cd45d81"),
+    (CHORUS, CHORUS_B_MODE): (0, "org.oscairn.chorus.yamaha-spx-chorus", CHORUS_MODEL_ITEM_TYPE, "model",
+                              "42801c6353d336550cded897fc54af954511b20ad5ce8e9eebe730f987982b3c"),
+    (CHORUS, DUAL_MODULATOR_MODE): (1, "org.oscairn.chorus.yamaha-2-modulator", CHORUS_MODEL_ITEM_TYPE, "model",
+                                    "23a5dc21af09f8b17da52dd687ed5073ad016dc16f543958ae74558e3d6c0655"),
+    (CHORUS, CHORUS_C_MODE): (0, "org.oscairn.chorus.yamaha-symphonic", CHORUS_MODEL_ITEM_TYPE, "model",
+                              "fccfcd63db3214a3e663dc27181632a41e91c4fe1b500b668c213df70a1cdd31"),
+    (CHORUS, ENSEMBLE_DETUNE_MODE): (2, "org.oscairn.chorus.yamaha-ensemble-detune", CHORUS_MODEL_ITEM_TYPE, "model",
+                                     "ba2f018d711ff292133f1cad8e0145065e5b65935df6ed484edc08f6d038c362"),
+    # Amp Chain: Type 0 Amp
+    (AMP_CHAIN_PLUGIN, AMP_CHAIN_A_MODE): (0, "org.oscairn.amp.yamaha-multi-fx", AMP_MODEL_ITEM_TYPE, "model",
+                                           "81bb696fd16ef47850e73a40683d998f0f331b53cab87cc0d6a5dc15ae7835c7"),
+}
+_MODE_MODEL_INFO = {model_id: (plugin_id, effect_type, item_type, picker_id, sha256)
+                    for (plugin_id, _), (effect_type, model_id, item_type, picker_id, sha256) in MODE_MODELS.items()}
 VCM_SPEED_CONTROL_DEST = 379  # controller box destination VCM Rotary Parameter 3 (377-400: parameters 1-24, Part 1 only)
 VCM_NOISE_OFF = -120.0  # the rotary's Noise at which it is off (dB)
 
@@ -193,6 +281,17 @@ def rotary_ab_enabled(available, effects_version=None):
     return bool(available) and effects_version is not None and _version(effects_version) >= ROTARY_AB_FROM
 
 
+def rotary_model_items_enabled(rotary_version=None, effects_version=None):
+    """Whether org.oscairn.rotary uses RFC 0052 model items (>= 0.2.0, or org.oscairn.effects >= 0.4.5)."""
+    return ((effects_version is not None and _version(effects_version) >= ROTARY_MODEL_ITEMS_FROM)
+            or (rotary_version is not None and _version(rotary_version) >= (0, 2, 0)))
+
+
+def mode_models_enabled(effects_version=None):
+    """Whether mode-based effects plugins use Type + Model (OSCS v2 MDL2, org.oscairn.effects >= 0.5.0)."""
+    return effects_version is not None and _version(effects_version) >= MODE_MODELS_FROM
+
+
 def is_built(t, rotary_ab=False):
     """Whether effect type `t` can be built given `rotary_ab` (>= 0.4.2)."""
     return t in BUILT or (rotary_ab and t == ROTARY_SPEAKER_2)
@@ -204,9 +303,75 @@ ROLES = {"Insertion A": "insertion-a", "Insertion B": "insertion-b", "3-band EQ"
          "VCM Rotary": "insertion-b"}  # the VCM Rotary takes Part 1's Insertion B slot (measured)
 
 
+def decode_oscs_body(state_bytes):
+    """Trailing body bytes of an OSCS binary state, or b'' if not an OSCS state."""
+    if not isinstance(state_bytes, bytes) or len(state_bytes) < 17 or state_bytes[:4] != b"OSCS":
+        return b""
+    _, n = struct.unpack_from("<II", state_bytes, 5)
+    off = 13 + 12 * n
+    if off + 4 > len(state_bytes):
+        return b""
+    body_len = struct.unpack_from("<I", state_bytes, off)[0]
+    return state_bytes[off + 4: off + 4 + body_len]
+
+
+def decode_rotary_model_body(body):
+    """Decode a rotary MDL1 body -> model_id, or None."""
+    if len(body) < 6 or body[:4] != b"MDL1":
+        return None
+    n = struct.unpack_from("<H", body, 4)[0]
+    if len(body) < 6 + n:
+        return None
+    return body[6: 6 + n].decode("utf-8")
+
+
+def decode_mode_model_body(body):
+    """Decode a ModeFx MDL2 body -> (effect_type, model_id, sha256), or None."""
+    if len(body) < 12 or body[:4] != b"MDL2":
+        return None
+    effect_type, id_len = struct.unpack_from("<IH", body, 4)
+    id_end = 10 + id_len
+    if id_end + 2 > len(body):
+        return None
+    model_id = body[10:id_end].decode("utf-8")
+    sha_len = struct.unpack_from("<H", body, id_end)[0]
+    sha_end = id_end + 2 + sha_len
+    if sha_end != len(body):
+        return None
+    sha256 = body[id_end + 2:sha_end].decode("utf-8")
+    return effect_type, model_id, sha256
+
+
 def plugin_of(text):
-    """The plugin a state is for (its first line names it; the rotary's binary state is the rotary's)."""
-    return ROTARY if isinstance(text, bytes) else text.split("\n", 1)[0].split()[1]
+    """The plugin a state is for (its first line names it; OSCS MDL2 names its mode plugin; OSCS MDL1 is the rotary's)."""
+    if isinstance(text, bytes):
+        body = decode_oscs_body(text)
+        decoded = decode_mode_model_body(body)
+        if decoded is not None:
+            _, model_id, _ = decoded
+            return _MODE_MODEL_INFO[model_id][0]
+        return ROTARY
+    return text.split("\n", 1)[0].split()[1]
+
+
+def node_model_refs(state_data, plugin_version=None, effects_version=None):
+    """RFC 0052 `(assets, item_choices)` for an effect node whose state is `state_data`."""
+    if not isinstance(state_data, bytes):
+        return [], []
+    body = decode_oscs_body(state_data)
+    rotary_id = decode_rotary_model_body(body)
+    if rotary_id is not None:
+        if rotary_model_items_enabled(plugin_version, effects_version) and rotary_id in ROTARY_MODEL_SHAS:
+            return [oscairn.model_asset(ROTARY_MODEL_ITEM_TYPE, rotary_id, ROTARY_MODEL_SHAS[rotary_id])], []
+        return [], []
+    mode_choice = decode_mode_model_body(body)
+    if mode_choice is not None:
+        effect_type, model_id, sha256 = mode_choice
+        _, _, item_type, picker_id, default_sha = _MODE_MODEL_INFO[model_id]
+        sha = sha256 or default_sha
+        return ([oscairn.model_asset(item_type, model_id, sha)],
+                [{"picker": picker_id, "value": effect_type, "type": item_type, "id": model_id, "sha256": sha}])
+    return [], []
 
 
 def rotary_part(sec, fx, index, p1, available, effects_version=None):
@@ -256,8 +421,21 @@ def rotary_box_params(fx, index, why):
     return out
 
 
-def state(plugin_id, mode, values):
-    """The plugin's state: its mode and that mode's parameters in order."""
+def mode_model_body(effect_type, model_id, sha256=""):
+    """State v2 body for mode-based effects plugins: MDL2 + u32 effect_type + u16 id_len + id + u16 sha_len + sha."""
+    raw_id = model_id.encode("utf-8")
+    raw_sha = sha256.encode("utf-8")
+    return b"MDL2" + struct.pack("<IH", effect_type, len(raw_id)) + raw_id + struct.pack("<H", len(raw_sha)) + raw_sha
+
+
+def state(plugin_id, mode, values, mode_models=False):
+    """The plugin's state: legacy text state (< 0.5.0) or OSCS v2 with Type (id 2) + MDL2 model body (>= 0.5.0)."""
+    if mode_models:
+        effect_type, model_id, _, _, sha256 = MODE_MODELS[(plugin_id, mode)]
+        params = {MODE_PARAM_ID: mode, TYPE_PARAM_ID: effect_type}
+        for i, v in enumerate(values):
+            params[mode << 8 | i] = v
+        return oscs_state(MODE_STATE_VERSION, params, mode_model_body(effect_type, model_id, sha256))
     lines = [f"oscairn-effects-1 {plugin_id}", f"1={mode}"]
     lines += [f"{mode << 8 | i}={float(v)!r}" for i, v in enumerate(values)]
     return "\n".join(lines) + "\n"
@@ -952,7 +1130,7 @@ TANK_REVERBS = (REVERB_01_02, REVERB_01_30, REVERB_01_01)
 DELAYS = (CROSS_DELAY, TEMPO_CROSS_DELAY, TEMPO_DELAY_STEREO, TEMPO_DELAY_MONO, DELAY_LR, DELAY_LCR)
 
 
-def build(sec, b, prefix, t, rotary_ab=False):
+def build(sec, b, prefix, t, rotary_ab=False, mode_models=False):
     """A built type's state from its block's parameters (the block is finished here)."""
     if rotary_ab and t == ROTARY_SPEAKER_1:
         for n in (*range(1, 10), *range(11, 17)):
@@ -1002,7 +1180,7 @@ def build(sec, b, prefix, t, rotary_ab=False):
         add(sec, APPROXIMATED, b.label, f"{prefix} Parameter 10", "the Dry/Wet is carried with the delays' law, not measured "
             "on these reverb types (the effects fork's Mix)", raw[9])
     b.finish("unused by this type")
-    return state(plugin, mode, values)
+    return state(plugin, mode, values, mode_models=mode_models)
 
 
 # Part 2-band EQ
@@ -1207,9 +1385,9 @@ def box_params(p, p1, vcm=False, rotary_ab=False):
     return out
 
 
-def part(sec, p, pb, rotary=None, rotary_ab=False):
+def part(sec, p, pb, rotary=None, rotary_ab=False, mode_models=False):
     """The Part's Insertion A and B and its Part EQs, in signal order (the insertions in the
-    Part's connection order, then the 3-band and 2-band EQs): [(label, state text, display name)]. Insertion
+    Part's connection order, then the 3-band and 2-band EQs): [(label, state, display name)]. Insertion
     types the plugins do not build yet are left out and reported."""
     p1, p3 = pb["p1"], pb["p3"]
     inserts = []
@@ -1229,7 +1407,7 @@ def part(sec, p, pb, rotary=None, rotary_ab=False):
             b.finish(f"Insertion {letter} is switched off", whole=True)
         elif is_built(t, rotary_ab) and not (why := unbuilt(t, b, f"Insertion-{letter}")):
             b.skip(f"Insertion-{letter} Type")
-            inserts.append((f"Insertion {letter}", build(sec, b, f"Insertion-{letter}", t, rotary_ab=rotary_ab), display_name(t)))
+            inserts.append((f"Insertion {letter}", build(sec, b, f"Insertion-{letter}", t, rotary_ab=rotary_ab, mode_models=mode_models), display_name(t)))
             side_chain(sec, p3, f"Insertion-{letter} Side Chain Part", t)
         else:
             b.finish(why if is_built(t, rotary_ab) else f"type {type_name(t)} is not built in the effects plugins yet", whole=True)
@@ -1251,7 +1429,7 @@ def part(sec, p, pb, rotary=None, rotary_ab=False):
     if any(p3.peek(k) != 64 for k in THREE_BAND_KEYS if "Gain" in k):
         values, out = three_band(*(p3[k] for k in THREE_BAND_KEYS))
         _clamped(sec, "part.p3", out)
-        chain.append(("3-band EQ", state(EQ, THREE_BAND, values), "3-band EQ"))
+        chain.append(("3-band EQ", state(EQ, THREE_BAND, values, mode_models=mode_models), "3-band EQ"))
     else:
         for k in THREE_BAND_KEYS:
             p3.skip(k)  # flat: transparent
@@ -1260,7 +1438,7 @@ def part(sec, p, pb, rotary=None, rotary_ab=False):
         values, out = two_band(*([p3[f"2-band EQ {b} {what}"] for b in (1, 2)] for what in ("Type", "Frequency", "Gain", "Q")),
                                p3["2-band EQ Output Level"])
         _clamped(sec, "part.p3", out)
-        chain.append(("2-band EQ", state(EQ, TWO_BAND, values), "2-band EQ"))
+        chain.append(("2-band EQ", state(EQ, TWO_BAND, values, mode_models=mode_models), "2-band EQ"))
     else:
         for k in TWO_BAND_KEYS:
             p3.skip(k)
@@ -1284,7 +1462,7 @@ def return_gain(v):
     return 0.0 if db is None else 10 ** (db / 20)
 
 
-def common(sec, c, c1, c2, rotary_ab=False):
+def common(sec, c, c1, c2, rotary_ab=False, mode_models=False):
     """The Performance's effects: {"master": master EQ state or None, "mfx": Master Effect state or
     None, "mfx_name": its display name, "reverb"/"variation": (type, state or None, return gain, pan value) or None}. Blocks are
     read and finished here."""
@@ -1293,7 +1471,7 @@ def common(sec, c, c1, c2, rotary_ab=False):
     if c1["Master EQ Switch"] and any(meq.peek(k[0]) != 64 for k in MASTER_KEYS):
         values, clamped = master_eq([(meq[g], meq[f], meq[q], meq[s] if s else None) for g, f, q, s in MASTER_KEYS])
         _clamped(sec, "common.meq", clamped)
-        out["master"] = state(EQ, MASTER_EQ, values)
+        out["master"] = state(EQ, MASTER_EQ, values, mode_models=mode_models)
     meq.finish("the Master EQ is off or flat" if not out["master"] else "")
     mfx = Block(sec, "common.mfx", c["mfx"])
     t = mfx.peek("Master Effect Type")
@@ -1301,7 +1479,7 @@ def common(sec, c, c1, c2, rotary_ab=False):
     if c1["Master Effect Switch"] and not why:
         mfx.skip("Master Effect Type")
         mfx.skip("Master Effect Preset Number")
-        out["mfx"], out["mfx_name"] = build(sec, mfx, "Master Effect", t, rotary_ab=rotary_ab), display_name(t)
+        out["mfx"], out["mfx_name"] = build(sec, mfx, "Master Effect", t, rotary_ab=rotary_ab, mode_models=mode_models), display_name(t)
         side_chain(sec, c2, "Master Effect Side Chain Part", t)
         c2.skip("Master Effect Side Chain Part")
     elif c1["Master Effect Switch"]:
@@ -1346,7 +1524,7 @@ def common(sec, c, c1, c2, rotary_ab=False):
         if not why:
             b.skip(f"{name} Type")
             b.skip(f"{name} Preset Number")
-            built = build(sec, b, name, t, rotary_ab=rotary_ab)
+            built = build(sec, b, name, t, rotary_ab=rotary_ab, mode_models=mode_models)
             if t == REV_X_HALL:
                 add(sec, APPROXIMATED, b.label, "Reverb Type", "REV-X Hall as Hall A, a first version whose decay "
                     "is off for some settings (the effects fork's known difference 23)", t)

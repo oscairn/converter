@@ -286,10 +286,12 @@ class Choice(Base):
         blob = base64.b64decode(shell[67])
         self.assertEqual((blob[:4], struct.unpack_from("<H", blob, 4)[0]), (b"OSMP", 1))  # sound format 1 is the only one
         node = doc["nodes"][0]
-        self.assertEqual(node["assets"], [])  # the plugin reports its dependencies, sample:<id> and waveform:<id>
+        # sample:<id> and waveform:<id> are reported by the plugin; >= 0.12.0 emits the RFC 0052 model item ref
+        self.assertEqual(node["assets"], [oscairn.model_asset(pcm.MODEL_ITEM_TYPE, pcm.MODEL_AWM2, pcm.MODEL_AWM2_SHA256)])
+        self.assertEqual(doc["dependencies"], {"items": [{"type": pcm.MODEL_ITEM_TYPE, "id": pcm.MODEL_AWM2, "sha256": pcm.MODEL_AWM2_SHA256}]})
         self.assertEqual([re.fullmatch(r"(Samples/[0-9a-f]{64}\.osp|Waveforms/[0-9a-f]{64}\.owf)", a) is not None for a in assets], [True] * 3)
         self.assertEqual([a.split("/")[0] for a in assets], ["Samples", "Samples", "Waveforms"])
-        self.assertEqual(node["plugin"]["version"], "0.11.3")
+        self.assertEqual(node["plugin"]["version"], "0.12.0")
 
     def test_too_many_layers_on_a_note_drop_elements_until_the_engine_takes_the_sound(self):
         p = fx.part(0, "Keys", elements=12)
@@ -803,7 +805,8 @@ class Archive(Base):
             self.assertEqual([n.split("/")[0] for n in names[1:4]], ["Samples", "Samples", "Waveforms"])
             self.assertEqual(json.loads(z.read("library.json"))["files"].keys(), set(names[1:]))
             doc = json.loads(next(z.read(n) for n in names if n.endswith("performance.json")))
-        self.assertEqual([n["assets"] for n in doc["nodes"] if n["plugin"]["id"] == pcm.PLUGIN_ID], [[]])
+        self.assertEqual([n["assets"] for n in doc["nodes"] if n["plugin"]["id"] == pcm.PLUGIN_ID],
+                         [[oscairn.model_asset(pcm.MODEL_ITEM_TYPE, pcm.MODEL_AWM2, pcm.MODEL_AWM2_SHA256)]])
 
 
 @unittest.skipUnless(os.environ.get("PCBENCH") and os.environ.get("SAMPLEPACK"), "PCBENCH (the engine's pcbench) and SAMPLEPACK are not set")

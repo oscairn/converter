@@ -42,10 +42,13 @@ HEADER6, SNAPSHOT6 = "oscairn-sampler-state 6", "oscairn-sampler-contexts/6"  # 
 HEADER, SNAPSHOT = "oscairn-sampler-state 4", "oscairn-sampler-contexts/4"
 HEADER3, SNAPSHOT3 = "oscairn-sampler-state 3", "oscairn-sampler-contexts/3"  # 0.9.15 and before: no element levels
 MODELS_FROM = (0, 10, 3)  # the first Sampler release with models (asset-based models)
+MODEL_ITEMS_FROM = (0, 12, 0)  # the first Sampler release with RFC 0052 library-item models (org.oscairn.sampler.yamaha)
 V0_11_FROM = (0, 11, 0)  # the first Sampler release with drum kits, detune, pan_scaling, fine_keyfollow, key_assign, part_aeg_* offsets
 V0_11_2_FROM = (0, 11, 2)  # the first Sampler release with controller boxes 17-32 (box17..32_*, box_sw17..32)
 V0_11_3_FROM = (0, 11, 3)  # the first Sampler release with tuning_scale/root, el_pan_sw, key_box1..4, key_box_sw1..4, full bend range
-MODEL_AWM2 = "org.oscairn.sampler.yamaha-awm2"  # the Yamaha AWM2 model ID (Models/*.json)
+MODEL_ITEM_TYPE = "org.oscairn.sampler.model"
+MODEL_AWM2 = "org.oscairn.sampler.yamaha-awm2"  # the Yamaha AWM2 model ID (Models/*.osampler-model)
+MODEL_AWM2_SHA256 = "3203fdce8476b80b08a7846ee15c1a17baf341ba44205419c63f74868de417be"
 PART_COUNT_0_10 = 185  # part parameters before 0.11.0 (0..184, ending with drum_kit)
 ELEMENT_COUNT_0_10 = 144  # element parameters before 0.11.0 (0..143, ending with key_output)
 PART_COUNT_0_11 = 186  # part parameters in 0.11.0-0.11.1 (0..185, ending with detune)
@@ -668,6 +671,11 @@ def _models(version):
     """Whether a Sampler of this version has models, so the sound names its model (the Yamaha AWM2 one: these are AWM2
     Parts); an older Sampler reads no model token, and the sound is what it played before."""
     return _version(version) >= MODELS_FROM
+
+
+def model_assets(version):
+    """RFC 0052 model item asset reference(s) for a Sampler node of `version` (>= 0.12.0)."""
+    return [oscairn.model_asset(MODEL_ITEM_TYPE, MODEL_AWM2, MODEL_AWM2_SHA256)] if _version(version) >= MODEL_ITEMS_FROM else []
 
 
 def _patch(snd, precision, ribbon, version):

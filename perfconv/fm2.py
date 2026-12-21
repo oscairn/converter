@@ -17,7 +17,7 @@ import shutil
 import subprocess
 import tempfile
 
-from . import controls, fmx, pcm, pfm
+from . import controls, fmx, oscairn, pcm, pfm
 from .report import APPROXIMATED, Block, DROPPED, add
 
 PLUGIN_ID = "org.oscairn.fm"
@@ -25,7 +25,10 @@ PLUGIN_FILE = "oscairn-fm.clap"
 STATE_HEADER, SOUND_HEADER = "fm-state 1", "fm-sound/1"
 MODELS_FROM = (0, 6, 10)  # the first FM release with models (asset-based models)
 KEY_BOXES_FROM = (0, 6, 12)  # the first FM release with key controller sets 1-4 (ids 600-627)
-MODEL_FM_X = "org.oscairn.fm.yamaha-fm-x"  # the Yamaha FM-X model ID (Models/*.json)
+MODEL_ITEMS_FROM = (0, 6, 13)  # the first FM release with RFC 0052 library-item models (org.oscairn.fm.yamaha)
+MODEL_ITEM_TYPE = "org.oscairn.fm.model"
+MODEL_FM_X = "org.oscairn.fm.yamaha-fm-x"  # the Yamaha FM-X model ID (Models/*.ofm-model)
+MODEL_FM_X_SHA256 = "4795fe04c63d8ecc7977346340d45935607fc715476528d6c7eb5ed726f5340c"
 
 with open(os.path.join(os.path.dirname(__file__), "fm2_params.json")) as _f:
     TABLE = json.load(_f)
@@ -259,6 +262,11 @@ def _models(version):
 def _key_boxes(version):
     """Whether an Oscairn FM of this version has key controller sets 1-4 (ids 600-627)."""
     return _version(version) >= KEY_BOXES_FROM
+
+
+def model_assets(version):
+    """RFC 0052 model item asset reference(s) for an Oscairn FM node of `version` (>= 0.6.13)."""
+    return [oscairn.model_asset(MODEL_ITEM_TYPE, MODEL_FM_X, MODEL_FM_X_SHA256)] if _version(version) >= MODEL_ITEMS_FROM else []
 
 
 def state(text, name, version="0.6.8"):

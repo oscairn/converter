@@ -122,6 +122,20 @@ class Documents(unittest.TestCase):
             with self.assertRaises(ValueError):
                 oscairn.item_dependencies([n])
 
+    def test_item_dependencies_collect_and_deduplicate_item_choices(self):
+        h1, h2 = "1" * 64, "2" * 64
+        n1 = oscairn.effect_node("node-1", "Rev", "org.oscairn.effects.reverb", "0.8.1", "/x/fx.clap",
+                                 assets=[oscairn.model_asset("org.oscairn.effects.reverb-model", "org.oscairn.reverb.yamaha-spx-hall", h1)],
+                                 item_choices=[{"picker": "model", "value": 0, "type": "org.oscairn.effects.reverb-model",
+                                                "id": "org.oscairn.reverb.yamaha-spx-hall", "sha256": h1}])
+        n2 = oscairn.effect_node("node-2", "Dly", "org.oscairn.effects.delay", "0.3.1", "/x/fx.clap",
+                                 item_choices=[{"picker": "model", "value": 1, "type": "org.oscairn.effects.delay-model",
+                                                "id": "org.oscairn.delay.yamaha-delay-lr", "sha256": h2}])
+        self.assertEqual(oscairn.item_dependencies([n1, n2]), {"items": [
+            {"type": "org.oscairn.effects.delay-model", "id": "org.oscairn.delay.yamaha-delay-lr", "sha256": h2},
+            {"type": "org.oscairn.effects.reverb-model", "id": "org.oscairn.reverb.yamaha-spx-hall", "sha256": h1},
+        ]})
+
     def test_pool_snapshot(self):
         d = os.path.join(self.tmp.name, "n")
         oscairn.NodeState("org.oscairn.analog", b"sub3", pool=True, name="Bass").write(d)
