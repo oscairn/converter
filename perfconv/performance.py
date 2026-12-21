@@ -73,16 +73,16 @@ class Plugins:
 
 
 DEFAULT_VERSION = "0.1.0"  # for an engine whose build is not here, or not loadable on this machine
-RELEASED = {anx.PLUGIN_ID: "0.2.0", awm2.PLUGIN_ID: "0.6.0", va.PLUGIN_ID: "0.15.2", pcm.PLUGIN_ID: "0.11.3",
+RELEASED = {anx.PLUGIN_ID: "0.2.0", awm2.PLUGIN_ID: "0.6.0", va.PLUGIN_ID: "0.16.0", pcm.PLUGIN_ID: "0.12.0",
             fm2.PLUGIN_ID: "0.6.12", arp.PLUGIN_ID: "0.2.3",  # engines whose current release is past DEFAULT_VERSION
-            # the effect plugins as org.oscairn.effects 0.4.1 holds them
-            effects.REVERB: "0.8.0", effects.EQ: "0.2.0", effects.DELAY: "0.3.0", effects.DYNAMICS: "0.4.0",
-            effects.TREMOLO_ROTARY: "0.3.0", effects.CHORUS: "0.3.0", effects.AMP_CHAIN_PLUGIN: "0.3.0",
-            effects.ROTARY: "0.1.0"}
+            # the effect plugins as org.oscairn.effects 0.4.5 holds them
+            effects.REVERB: "0.8.1", effects.EQ: "0.2.1", effects.DELAY: "0.3.1", effects.DYNAMICS: "0.4.1",
+            effects.TREMOLO_ROTARY: "0.3.1", effects.CHORUS: "0.3.1", effects.AMP_CHAIN_PLUGIN: "0.3.1",
+            effects.ROTARY: "0.2.1"}
 # The plugin versions whose formats the converter writes, by series (0.x: a new minor version may
 # change them): --published takes the newest published release in its plugin's series.
-SUPPORTED = {fmx.PLUGIN_ID: "0.5", anx.PLUGIN_ID: "0.4", awm2.PLUGIN_ID: "0.8", arp.PLUGIN_ID: "0.2", va.PLUGIN_ID: "0.15.2",
-             pcm.PLUGIN_ID: "0.11.3", fm2.PLUGIN_ID: "0.6",
+SUPPORTED = {fmx.PLUGIN_ID: "0.5", anx.PLUGIN_ID: "0.4", awm2.PLUGIN_ID: "0.8", arp.PLUGIN_ID: "0.2", va.PLUGIN_ID: "0.16.0",
+             pcm.PLUGIN_ID: "0.12.0", fm2.PLUGIN_ID: "0.6",
              effects.EQ: "0.2", effects.DELAY: "0.3", effects.DYNAMICS: effects.DYNAMICS_SERIES, effects.REVERB: "0.8",
              effects.TREMOLO_ROTARY: "0.3", effects.CHORUS: effects.CHORUS_SERIES,
              effects.AMP_CHAIN_PLUGIN: effects.AMP_CHAIN_SERIES, effects.ROTARY: effects.ROTARY_SERIES}
@@ -158,11 +158,13 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
     for n in range(1, 9):
         c1.skip(f"Assignable Knob{n} Link Switch")  # read with the Super Knob (controls.common)
     rotary_ab = False
+    mode_models = False
     if with_effects:
         ev = plugins.package_version(effects.ROTARY)
         if ev is not None and effects._version(ev) >= effects.ROTARY_AB_FROM:
             rotary_ab = effects.rotary_ab_enabled(plugins.available(effects.ROTARY), ev)
-    fx = effects.common(common, c, c1, c2, rotary_ab=rotary_ab) if with_effects else None
+        mode_models = effects.mode_models_enabled(ev)
+    fx = effects.common(common, c, c1, c2, rotary_ab=rotary_ab, mode_models=mode_models) if with_effects else None
     if fx and not fx["reverb"]:
         c2.skip("Send Variation To Reverb")
     elif fx:
@@ -289,6 +291,7 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
                 if fm2.source_param(b["Controller Set Source"]) is not None:
                     boxes.engine_target(b["Controller Set Source"], fm2.source_param(b["Controller Set Source"]))
             ns = oscairn.NodeState(fm2.PLUGIN_ID, fm2.state(fm2_text, pname, plugins.version(fm2.PLUGIN_ID)), pool=plugins.pooled(fm2.PLUGIN_ID), name=pname)
+            node_assets += fm2.model_assets(plugins.version(fm2.PLUGIN_ID))
             plugin_id = fm2.PLUGIN_ID
         elif p["engine"] == 2:
             values = fmx.convert(p["fmx"], pb, sec, portamento_master, offsets, perf_shift)
@@ -326,6 +329,7 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
                 ribbon = boxes.controls["strip:1"]["value"] if "strip:1" in boxes.controls else 0.0  # the ribbon rests where its control does
                 pooled = plugins.pooled(va.PLUGIN_ID)  # else its contexts snapshot, one sound
                 ns = oscairn.NodeState(va.PLUGIN_ID, va.state(va_text, ribbon, plugins.version(va.PLUGIN_ID)) if pooled else va.snapshot(va_text, pname, ribbon, plugins.version(va.PLUGIN_ID)), pool=pooled, name=pname)
+                node_assets += va.model_assets(plugins.version(va.PLUGIN_ID))
                 plugin_id = va.PLUGIN_ID
             else:
                 # the Part's own offsets and the Performance's add unit for unit
@@ -376,6 +380,7 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
             ns = oscairn.NodeState(pcm.PLUGIN_ID, pcm.state(pcm_sound, ribbon, plugins.version(pcm.PLUGIN_ID)) if pooled
                                    else pcm.snapshot(pcm_sound, pname, ribbon, plugins.version(pcm.PLUGIN_ID)),
                                    pool=pooled, name=pname)
+            node_assets += pcm.model_assets(plugins.version(pcm.PLUGIN_ID))
             assets.update(pcm_sound["assets"])  # Samples/ and Waveforms/ files: no node lists them, the plugin reports them
             plugin_id = pcm.PLUGIN_ID
         else:
@@ -472,14 +477,18 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
             fx_nodes = {}
             sends = boxes.sends(sends, send_raw)  # before the controls: their send targets are based on these
             if with_effects:
-                for label, text, ename in effects.part(sec, p, pb, rotary_entry, rotary_ab=rotary_ab):
+                for label, text, ename in effects.part(sec, p, pb, rotary_entry, rotary_ab=rotary_ab, mode_models=mode_models):
                     ekey, eskey = f"node-{len(nodes) + 1}", f"node-{len(snodes) + 1}"
                     fid, role = effects.plugin_of(text), effects.ROLES.get(label)
+                    fx_state = boxes.effect_state(label, text)
+                    fx_assets, fx_choices = effects.node_model_refs(fx_state, plugin_version=plugins.version(fid),
+                                                                    effects_version=plugins.package_version(fid))
                     nodes.append(oscairn.effect_node(ekey, unique(ename), fid, plugins.version(fid),
-                                                     plugins.hint(fid), role=role))
+                                                     plugins.hint(fid), role=role, assets=fx_assets,
+                                                     item_choices=fx_choices))
                     snodes.append(oscairn.effect_node(eskey, unique(ename, snodes), fid, plugins.version(fid), plugins.hint(fid),
-                                                      role=role))
-                    states[ekey] = sstates[eskey] = oscairn.NodeState(fid, boxes.effect_state(label, text))
+                                                      role=role, assets=fx_assets, item_choices=fx_choices))
+                    states[ekey] = sstates[eskey] = oscairn.NodeState(fid, fx_state)
                     chain.append(ekey)
                     fx_nodes[label] = (ekey, eskey)
             sid = oscairn.stable_id("sound", source, str(index))
@@ -596,8 +605,10 @@ def _buses(fx, parts, part_sends, nodes, states, plugins):
         for label, ename, state in effect_nodes:
             key = f"node-{len(nodes) + 1}"
             fid = effects.plugin_of(state)
+            fx_assets, fx_choices = effects.node_model_refs(state, plugin_version=plugins.version(fid),
+                                                            effects_version=plugins.package_version(fid))
             nodes.append(oscairn.effect_node(key, _unique(ename, nodes), fid, plugins.version(fid), plugins.hint(fid),
-                                             role=effects.ROLES[label]))
+                                             role=effects.ROLES[label], assets=fx_assets, item_choices=fx_choices))
             states[key] = oscairn.NodeState(fid, state)
             chain.append(key)
         p = oscairn.part(part_id, name, chain, [], level, pan)

@@ -32,11 +32,13 @@ def pads():
 MAIN_OUTPUT = [{"id": 0, "channels": 2, "flags": 1}]  # one stereo main output
 
 
-def node(key, name, plugin_id, version, path_hint, note_effect=False, assets=(), role=None, outputs=None):
+def node(key, name, plugin_id, version, path_hint, note_effect=False, assets=(), role=None, outputs=None,
+         item_choices=None):
     """A plugin node: an instrument (notes in, stereo out) or a note effect (notes in and out).
     `role`: RFC 0016's node role (insertion-a, part-eq, reverb, arpeggiator ...) or None.
     `outputs`: an instrument's audio outputs as its build declares them (Oscairn refuses a node
-    whose list differs; wires use the first, its main output); None: MAIN_OUTPUT."""
+    whose list differs; wires use the first, its main output); None: MAIN_OUTPUT.
+    `item_choices`: RFC 0052 per-picker/filter-value model choices (omitted when empty)."""
     n = {"key": key, "name": name,
          "plugin": {"format": "clap", "id": plugin_id, "version": version, "pathHint": path_hint},
          "engine": key, "inputs": [], "outputs": [] if note_effect else [dict(o) for o in outputs or MAIN_OUTPUT],
@@ -44,13 +46,20 @@ def node(key, name, plugin_id, version, path_hint, note_effect=False, assets=(),
          "sound": None}  # an instance of its own: no parts share one (RFC 0021 slice 3)
     if role:
         n["role"] = role
+    if item_choices:
+        n["itemChoices"] = list(item_choices)
     return n
 
 
-def effect_node(key, name, plugin_id, version, path_hint, role=None):
+def effect_node(key, name, plugin_id, version, path_hint, role=None, assets=(), item_choices=None):
     """An audio effect: stereo in and out, no notes."""
-    n = node(key, name, plugin_id, version, path_hint, role=role)
+    n = node(key, name, plugin_id, version, path_hint, assets=assets, role=role, item_choices=item_choices)
     return {**n, "inputs": [{"id": 0, "channels": 2, "flags": 1}], "noteInputs": 0}
+
+
+def model_asset(item_type, item_id, sha256):
+    """An optional RFC 0052 model item reference for a node's `assets` list."""
+    return {"library": "", "path": f"{item_type}:{item_id}", "sha256": sha256, "optional": True}
 
 
 def asset(file_name, data):
@@ -202,10 +211,18 @@ _ITEM_TYPE = re.compile(r"^[a-z0-9-]+(\.[a-z0-9-]+)+$")
 _ITEM_HASH = re.compile(r"^[0-9a-f]{64}$")
 
 
+def _validate_item_ref(item_type, item_id, sha256):
+    if (len(item_type) > 128 or not _ITEM_TYPE.match(item_type)
+            or not item_id or len(item_id.encode("utf-8")) > 64 or "\0" in item_id):
+        raise ValueError(f"invalid model item reference: {item_type}:{item_id!r}")
+    if not _ITEM_HASH.match(sha256):
+        raise ValueError(f"invalid item sha256: {sha256!r}")
+
+
 def item_dependencies(nodes):
     """Model item dependencies of `nodes` (RFC 0052): optional asset refs with an empty library
-    and `<type ID>:<id>` path (excluding `sample:` and `waveform:`), deduplicated and sorted by
-    (type, id, sha256), at most 4096."""
+    and `<type ID>:<id>` path (excluding `sample:` and `waveform:`), plus any node `itemChoices`,
+    deduplicated and sorted by (type, id, sha256), at most 4096."""
     seen = set()
     for n in nodes:
         for a in n.get("assets", ()):
@@ -217,12 +234,12 @@ def item_dependencies(nodes):
             item_type, item_id = path.split(":", 1)
             if item_type in ("sample", "waveform"):
                 continue
-            if (len(item_type) > 128 or not _ITEM_TYPE.match(item_type)
-                    or not item_id or len(item_id.encode("utf-8")) > 64 or "\0" in item_id):
-                raise ValueError(f"invalid model item reference: {path!r}")
             sha256 = a.get("sha256", "")
-            if not _ITEM_HASH.match(sha256):
-                raise ValueError(f"invalid item sha256: {sha256!r}")
+            _validate_item_ref(item_type, item_id, sha256)
+            seen.add((item_type, item_id, sha256))
+        for c in n.get("itemChoices", ()):
+            item_type, item_id, sha256 = c.get("type", ""), c.get("id", ""), c.get("sha256", "")
+            _validate_item_ref(item_type, item_id, sha256)
             seen.add((item_type, item_id, sha256))
     if len(seen) > 4096:
         raise ValueError("too many model item dependencies")

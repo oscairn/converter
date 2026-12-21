@@ -79,15 +79,15 @@ release org.oscairn.fm 0.6.1 null stable org.oscairn.fm-cartridges oscairn-fm.cl
 release org.oscairn.fm 0.6.2 '"broken"' stable org.oscairn.fm-cartridges oscairn-fm.clap org.oscairn.fm "Oscairn FM"
 release org.oscairn.fm 0.6.3 null beta org.oscairn.fm-cartridges oscairn-fm.clap org.oscairn.fm "Oscairn FM"
 release org.oscairn.fm 0.7.0 null stable org.oscairn.fm-cartridges oscairn-fm.clap org.oscairn.fm "Oscairn FM"
-# The effects: eight plugins in one bundle, each with its own version (as org.oscairn.effects 0.4.1 holds them).
-release org.oscairn.effects 0.4.1 null stable "" oscairn-effects.clap \
-    org.oscairn.effects.reverb@0.8.0,org.oscairn.effects.eq@0.2.0,org.oscairn.effects.delay@0.3.0,org.oscairn.effects.dynamics@0.4.0,org.oscairn.effects.tremolo-rotary@0.3.0,org.oscairn.effects.chorus@0.3.0,org.oscairn.effects.amp-chain@0.3.0,org.oscairn.rotary@0.1.0 \
+# The effects: eight plugins in one bundle, each with its own version (as org.oscairn.effects 0.4.5 holds them).
+release org.oscairn.effects 0.4.5 null stable "" oscairn-effects.clap \
+    org.oscairn.effects.reverb@0.8.1,org.oscairn.effects.eq@0.2.1,org.oscairn.effects.delay@0.3.1,org.oscairn.effects.dynamics@0.4.1,org.oscairn.effects.tremolo-rotary@0.3.1,org.oscairn.effects.chorus@0.3.1,org.oscairn.effects.amp-chain@0.3.1,org.oscairn.rotary@0.2.1 \
     "Oscairn Effects" \
-    --plugin org.oscairn.effects.reverb@0.8.0 Reverb --plugin org.oscairn.effects.eq@0.2.0 EQ \
-    --plugin org.oscairn.effects.delay@0.3.0 Delay --plugin org.oscairn.effects.dynamics@0.4.0 Dynamics \
-    --plugin org.oscairn.effects.tremolo-rotary@0.3.0 "Tremolo & Rotary" \
-    --plugin org.oscairn.effects.chorus@0.3.0 Chorus --plugin org.oscairn.effects.amp-chain@0.3.0 "Amp Chain" \
-    --plugin org.oscairn.rotary@0.1.0 "Oscairn Rotary"
+    --plugin org.oscairn.effects.reverb@0.8.1 Reverb --plugin org.oscairn.effects.eq@0.2.1 EQ \
+    --plugin org.oscairn.effects.delay@0.3.1 Delay --plugin org.oscairn.effects.dynamics@0.4.1 Dynamics \
+    --plugin org.oscairn.effects.tremolo-rotary@0.3.1 "Tremolo & Rotary" \
+    --plugin org.oscairn.effects.chorus@0.3.1 Chorus --plugin org.oscairn.effects.amp-chain@0.3.1 "Amp Chain" \
+    --plugin org.oscairn.rotary@0.2.1 "Oscairn Rotary"
 
 # A plugin with a build for macos-arm64 only.
 PLATFORMS=macos-arm64 release org.oscairn.sfizz 0.8.1 null stable "" oscairn-sampler.clap org.oscairn.sfizz "Oscairn Sampler"

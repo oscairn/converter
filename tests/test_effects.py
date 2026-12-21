@@ -1174,3 +1174,194 @@ class VcmRotaryRealPerformances(unittest.TestCase):
                     found += self.check(os.path.join(user, f))
         if not found:
             self.skipTest("no user performance plays the VCM Rotary")
+
+
+class Rfc52ModelDependenciesAndModeSplit(unittest.TestCase):
+    """RFC 0052 model item dependencies and effects >= 0.5.0 Mode -> Type + Model (MDL2)."""
+
+    def _convert(self, perf, versions=None, **kw):
+        plugins = performance.Plugins(versions=versions or {})
+        return performance.convert(pfm.write(perf), "x.pfm", Waves(None, None, []), plugins, None, None, **kw)
+
+    def test_all_yamaha_effect_modes_map_to_type_model_item_type_and_picker(self):
+        # Complete mapping of all 28 multi-mode Yamaha effects matching oscairn/effects plugin/src/modes.rs
+        # plus the 5 Yamaha rotary models in org.oscairn.rotary (32 distinct Yamaha effect models total).
+        expected = {
+            # Reverb (7 Yamaha modes; Types 0 Hall, 1 Room, 2 Plate)
+            (effects.REVERB, effects.HALL_A): (0, "org.oscairn.reverb.yamaha-rev-x-hall", "org.oscairn.effects.reverb-model", "model"),
+            (effects.REVERB, effects.HALL_B): (0, "org.oscairn.reverb.yamaha-spx-hall", "org.oscairn.effects.reverb-model", "model"),
+            (effects.REVERB, effects.STAGE_A): (0, "org.oscairn.reverb.yamaha-spx-stage", "org.oscairn.effects.reverb-model", "model"),
+            (effects.REVERB, effects.HALL_C): (0, "org.oscairn.reverb.yamaha-r3-hall", "org.oscairn.effects.reverb-model", "model"),
+            (effects.REVERB, effects.HD_HALL): (0, "org.oscairn.reverb.yamaha-hd-hall", "org.oscairn.effects.reverb-model", "model"),
+            (effects.REVERB, effects.HD_ROOM): (1, "org.oscairn.reverb.yamaha-hd-room", "org.oscairn.effects.reverb-model", "model"),
+            (effects.REVERB, effects.HD_PLATE): (2, "org.oscairn.reverb.yamaha-hd-plate", "org.oscairn.effects.reverb-model", "model"),
+            # Delay (6 Yamaha modes; Types 0 Cross, 1 Stereo, 2 LCR, 3 Mono)
+            (effects.DELAY, effects.TEMPO_CROSS): (0, "org.oscairn.delay.yamaha-tempo-cross-delay", "org.oscairn.effects.delay-model", "model"),
+            (effects.DELAY, effects.CROSS): (0, "org.oscairn.delay.yamaha-cross-delay", "org.oscairn.effects.delay-model", "model"),
+            (effects.DELAY, effects.TEMPO_STEREO): (1, "org.oscairn.delay.yamaha-tempo-delay-stereo", "org.oscairn.effects.delay-model", "model"),
+            (effects.DELAY, effects.LR): (1, "org.oscairn.delay.yamaha-delay-lr", "org.oscairn.effects.delay-model", "model"),
+            (effects.DELAY, effects.LCR): (2, "org.oscairn.delay.yamaha-delay-lcr", "org.oscairn.effects.delay-model", "model"),
+            (effects.DELAY, effects.TEMPO_MONO): (3, "org.oscairn.delay.yamaha-tempo-delay-mono", "org.oscairn.effects.delay-model", "model"),
+            # EQ (4 Yamaha modes; Type 0 Parametric EQ)
+            (effects.EQ, effects.FIVE_BAND): (0, "org.oscairn.eq.yamaha-vcm-eq-501", "org.oscairn.effects.eq-model", "model"),
+            (effects.EQ, effects.TWO_BAND): (0, "org.oscairn.eq.yamaha-2-band-eq", "org.oscairn.effects.eq-model", "model"),
+            (effects.EQ, effects.THREE_BAND): (0, "org.oscairn.eq.yamaha-3-band-eq", "org.oscairn.effects.eq-model", "model"),
+            (effects.EQ, effects.MASTER_EQ): (0, "org.oscairn.eq.yamaha-5-band-eq", "org.oscairn.effects.eq-model", "model"),
+            # Dynamics (2 Yamaha modes; Type 0 Compressor)
+            (effects.DYNAMICS, effects.CIRCUIT_COMPRESSOR): (0, "org.oscairn.dynamics.yamaha-vcm-compressor-376", "org.oscairn.effects.dynamics-model", "model"),
+            (effects.DYNAMICS, effects.COMPRESSOR_A_MODE): (0, "org.oscairn.dynamics.yamaha-classic-compressor", "org.oscairn.effects.dynamics-model", "model"),
+            # Tremolo & Rotary (3 Yamaha modes; Types 0 Rotary, 1 Auto Pan, 2 Tremolo)
+            (effects.TREMOLO_ROTARY, effects.ROTARY_A): (0, "org.oscairn.rotary.yamaha-rotary-speaker-1", "org.oscairn.effects.rotary-model", "rotary"),
+            (effects.TREMOLO_ROTARY, effects.AUTO_PAN_MODE): (1, "org.oscairn.tremolo.yamaha-auto-pan", "org.oscairn.effects.tremolo-model", "tremolo"),
+            (effects.TREMOLO_ROTARY, effects.TREMOLO_MODE): (2, "org.oscairn.tremolo.yamaha-tremolo", "org.oscairn.effects.tremolo-model", "tremolo"),
+            # Chorus (5 Yamaha modes; Types 0 Chorus, 1 Dual Modulator, 2 Detune)
+            (effects.CHORUS, effects.CHORUS_A_MODE): (0, "org.oscairn.chorus.yamaha-g-chorus", "org.oscairn.effects.chorus-model", "model"),
+            (effects.CHORUS, effects.CHORUS_B_MODE): (0, "org.oscairn.chorus.yamaha-spx-chorus", "org.oscairn.effects.chorus-model", "model"),
+            (effects.CHORUS, effects.DUAL_MODULATOR_MODE): (1, "org.oscairn.chorus.yamaha-2-modulator", "org.oscairn.effects.chorus-model", "model"),
+            (effects.CHORUS, effects.CHORUS_C_MODE): (0, "org.oscairn.chorus.yamaha-symphonic", "org.oscairn.effects.chorus-model", "model"),
+            (effects.CHORUS, effects.ENSEMBLE_DETUNE_MODE): (2, "org.oscairn.chorus.yamaha-ensemble-detune", "org.oscairn.effects.chorus-model", "model"),
+            # Amp Chain (1 Yamaha mode; Type 0 Amp)
+            (effects.AMP_CHAIN_PLUGIN, effects.AMP_CHAIN_A_MODE): (0, "org.oscairn.amp.yamaha-multi-fx", "org.oscairn.effects.amp-model", "model"),
+        }
+        self.assertEqual(len(effects.MODE_MODELS), 28)
+        self.assertEqual(set(effects.MODE_MODELS), set(expected))
+        for key, (want_type, want_id, want_item_type, want_picker) in expected.items():
+            et, mid, it, picker, sha = effects.MODE_MODELS[key]
+            self.assertEqual((et, mid, it, picker), (want_type, want_id, want_item_type, want_picker), key)
+            self.assertRegex(sha, r"^[0-9a-f]{64}$", key)
+            # Round-trip state(mode_models=True) -> OSCS v2 + Type (id 2) + Mode (id 1) + MDL2 body + plugin_of
+            raw = effects.state(key[0], key[1], [1.5, 2.5], mode_models=True)
+            self.assertIsInstance(raw, bytes)
+            ver, params = oscs(raw)
+            self.assertEqual(ver, 2)
+            self.assertEqual(params[1], float(key[1]))
+            self.assertEqual(params[2], float(want_type))
+            self.assertEqual(params[key[1] << 8 | 0], 1.5)
+            self.assertEqual(params[key[1] << 8 | 1], 2.5)
+            self.assertEqual(effects.decode_mode_model_body(effects.decode_oscs_body(raw)), (want_type, want_id, sha))
+            self.assertEqual(effects.plugin_of(raw), key[0])
+        # Plus all 5 rotary models in org.oscairn.rotary (32 distinct Yamaha models total)
+        self.assertEqual(len(effects.ROTARY_MODEL_SHAS), 5)
+        self.assertEqual(len({v[1] for v in effects.MODE_MODELS.values()} | set(effects.ROTARY_MODEL_SHAS)), 32)
+        for mid, sha in effects.ROTARY_MODEL_SHAS.items():
+            self.assertRegex(sha, r"^[0-9a-f]{64}$", mid)
+
+    def test_effects_045_vs_050_state_format_and_dependencies(self):
+        # Build a Performance with all 7 multi-mode plugins + VCM Rotary (8 effect categories)
+        p1 = fx.part(2, "Part1")
+        fx.set_values(p1, ("p1",), "part.p1", _={"Insertion FX A Switch": 1, "Insertion FX B Switch": 1})
+        fx.set_values(p1, ("ins", 0), "part.ins.0", _={"Insertion-A Type": effects.CHORUS_A})
+        fx.set_values(p1, ("p3",), "part.p3", _={"3-band EQ Mid Gain": 70})  # EQ (3-band)
+        p2 = fx.part(2, "Part2")
+        fx.set_values(p2, ("p1",), "part.p1", _={"Insertion FX A Switch": 1, "Insertion FX B Switch": 1})
+        fx.set_values(p2, ("ins", 0), "part.ins.0", _={"Insertion-A Type": effects.VCM_COMPRESSOR_376})  # Dynamics
+        fx.set_values(p2, ("ins", 1), "part.ins.1", _={"Insertion-B Type": effects.TREMOLO})  # Tremolo & Rotary
+        p3 = fx.part(2, "Part3")
+        fx.set_values(p3, ("p1",), "part.p1", _={"Insertion FX A Switch": 1})
+        fx.set_values(p3, ("ins", 0), "part.ins.0", _={"Insertion-A Type": effects.AMP_CHAIN, "Insertion-A Parameter 4": 0})
+        perf = fx.performance(p1, p2, p3)
+        fx.set_values(perf["common"], ("c1",), "common.c1", _={"Reverb Switch": 1, "Variation Switch": 1, "Master EQ Switch": 1})
+        fx.set_values(perf["common"], ("reverb",), "common.reverb", _={"Reverb Type": effects.REVERB_01_02})  # Reverb
+        fx.set_values(perf["common"], ("variation",), "common.variation", _={"Variation Type": effects.DELAY_LR})  # Delay
+        fx.set_values(perf["common"], ("meq",), "common.meq", _={"Master EQ Mid Gain": 70})  # Master EQ
+        fx.set_values(perf["common"], ("c2",), "common.c2", _={"VCM Rotary Speaker Switch": 1})
+        fx.set_values(perf["common"], ("rotary",), "common.rotary", _={"VCM Rotary Speaker Type": 0x06 * 128 + 0x40})
+
+        # At 0.4.5: Rotary emits org.oscairn.effects.rotary-model dependency; multi-mode plugins stay text states
+        _, (doc45, states45), sounds45, _ = self._convert(perf, versions={effects.PACKAGE_ID: "0.4.5"})
+        self.assertEqual(doc45["dependencies"]["items"], [{
+            "type": "org.oscairn.effects.rotary-model",
+            "id": "org.oscairn.rotary.yamaha-vcm-classic",
+            "sha256": effects.ROTARY_MODEL_SHAS["org.oscairn.rotary.yamaha-vcm-classic"],
+        }])
+        self.assertEqual(sounds45[0][0]["dependencies"]["items"], doc45["dependencies"]["items"])
+        for n in doc45["nodes"]:
+            if n["plugin"]["id"] in effects.PACKAGE_PLUGINS and n["plugin"]["id"] != effects.ROTARY:
+                self.assertIsInstance(states45[n["key"]].state, str)
+                self.assertNotIn("itemChoices", n)
+
+        # At 0.4.1 / 0.4.2: pre-RFC 0052 rotary (0.1.0) emits no model item dependency
+        _, (doc41, _), _, _ = self._convert(perf, versions={effects.PACKAGE_ID: "0.4.1", effects.ROTARY: "0.1.0"})
+        self.assertEqual(doc41["dependencies"]["items"], [])
+
+        # At 0.5.0: all 7 multi-mode plugins emit OSCS v2 MDL2 + itemChoices + dependencies.items
+        _, (doc50, states50), sounds50, _ = self._convert(perf, versions={effects.PACKAGE_ID: "0.5.0"})
+        got_pairs = [(i["type"], i["id"]) for i in doc50["dependencies"]["items"]]
+        expected_pairs = sorted([
+            ("org.oscairn.effects.amp-model", "org.oscairn.amp.yamaha-multi-fx"),
+            ("org.oscairn.effects.chorus-model", "org.oscairn.chorus.yamaha-g-chorus"),
+            ("org.oscairn.effects.delay-model", "org.oscairn.delay.yamaha-delay-lr"),
+            ("org.oscairn.effects.dynamics-model", "org.oscairn.dynamics.yamaha-vcm-compressor-376"),
+            ("org.oscairn.effects.eq-model", "org.oscairn.eq.yamaha-3-band-eq"),
+            ("org.oscairn.effects.eq-model", "org.oscairn.eq.yamaha-5-band-eq"),
+            ("org.oscairn.effects.reverb-model", "org.oscairn.reverb.yamaha-spx-hall"),
+            ("org.oscairn.effects.rotary-model", "org.oscairn.rotary.yamaha-vcm-classic"),
+            ("org.oscairn.effects.tremolo-model", "org.oscairn.tremolo.yamaha-tremolo"),
+        ])
+        self.assertEqual(got_pairs, expected_pairs)
+        # Check Sound 2 carries its own part's Dynamics + Tremolo model deps (sorted)
+        self.assertEqual([(i["type"], i["id"]) for i in sounds50[1][0]["dependencies"]["items"]], [
+            ("org.oscairn.effects.dynamics-model", "org.oscairn.dynamics.yamaha-vcm-compressor-376"),
+            ("org.oscairn.effects.tremolo-model", "org.oscairn.tremolo.yamaha-tremolo"),
+        ])
+        # Verify Tremolo node uses picker "tremolo" and Type 2
+        trem_node = next(n for n in doc50["nodes"] if n["plugin"]["id"] == effects.TREMOLO_ROTARY)
+        self.assertEqual(trem_node["itemChoices"][0]["picker"], "tremolo")
+        self.assertEqual(trem_node["itemChoices"][0]["value"], 2)
+        ver, vals = oscs(states50[trem_node["key"]].state)
+        self.assertEqual((ver, vals[1], vals[2]), (2, 3.0, 2.0))
+
+    def test_instrument_model_dependencies_and_deduplication(self):
+        from perfconv import fm2, pcm, va
+        # VA >= 0.16.0 emits org.oscairn.va.model; < 0.16.0 does not
+        va_perf = fx.performance(fx.part(3, "Lead"), fx.part(3, "Pad"))
+        _, (doc_va, _), sounds_va, _ = self._convert(va_perf, versions={va.PLUGIN_ID: "0.16.0"},
+                                                     analog_engine="va", va_coverage=lambda _: [])
+        self.assertEqual(doc_va["dependencies"]["items"], [{
+            "type": "org.oscairn.va.model",
+            "id": "org.oscairn.va.yamaha-an-x",
+            "sha256": va.MODEL_AN_X_SHA256,
+        }])  # deduplicated across both VA parts
+        self.assertEqual(sounds_va[0][0]["dependencies"]["items"], doc_va["dependencies"]["items"])
+        _, (doc_va_old, _), _, _ = self._convert(va_perf, versions={va.PLUGIN_ID: "0.15.2"},
+                                                 analog_engine="va", va_coverage=lambda _: [])
+        self.assertEqual(doc_va_old["dependencies"]["items"], [])
+
+        # FM >= 0.6.13 emits org.oscairn.fm.model; 0.6.12 does not
+        fm_perf = fx.performance(fx.part(2, "FM1"), fx.part(2, "FM2"))
+        _, (doc_fm_old, _), _, _ = self._convert(fm_perf, versions={fm2.PLUGIN_ID: "0.6.12"},
+                                                 fm_engine="fm2", fm2_coverage=lambda _: [])
+        self.assertEqual(doc_fm_old["dependencies"]["items"], [])
+        _, (doc_fm, _), sounds_fm, _ = self._convert(fm_perf, versions={fm2.PLUGIN_ID: "0.6.13"},
+                                                     fm_engine="fm2", fm2_coverage=lambda _: [])
+        self.assertEqual(doc_fm["dependencies"]["items"], [{
+            "type": "org.oscairn.fm.model",
+            "id": "org.oscairn.fm.yamaha-fm-x",
+            "sha256": fm2.MODEL_FM_X_SHA256,
+        }])  # deduplicated across both FM parts
+        self.assertEqual(sounds_fm[0][0]["dependencies"]["items"], doc_fm["dependencies"]["items"])
+
+        # Sampler >= 0.12.0 emits org.oscairn.sampler.model; 0.11.3 does not
+        self.assertEqual(pcm.model_assets("0.11.3"), [])
+        self.assertEqual(pcm.model_assets("0.12.0"), [
+            oscairn.model_asset("org.oscairn.sampler.model", "org.oscairn.sampler.yamaha-awm2", pcm.MODEL_AWM2_SHA256)
+        ])
+
+    def test_mdl2_controller_box_rest_state_preserves_body(self):
+        p = fx.part(2, "Keys")
+        fx.set_values(p, ("p1",), "part.p1", _={"Insertion FX A Switch": 1})
+        fx.set_values(p, ("ins", 0), "part.ins.0", _={"Insertion-A Type": effects.DELAY_LR, "Insertion-A Parameter 10": 64})
+        fx.set_values(p, ("ctrlbox", 0), "part.ctrlbox", _={
+            "Controller Set Switch": 1, "Controller Set Source": 8,  # Assignable Knob 1
+            "Controller Set Destination": 291,  # Insertion-A Parameter 10 (Dry/Wet)
+            "Controller Set Ratio": 128 + 32, "Controller Set Polarity": 1,
+        })
+        fx.set_values(p, ("p2",), "part.p2", _={"Assignable Knob 1 Value": 1023})
+        perf = fx.performance(p)
+        _, (doc, states), _, _ = self._convert(perf, versions={effects.PACKAGE_ID: "0.5.0"})
+        dly_node = next(n for n in doc["nodes"] if n["plugin"]["id"] == effects.DELAY)
+        raw = states[dly_node["key"]].state
+        ver, vals = oscs(raw)
+        self.assertEqual((ver, vals[1], vals[2]), (2, float(effects.LR), 1.0))
+        self.assertEqual(effects.decode_mode_model_body(effects.decode_oscs_body(raw)),
+                         (1, "org.oscairn.delay.yamaha-delay-lr", effects.MODE_MODELS[(effects.DELAY, effects.LR)][4]))

@@ -23,7 +23,7 @@ import struct
 import subprocess
 import tempfile
 
-from . import pfm
+from . import oscairn, pfm
 
 PLUGIN_ID = "org.oscairn.va"
 PLUGIN_FILE = "oscairn-va.clap"
@@ -31,7 +31,10 @@ CONTEXTS = 8  # the plugin's sound contexts: its snapshot has a line for each
 HEADER, SNAPSHOT = "oscairn-va-state 5", "oscairn-va-contexts/5"
 MODELS_FROM = (0, 13, 0)  # the first VA release with models (0.13.0/0.14.0 numeric model index)
 MODEL_IDS_FROM = (0, 14, 1)  # the first VA release with string model IDs (asset-based models)
-MODEL_AN_X = "org.oscairn.va.yamaha-an-x"  # the Yamaha AN-X model ID (Models/*.json)
+MODEL_ITEMS_FROM = (0, 16, 0)  # the first VA release with RFC 0052 library-item models (org.oscairn.va.yamaha)
+MODEL_ITEM_TYPE = "org.oscairn.va.model"
+MODEL_AN_X = "org.oscairn.va.yamaha-an-x"  # the Yamaha AN-X model ID (Models/*.ova-model)
+MODEL_AN_X_SHA256 = "d39971641323b680449bab70e69ee920705d44f699a494f17a1da7cbf7b44694"
 MODEL_AN_X_LEGACY = 1  # 0.13.0/0.14.0 numeric Yamaha AN-X model index
 KNOB_PARAM = 3  # CLAP parameter ids 3-10 are Assignable Knobs 1-8, 0..1 = raw 0..1023 (the engine's docs/parameters.md)
 RIBBON_PARAM, SWITCH_PARAM = 11, 12  # the ribbon (0..1) and Assign Switches 1-2 (ids 12, 13: 0 or 1) as box sources
@@ -114,6 +117,11 @@ def _models(version):
     """Whether a VA of this version has models, so the sound names its model (the Yamaha AN-X one: these are AN-X Parts); an
     older VA reads no model token, and the sound is what it played before."""
     return _version(version) >= MODELS_FROM
+
+
+def model_assets(version):
+    """RFC 0052 model item asset reference(s) for a VA node of `version` (>= 0.16.0)."""
+    return [oscairn.model_asset(MODEL_ITEM_TYPE, MODEL_AN_X, MODEL_AN_X_SHA256)] if _version(version) >= MODEL_ITEMS_FROM else []
 
 
 def _tail(version):
