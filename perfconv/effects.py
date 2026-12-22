@@ -101,7 +101,12 @@ plan measured (section 15), written again for this converter:
   SHIMMER REVERB: gain, reverb time and pre-delay by Tables #70 to #72 (off and endless as the plugin's -60.5 dB and
   101 s), its filters by Table #39, AM frequency by Table #73; pitches v - 24, fine tunes v - 100; delay offset v / 2 ms;
   the shares v / 1000.
-  On the Reverb and Variation buses all of them are fully wet.
+  VCM FLANGER, VCM PHASER STEREO and MONO: speeds by Tables #20 and #21; type and mode v + 1; the rest as stored.
+  CLASSIC FLANGER: speed s(v) as the chorus family's, delay offset Table #18, feedback v - 100 %, modulation phase 22.5 (v - 8)
+  degrees, high damp v / 10; wave, depth and analog feel as stored; the EQ as the tremolo's, dry/wet v - 64.
+  TEMPO FLANGER: speed as Table #13's note index, delay offset Table #2, feedback v - 64, phase difference 3 (v - 64) degrees;
+  depth, EQ and dry/wet as Classic Flanger's. As the Variation the three flangers are taken as wet only, as the chorus family is.
+  On the Reverb and Variation buses the reverbs are fully wet.
 
 State is the plugins' text state: `oscairn-effects-1 <plugin id>`, then `id=value` lines, the Mode
 parameter (ID 1) first and each mode's parameter i as ID mode << 8 | i; from org.oscairn.effects 0.5.0 a binary
@@ -142,6 +147,7 @@ HALL_A, HALL_B, STAGE_A, HALL_C = 3, 4, 5, 6  # the reverb plugin's modes (4-6 f
 HD_HALL, HD_ROOM, HD_PLATE = 7, 8, 9  # Hall D, Room A and Plate A, from Reverb 0.7.0 (no Mix)
 ROTARY_A, AUTO_PAN_MODE, TREMOLO_MODE = 1, 2, 3  # the tremolo & rotary plugin's modes
 MULTIBAND_SET, CLEAN_COMBO_SET, ANALOG_DELAY_SET = 3, 2, 7  # parameter sets (the ID's high byte) of Types without a Mode
+VCM_FLANGER_SET, CLASSIC_FLANGER_SET, TEMPO_FLANGER_SET, PHASER_STEREO_SET, PHASER_MONO_SET = 6, 7, 8, 9, 10  # the chorus plugin's
 REV_X_ROOM_SET, ROOM_SET, R3_PLATE_SET, SPACE_SET, GATED_SET, REVERSE_SET, SHIMMER_SET = 10, 11, 12, 13, 14, 15, 16  # the reverb plugin's
 CHORUS_A_MODE, CHORUS_B_MODE, DUAL_MODULATOR_MODE, CHORUS_C_MODE, ENSEMBLE_DETUNE_MODE = 1, 2, 3, 4, 5  # the chorus plugin's
 VCM_EQ_501 = 0x0D * 128 + 0x00  # effect type numbers are MSB x 128 + LSB
@@ -163,6 +169,12 @@ CHORUS_B = 0x03 * 128 + 0x20  # SPX CHORUS
 CHORUS_C = 0x03 * 128 + 0x30  # SYMPHONIC
 ENSEMBLE_DETUNE = 0x03 * 128 + 0x40
 CHORUS_FAMILY = (CHORUS_A, DUAL_MODULATOR, CHORUS_B, CHORUS_C, ENSEMBLE_DETUNE)
+VCM_FLANGER = 0x04 * 128 + 0x00
+CLASSIC_FLANGER = 0x04 * 128 + 0x10
+TEMPO_FLANGER = 0x04 * 128 + 0x20
+VCM_PHASER_MONO = 0x05 * 128 + 0x00
+VCM_PHASER_STEREO = 0x05 * 128 + 0x10
+FLANGERS_PHASERS = (VCM_FLANGER, CLASSIC_FLANGER, TEMPO_FLANGER, VCM_PHASER_MONO, VCM_PHASER_STEREO)
 JAZZ_COMBO = 0x07 * 128 + 0x41
 AMP_CHAIN = 0x07 * 128 + 0x44  # MULTI FX Distortion & Amp
 VCM_COMPRESSOR_376 = 0x08 * 128 + 0x00
@@ -313,6 +325,16 @@ TYPE_MODELS = {
                      "728a2a81fad2a9350607cbdba513c8b2b2e3ba4101e7d61ba47f3d939ddb4407"),
     SPACE_SIMULATOR: (REVERB, 6, "org.oscairn.reverb.yamaha-space-simulator", REVERB_MODEL_ITEM_TYPE, "model",
                       "39eb3173bcccc04e31950b0ec747076fe4a04e81cc2515a66fa01df65c90893d"),
+    VCM_FLANGER: (CHORUS, 3, "org.oscairn.chorus.yamaha-vcm-flanger", CHORUS_MODEL_ITEM_TYPE, "model",
+                  "ad473abf091f981ef35f24b96eb21d574b536851232f69e597328e1a47cf07cf"),
+    CLASSIC_FLANGER: (CHORUS, 3, "org.oscairn.chorus.yamaha-classic-flanger", CHORUS_MODEL_ITEM_TYPE, "model",
+                      "40d92b5da9f006a30300ac969ac2a551accef7f4a02d4c379f0710aa29d5dab1"),
+    TEMPO_FLANGER: (CHORUS, 3, "org.oscairn.chorus.yamaha-tempo-flanger", CHORUS_MODEL_ITEM_TYPE, "model",
+                    "098af061c38a73b8905f81f7a5347f639d49cb8ba4ff79a1ac3908fbf9f11fec"),
+    VCM_PHASER_MONO: (CHORUS, 4, "org.oscairn.chorus.yamaha-vcm-phaser-mono", CHORUS_MODEL_ITEM_TYPE, "model",
+                      "e8e96cc2abc5a0f9a0b0f22f885aeb606b8453d0aad972167a1f1af0dbca072f"),
+    VCM_PHASER_STEREO: (CHORUS, 4, "org.oscairn.chorus.yamaha-vcm-phaser-stereo", CHORUS_MODEL_ITEM_TYPE, "model",
+                        "12273b8cd2a283fcb73974a17b9c03aebab1066c85b5a6a3eb03f3afbdbcab03"),
 }
 _MODE_MODEL_INFO = {model_id: (plugin_id, effect_type, item_type, picker_id, sha256)
                     for plugin_id, effect_type, model_id, item_type, picker_id, sha256 in
@@ -752,6 +774,86 @@ def ensemble_detune(params):
             c("Low Shelf Frequency", master_hz(p[10]), 32, 2000), c("Low Shelf Gain", p[11] - 64, -12, 12),
             c("High Shelf Frequency", master_hz(p[12]), 500, 16000), c("High Shelf Gain", p[13] - 64, -12, 12),
             _mix(p[9])], c.out
+
+
+# The flangers and phasers without a Mode (from effects 0.6.0)
+CLASSIC_FLANGER_MS = (  # the Data List's Table #18, indices 0-139
+    0.09, 0.11, 0.13, 0.15, 0.18, 0.2, 0.22, 0.24, 0.27, 0.29, 0.31, 0.34, 0.36, 0.38, 0.4, 0.42, 0.43, 0.46, 0.48,
+    0.51, 0.53, 0.56, 0.59, 0.62, 0.65, 0.68, 0.72, 0.76, 0.79, 0.83, 0.88, 0.92, 0.97, 1.02, 1.07, 1.12, 1.18, 1.24,
+    1.3, 1.37, 1.44, 1.51, 1.59, 1.67, 1.76, 1.84, 1.94, 2.04, 2.14, 2.25, 2.36, 2.48, 2.61, 2.74, 2.88, 3.03, 3.18,
+    3.34, 3.51, 3.69, 3.87, 4.07, 4.28, 4.49, 4.72, 4.96, 5.21, 5.47, 5.75, 6.04, 6.35, 6.67, 7.01, 7.37, 7.74, 8.13,
+    8.54, 8.97, 9.41, 9.85, 10.29, 10.73, 11.17, 11.61, 12.05, 12.49, 12.93, 13.37, 13.81, 14.24, 14.68, 15.12, 15.56,
+    16.0, 16.44, 16.88, 17.32, 17.76, 18.2, 18.64, 19.08, 19.52, 19.96, 20.4, 20.83, 21.27, 21.71, 22.15, 22.59, 23.03,
+    23.47, 23.91, 24.35, 24.79, 25.23, 25.66, 26.1, 26.54, 26.98, 27.42, 27.86, 28.3, 28.74, 29.18, 29.62, 30.06, 30.5,
+    30.94, 31.38, 31.82, 32.25, 32.69, 33.13, 33.57, 34.01, 34.45, 34.89, 35.33, 35.77, 36.21)
+VCM_FLANGER_HZ = (  # Table #20, indices 0-235
+    0.04, 0.042, 0.045, 0.047, 0.05, 0.053, 0.055, 0.058, 0.06, 0.063, 0.066, 0.068, 0.071, 0.074, 0.076, 0.079, 0.081,
+    0.084, 0.087, 0.089, 0.092, 0.095, 0.097, 0.1, 0.102, 0.105, 0.108, 0.11, 0.113, 0.116, 0.118, 0.121, 0.124, 0.126,
+    0.129, 0.131, 0.134, 0.137, 0.139, 0.145, 0.147, 0.15, 0.152, 0.158, 0.16, 0.163, 0.168, 0.171, 0.173, 0.179, 0.181,
+    0.187, 0.189, 0.195, 0.197, 0.202, 0.208, 0.21, 0.216, 0.221, 0.226, 0.231, 0.237, 0.242, 0.247, 0.252, 0.258,
+    0.263, 0.268, 0.273, 0.281, 0.287, 0.292, 0.3, 0.308, 0.313, 0.321, 0.326, 0.334, 0.342, 0.347, 0.357, 0.363, 0.373,
+    0.379, 0.389, 0.4, 0.405, 0.415, 0.426, 0.431, 0.442, 0.452, 0.463, 0.473, 0.484, 0.494, 0.505, 0.515, 0.526, 0.536,
+    0.547, 0.563, 0.573, 0.589, 0.599, 0.615, 0.626, 0.636, 0.652, 0.668, 0.683, 0.704, 0.715, 0.725, 0.747, 0.757,
+    0.778, 0.789, 0.81, 0.831, 0.852, 0.862, 0.883, 0.904, 0.925, 0.946, 0.967, 0.988, 1.009, 1.03, 1.051, 1.072, 1.093,
+    1.125, 1.146, 1.167, 1.199, 1.22, 1.251, 1.272, 1.304, 1.335, 1.367, 1.409, 1.43, 1.451, 1.493, 1.514, 1.556, 1.577,
+    1.619, 1.661, 1.682, 1.724, 1.766, 1.808, 1.851, 1.893, 1.935, 1.977, 2.019, 2.061, 2.103, 2.145, 2.187, 2.25,
+    2.292, 2.334, 2.397, 2.46, 2.502, 2.565, 2.608, 2.671, 2.733, 2.776, 2.86, 2.902, 2.986, 3.028, 3.112, 3.154, 3.238,
+    3.323, 3.365, 3.449, 3.533, 3.617, 3.701, 3.785, 3.869, 3.953, 4.037, 4.122, 4.206, 4.29, 4.374, 4.5, 4.584, 4.668,
+    4.752, 4.879, 5.005, 5.131, 5.215, 5.341, 5.467, 5.552, 5.72, 5.804, 5.972, 6.056, 6.224, 6.309, 6.477, 6.645,
+    6.813, 6.897, 7.066, 7.234, 7.402, 7.57, 7.738, 7.907, 8.075, 8.243, 8.411, 8.58, 8.748, 9.0, 9.168, 9.337, 9.589,
+    9.757, 10.0)
+VCM_PHASER_HZ = (  # Table #21, indices 0-252
+    0.1, 0.103, 0.105, 0.108, 0.11, 0.113, 0.116, 0.118, 0.121, 0.124, 0.126, 0.129, 0.131, 0.134, 0.137, 0.139, 0.142,
+    0.145, 0.147, 0.15, 0.152, 0.155, 0.158, 0.16, 0.163, 0.166, 0.168, 0.171, 0.173, 0.179, 0.181, 0.184, 0.187, 0.192,
+    0.195, 0.2, 0.202, 0.205, 0.21, 0.213, 0.218, 0.221, 0.226, 0.229, 0.234, 0.237, 0.242, 0.247, 0.25, 0.255, 0.26,
+    0.265, 0.271, 0.276, 0.281, 0.287, 0.289, 0.294, 0.3, 0.308, 0.31, 0.318, 0.323, 0.329, 0.334, 0.342, 0.347, 0.357,
+    0.363, 0.368, 0.373, 0.379, 0.389, 0.394, 0.4, 0.41, 0.415, 0.426, 0.431, 0.442, 0.447, 0.457, 0.463, 0.473, 0.478,
+    0.489, 0.499, 0.51, 0.515, 0.526, 0.536, 0.547, 0.557, 0.568, 0.578, 0.589, 0.599, 0.61, 0.62, 0.631, 0.641, 0.652,
+    0.668, 0.683, 0.694, 0.704, 0.715, 0.725, 0.747, 0.758, 0.768, 0.789, 0.799, 0.81, 0.831, 0.841, 0.862, 0.873,
+    0.894, 0.904, 0.925, 0.936, 0.957, 0.967, 0.988, 1.0, 1.03, 1.051, 1.062, 1.083, 1.104, 1.125, 1.146, 1.167, 1.188,
+    1.209, 1.23, 1.251, 1.272, 1.304, 1.325, 1.346, 1.367, 1.41, 1.43, 1.451, 1.472, 1.493, 1.535, 1.556, 1.577, 1.619,
+    1.64, 1.682, 1.703, 1.724, 1.767, 1.808, 1.829, 1.872, 1.893, 1.935, 1.977, 2.0, 2.04, 2.082, 2.124, 2.145, 2.187,
+    2.229, 2.271, 2.313, 2.355, 2.397, 2.439, 2.503, 2.544, 2.587, 2.629, 2.671, 2.734, 2.776, 2.86, 2.902, 2.944,
+    2.986, 3.028, 3.07, 3.154, 3.196, 3.28, 3.323, 3.365, 3.449, 3.491, 3.575, 3.659, 3.701, 3.785, 3.827, 3.911, 3.995,
+    4.08, 4.122, 4.206, 4.29, 4.374, 4.458, 4.5, 4.584, 4.668, 4.752, 4.837, 4.921, 5.047, 5.131, 5.215, 5.299, 5.383,
+    5.551, 5.636, 5.72, 5.804, 5.888, 6.056, 6.14, 6.224, 6.393, 6.477, 6.561, 6.729, 6.813, 6.981, 7.066, 7.234, 7.318,
+    7.486, 7.654, 7.774, 7.907, 8.075, 8.159, 8.327, 8.496, 8.664, 8.832, 9.0, 9.168, 9.337, 9.505, 9.673, 9.841, 10.0)
+
+
+def _entry(table, i):
+    return table[min(len(table) - 1, max(0, i))]
+
+
+def vcm_flanger(p):
+    """Parameters 1-7 (raw) -> speed, manual, depth, feedback, type, spread, mix."""
+    c = Clamp()
+    return [_entry(VCM_FLANGER_HZ, p[0]), c("Manual", p[1], 0, 127), c("Depth", p[2], 0, 127), c("Feedback", p[3], 0, 127),
+            min(2, max(0, p[4])) + 1, c("Spread", p[5], 0, 127), c("Mix", p[6], 0, 127)], c.out
+
+
+def classic_flanger(p):
+    """Parameters 1-16 (raw) -> speed, depth, wave, modulation phase, delay offset, feedback, high damp, analog feel, the EQ, mix."""
+    c = Clamp()
+    return [chorus_hz(p[0]), c("LFO Depth", p[1], 0, 127), min(2, max(0, p[2])), c("Modulation Phase", 22.5 * (p[13] - 8), -180, 180),
+            _entry(CLASSIC_FLANGER_MS, p[3]), c("Feedback", p[4] - 100, -100, 100), c("Feedback High Damp", p[14] / 10, 0.1, 1),
+            c("Analog Feel", p[15], 0, 10), *insert_eq(c, *p[5:9], *p[10:13]), _signed(c, "Mix", p[9])], c.out
+
+
+def tempo_flanger(p):
+    """Parameters 1-4 and 6-14 (raw) -> speed (note index), depth, phase difference, delay offset, feedback, the EQ, mix."""
+    c = Clamp()
+    return [c("LFO Speed", p[0], 5, 29), c("LFO Depth", p[1], 0, 127), c("LFO Phase Difference", 3 * (p[13] - 64), -180, 180),
+            _offset_ms(p[3]), _signed(c, "Feedback", p[2]), *insert_eq(c, *p[5:9], *p[10:13]), _signed(c, "Mix", p[9])], c.out
+
+
+def vcm_phaser(stages, modes, spread):
+    """Parameters 1-7, and 8 with a `spread` (raw) -> speed, manual, depth, feedback, stage (index), mode, color, spread."""
+    def law(p):
+        c = Clamp()
+        return [_entry(VCM_PHASER_HZ, p[0]), c("Manual", p[1], 0, 127), c("Depth", p[2], 0, 127), c("Feedback", p[3], 0, 127),
+                min(stages - 1, max(0, p[4])), min(modes - 1, max(0, p[5])) + 1, c("Color", p[6], 0, 127),
+                *([c("Spread", p[7], 0, 127)] if spread else [])], c.out
+    return law
 
 
 def am_depth(v):
@@ -1296,7 +1398,7 @@ def unbuilt(t, b, prefix):
     """The reason a built type's block still cannot convert (an option value the plugin lacks), or None."""
     if t == CLASSIC_COMPRESSOR and prefix == "Master Effect":
         return "classic compressor: the type has no Master Effect use"
-    if t in (JAZZ_COMBO, *ANALOG_DELAYS) and prefix == "Master Effect":
+    if t in (JAZZ_COMBO, *ANALOG_DELAYS, *FLANGERS_PHASERS) and prefix == "Master Effect":
         return f"{display_name(t)}: the type has no Master Effect use"
     if t in REVERB_USES and not prefix.startswith(REVERB_USES[t]):
         return f"{display_name(t)}: the type has no {prefix} use"
@@ -1343,6 +1445,11 @@ BUILT = {VCM_EQ_501: (EQ, FIVE_BAND, range(1, 15), lambda p: five_band(p[:14])),
          JAZZ_COMBO: (AMP_CHAIN_PLUGIN, CLEAN_COMBO_SET, (*range(1, 8), 9, *range(11, 17)), jazz_combo),
          ANALOG_DELAY_RETRO: (DELAY, ANALOG_DELAY_SET, (1, 2, 3, 4, 10), analog_delay(25, 800)),
          ANALOG_DELAY_MODERN: (DELAY, ANALOG_DELAY_SET, (1, 2, 3, 4, 10), analog_delay(50, 1000)),
+         VCM_FLANGER: (CHORUS, VCM_FLANGER_SET, range(1, 8), vcm_flanger),
+         CLASSIC_FLANGER: (CHORUS, CLASSIC_FLANGER_SET, range(1, 17), classic_flanger),
+         TEMPO_FLANGER: (CHORUS, TEMPO_FLANGER_SET, range(1, 15), tempo_flanger),
+         VCM_PHASER_MONO: (CHORUS, PHASER_MONO_SET, range(1, 8), vcm_phaser(6, 3, False)),
+         VCM_PHASER_STEREO: (CHORUS, PHASER_STEREO_SET, range(1, 9), vcm_phaser(4, 2, True)),
          REV_X_HALL: (REVERB, HALL_A, range(1, 10), rev_x_hall),
          REVERB_01_02: (REVERB, HALL_B, (1, 2, 3, 4, 5, 10, 11, 12, 13, 14), tank_reverb),
          REVERB_01_30: (REVERB, STAGE_A, (1, 2, 3, 4, 5, 10, 11, 12, 13, 14), tank_reverb),
@@ -1400,6 +1507,8 @@ def build(sec, b, prefix, t, rotary_ab=False, mode_models=False):
         raw[9] = 127
     if prefix == "Variation" and t in CHORUS_FAMILY:
         raw[9] = 127  # measured: the family plays wet only on the Variation bus, whatever is stored
+    if prefix == "Variation" and t in (VCM_FLANGER, CLASSIC_FLANGER, TEMPO_FLANGER):
+        raw[6 if t == VCM_FLANGER else 9] = 127  # taken as the chorus family's, not measured: nearly every factory one stores 0
     if prefix in ("Reverb", "Variation") and t in (*TANK_REVERBS, *REVERB_USES):
         raw[9] = 127  # a bus is fully wet; on the system Reverb block parameter 10 is not a dry/wet
     values, out = fn(raw)
@@ -1422,6 +1531,14 @@ def build(sec, b, prefix, t, rotary_ab=False, mode_models=False):
     if t in ANALOG_DELAYS:
         add(sec, APPROXIMATED, b.label, f"{prefix} Type", "the repeats are a fit: their level depends on the signal's in the "
             "reference, which the model does not have", t)
+    if t == VCM_FLANGER and raw[3] > 113 and raw[1] + 0.8 * raw[2] * (1 - raw[1] / 127) > 64:
+        add(sec, APPROXIMATED, b.label, f"{prefix} Parameter 4", "the feedback is held just below ringing where the sweep goes above "
+            "64: the reference's was not measured there", raw[3])
+    if t == CLASSIC_FLANGER and raw[2] == 2:
+        add(sec, APPROXIMATED, b.label, f"{prefix} Parameter 3", "the random wave has the reference's rate and reach, not its "
+            "distribution", raw[2])
+    if t == TEMPO_FLANGER and raw[4]:
+        add(sec, APPROXIMATED, b.label, f"{prefix} Parameter 5", "the LFO Phase Reset has no target: the plugin's LFO runs free", raw[4])
     if t == REV_X_ROOM and (raw[0] >= 47 or raw[5] in (4, 13)):
         add(sec, APPROXIMATED, b.label, f"{prefix} Type", "REV-X Room is further from the reference at reverb times from 5 s and at "
             "room sizes 4 and 13", t)
@@ -1575,12 +1692,22 @@ _BAND = ((1.0, 200.0, False), (-54.0, -6.0, False), (1.0, 20.0, False), (-90.0, 
 _KNOB = (0.0, 10.0, False)
 _MS, _BAL, _TEN, _HPF, _LPF = (0.1, 200.0, False), (-63.0, 63.0, True), (0.0, 10.0, True), (20.0, 8000.0, False), (1000.0, 20000.0, False)
 _DAMP = (0.1, 1.0, False)
+_RAW = (0.0, 127.0, True)
+_EQ3 = ((32.0, 2000.0, False), (-12.0, 12.0, False), (500.0, 16000.0, False), (-12.0, 12.0, False), (100.0, 10000.0, False),
+        (-12.0, 12.0, False), (0.1, 12.0, False))
+_PHASER = ((0.1, 10.0, False), _RAW, _RAW, _RAW)
 _BURST = ((0.0, 1.0, True), (0.1, 20.0, False), _TEN, _MS, _BAL, _HPF, _LPF, _TEN, (0.0, 3.0, True), _DAMP, _BAL)
 for _plugin, _set, _ranges in (
         (DYNAMICS, MULTIBAND_SET, _BAND * 3 + ((16.0, 20000.0, False),) * 2 + ((10.0, 3000.0, False),)),
         (AMP_CHAIN_PLUGIN, CLEAN_COMBO_SET, (_KNOB,) * 7 + ((0.0, 10.0, True), (0.0, 2.0, True), (0.0, 1.0, True), (0.0, 2.0, True),
                                                             _KNOB, _KNOB, (0.0, 127.0, True))),
         (DELAY, ANALOG_DELAY_SET, ((25.0, 1000.0, False), (0.0, 127.0, True), (0.0, 127.0, True), (0.0, 4.0, True), (-63.0, 63.0, True))),
+        (CHORUS, VCM_FLANGER_SET, ((0.04, 10.0, False), _RAW, _RAW, _RAW, (1.0, 3.0, True), _RAW, _RAW)),
+        (CHORUS, CLASSIC_FLANGER_SET, ((0.0, 39.71, False), _RAW, (0.0, 2.0, True), (-180.0, 180.0, False), (0.09, 36.21, False),
+                                       (-100.0, 100.0, True), _DAMP, _TEN, *_EQ3, _BAL)),
+        (CHORUS, TEMPO_FLANGER_SET, ((5.0, 29.0, True), _RAW, (-180.0, 180.0, True), (0.0, 50.0, False), _BAL, *_EQ3, _BAL)),
+        (CHORUS, PHASER_STEREO_SET, _PHASER + ((0.0, 3.0, True), (1.0, 2.0, True), _RAW, _RAW)),
+        (CHORUS, PHASER_MONO_SET, _PHASER + ((0.0, 5.0, True), (1.0, 3.0, True), _RAW)),
         # of the reverbs, those with an insertion use: only insertion parameters take boxes
         (REVERB, ROOM_SET, ((0.3, 30.0, False), _TEN, _MS, _HPF, _LPF, _MS, (0.0, 4.0, True), _BAL, _DAMP, _BAL, _BAL)),
         (REVERB, GATED_SET, _BURST), (REVERB, REVERSE_SET, _BURST)):
@@ -1654,7 +1781,16 @@ RAW_RANGES = {
     MULTI_BAND_COMP: {**_BANDS, 13: (0, 124), 14: (0, 124), 15: (0, 23), 16: _FULL},
     JAZZ_COMBO: {**{n: (0, 100) for n in (*range(1, 8), 15, 16)}, 9: _FULL, 11: (0, 10), 12: (0, 2), 13: (0, 1), 14: (0, 2)},
     ANALOG_DELAY_RETRO: _ANALOG_DELAY, ANALOG_DELAY_MODERN: _ANALOG_DELAY,
+    VCM_FLANGER: {1: (0, 235), 2: _FULL, 3: _FULL, 4: _FULL, 5: (0, 2), 6: _FULL, 7: _FULL},
+    CLASSIC_FLANGER: {1: _FULL, 2: _FULL, 3: (0, 2), 4: (0, 139), 5: (0, 200), 10: _WET, 14: (0, 16), 15: (1, 10), 16: (0, 10),
+                      **_EQ_LOW_HIGH, **_EQ_MID},
+    TEMPO_FLANGER: {1: (5, 29), 2: _FULL, 3: _WET, 4: _FULL, 5: (0, 2), 10: _WET, 14: (4, 124), **_EQ_LOW_HIGH, **_EQ_MID},
+    VCM_PHASER_MONO: {1: (0, 252), 2: _FULL, 3: _FULL, 4: _FULL, 5: (0, 5), 6: (0, 2), 7: _FULL},
+    VCM_PHASER_STEREO: {1: (0, 252), 2: _FULL, 3: _FULL, 4: _FULL, 5: (0, 3), 6: (0, 1), 7: _FULL, 8: _FULL},
     REVERB_01_02: _TANK, REVERB_01_30: _TANK, SPX_ROOM: {**_TANK, 15: _WET}, GATED_REVERB: _BURST_RAW, REVERSE_REVERB: _BURST_RAW}
+# Slots the Data List prints as "-": a box on one moves nothing on the reference either (measured on SPX Hall 7 and 8 and VCM EQ 501 16,
+# oscairn/effects#24)
+UNUSED_SLOTS = {REVERB_01_02: range(6, 10), VCM_EQ_501: (15, 16)}
 
 
 def box_params(p, p1, vcm=False, rotary_ab=False, type_models=False):
@@ -1693,7 +1829,8 @@ def box_params(p, p1, vcm=False, rotary_ab=False, type_models=False):
                 continue
             found = None if why or n not in RAW_RANGES.get(t, {}) else plugin_param(t, n, raw)
             if found is None:
-                out[INS_PARAM_FIRST[i] + n - 1] = why or f"the {display_name(t)} plugin has no parameter for it"
+                out[INS_PARAM_FIRST[i] + n - 1] = why or ("unused by this type, so the box moves nothing" if n in UNUSED_SLOTS.get(t, ()) else
+                                                          f"the {display_name(t)} plugin has no parameter for it")
                 continue
             index, _ = found
             plugin, mode, _, fn = BUILT[t]
