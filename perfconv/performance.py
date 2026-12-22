@@ -159,13 +159,15 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
     for n in range(1, 9):
         c1.skip(f"Assignable Knob{n} Link Switch")  # read with the Super Knob (controls.common)
     rotary_ab = False
-    mode_models = False
+    mode_models = type_models = False
     if with_effects:
         ev = plugins.package_version(effects.ROTARY)
         if ev is not None and effects._version(ev) >= effects.ROTARY_AB_FROM:
             rotary_ab = effects.rotary_ab_enabled(plugins.available(effects.ROTARY), ev)
         mode_models = effects.mode_models_enabled(ev)
-    fx = effects.common(common, c, c1, c2, rotary_ab=rotary_ab, mode_models=mode_models) if with_effects else None
+        # by their own plugins' packages: published plugins are chosen one by one, so these may be older than the rotary's
+        type_models = all(effects.type_models_enabled(plugins.package_version(m[0])) for m in effects.TYPE_MODELS.values())
+    fx = effects.common(common, c, c1, c2, rotary_ab=rotary_ab, mode_models=mode_models, type_models=type_models) if with_effects else None
     if fx:
         off = next((kind for kind in ("reverb", "variation") if fx[kind] and not fx[kind][1]), None)
         if not (fx["reverb"] and fx["variation"]):
@@ -279,7 +281,7 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
             rotary_entry, rotary_why = effects.rotary_part(sec, fx, index, p1, rotary_avail, effects_version=rotary_ev)
         else:
             rotary_entry, rotary_why = None, None
-        fx_params = effects.box_params(p, p1, vcm=bool(rotary_entry), rotary_ab=rotary_ab) if with_effects else {}
+        fx_params = effects.box_params(p, p1, vcm=bool(rotary_entry), rotary_ab=rotary_ab, type_models=type_models) if with_effects else {}
         if with_effects:
             fx_params.update(effects.rotary_box_params(fx, index, rotary_why))
         send_map = {dst: (kind, bool(fx[kind][1])) for dst, kind in ((50, "reverb"), (51, "variation")) if fx and fx[kind]}  # boxes on the sends
@@ -501,7 +503,8 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
             fx_nodes = {}
             sends = boxes.sends(sends, send_raw)  # before the controls: their send targets are based on these
             if with_effects:
-                for label, text, ename in effects.part(sec, p, pb, rotary_entry, rotary_ab=rotary_ab, mode_models=mode_models):
+                for label, text, ename in effects.part(sec, p, pb, rotary_entry, rotary_ab=rotary_ab, mode_models=mode_models,
+                                                        type_models=type_models):
                     ekey, eskey = f"node-{len(nodes) + 1}", f"node-{len(snodes) + 1}"
                     fid, role = effects.plugin_of(text), effects.ROLES.get(label)
                     fx_state = boxes.effect_state(label, text)

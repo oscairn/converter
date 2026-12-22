@@ -87,9 +87,16 @@ plan measured (section 15), written again for this converter:
   v - 64; delay offsets in ms by Table #2 (0.1 ms steps to 10 ms, then 1.1 to 1.6 ms steps to 50 ms); the EQ as the
   tremolo's; Mix clamp(v - 64, -63, 63), always +63 on the Variation bus (the reference plays the family wet only
   there); Ensemble Detune: detune v - 64 cents, the shelves Table #3 at v with gains v - 64 dB.
+* The types from org.oscairn.effects 0.6.0, each a Type of its plugin that never was a Mode (before it they are not built):
+  MULTI-BAND COMP: per band attack and ratio by the Data List's Tables #8 and #10, threshold v - 127 dB, gain Table #14
+  (0 off, 3 dB steps from -60 to -24 dB, then 1 dB steps to +18); the divide frequencies Table #28; release Table #9.
+  JAZZ COMBO: the knobs v / 10; speaker, air, mic position, chorus and output level as stored.
+  ANALOG DELAY RETRO and MODERN: time 25 x 32^(v / 127) and 50 x 20^(v / 127) ms, to 0.1 ms (Tables #41 and #42);
+  feedback, input level and voicing as stored; dry/wet v - 64.
 
 State is the plugins' text state: `oscairn-effects-1 <plugin id>`, then `id=value` lines, the Mode
-parameter (ID 1) first and each mode's parameter i as ID mode << 8 | i.
+parameter (ID 1) first and each mode's parameter i as ID mode << 8 | i; from org.oscairn.effects 0.5.0 a binary
+one with the Type and the model (state()).
 """
 import json
 import math
@@ -125,6 +132,7 @@ DYNAMICS_SERIES = "0.5"
 HALL_A, HALL_B, STAGE_A, HALL_C = 3, 4, 5, 6  # the reverb plugin's modes (4-6 from Reverb 0.6.0, with a Mix from 0.6.1)
 HD_HALL, HD_ROOM, HD_PLATE = 7, 8, 9  # Hall D, Room A and Plate A, from Reverb 0.7.0 (no Mix)
 ROTARY_A, AUTO_PAN_MODE, TREMOLO_MODE = 1, 2, 3  # the tremolo & rotary plugin's modes
+MULTIBAND_SET, CLEAN_COMBO_SET, ANALOG_DELAY_SET = 3, 2, 7  # parameter sets (the ID's high byte) of Types without a Mode
 CHORUS_A_MODE, CHORUS_B_MODE, DUAL_MODULATOR_MODE, CHORUS_C_MODE, ENSEMBLE_DETUNE_MODE = 1, 2, 3, 4, 5  # the chorus plugin's
 VCM_EQ_501 = 0x0D * 128 + 0x00  # effect type numbers are MSB x 128 + LSB
 CROSS_DELAY = 0x02 * 128 + 0x00
@@ -133,6 +141,8 @@ TEMPO_DELAY_MONO = 0x02 * 128 + 0x20
 TEMPO_DELAY_STEREO = 0x02 * 128 + 0x28
 DELAY_LR = 0x02 * 128 + 0x40
 DELAY_LCR = 0x02 * 128 + 0x50
+ANALOG_DELAY_RETRO = 0x02 * 128 + 0x60
+ANALOG_DELAY_MODERN = 0x02 * 128 + 0x68
 AUTO_PAN = 0x06 * 128 + 0x00
 TREMOLO = 0x06 * 128 + 0x10
 ROTARY_SPEAKER_1 = 0x06 * 128 + 0x20
@@ -143,9 +153,11 @@ CHORUS_B = 0x03 * 128 + 0x20  # SPX CHORUS
 CHORUS_C = 0x03 * 128 + 0x30  # SYMPHONIC
 ENSEMBLE_DETUNE = 0x03 * 128 + 0x40
 CHORUS_FAMILY = (CHORUS_A, DUAL_MODULATOR, CHORUS_B, CHORUS_C, ENSEMBLE_DETUNE)
+JAZZ_COMBO = 0x07 * 128 + 0x41
 AMP_CHAIN = 0x07 * 128 + 0x44  # MULTI FX Distortion & Amp
 VCM_COMPRESSOR_376 = 0x08 * 128 + 0x00
 CLASSIC_COMPRESSOR = 0x08 * 128 + 0x10
+MULTI_BAND_COMP = 0x08 * 128 + 0x20
 REV_X_HALL = 0x01 * 128 + 0x00
 REVERB_01_01 = 0x01 * 128 + 0x01  # Hall C
 REVERB_01_03 = 0x01 * 128 + 0x03  # HD Hall
@@ -165,6 +177,7 @@ ROTARY_VCM_FROM = (0, 4, 1)  # org.oscairn.effects 0.4.1 bundles org.oscairn.rot
 ROTARY_AB_FROM = (0, 4, 2)  # org.oscairn.effects 0.4.2 adds Yamaha Rotary Speaker 1 and 2 models (06 20, 06 30)
 ROTARY_MODEL_ITEMS_FROM = (0, 4, 5)  # org.oscairn.effects 0.4.5 ships RFC 0052 rotary-model items (org.oscairn.rotary 0.2.1)
 MODE_MODELS_FROM = (0, 5, 0)  # org.oscairn.effects 0.5.0 splits Mode -> Type + Model (MDL2, RFC 0052 item types)
+TYPE_MODELS_FROM = (0, 6, 0)  # org.oscairn.effects 0.6.0 adds the Types that never were Modes (TYPE_MODELS)
 ROTARY_MODEL_ITEM_TYPE = "org.oscairn.effects.rotary-model"
 REVERB_MODEL_ITEM_TYPE = "org.oscairn.effects.reverb-model"
 DELAY_MODEL_ITEM_TYPE = "org.oscairn.effects.delay-model"
@@ -255,8 +268,21 @@ MODE_MODELS = {
     (AMP_CHAIN_PLUGIN, AMP_CHAIN_A_MODE): (0, "org.oscairn.amp.yamaha-multi-fx", AMP_MODEL_ITEM_TYPE, "model",
                                            "81bb696fd16ef47850e73a40683d998f0f331b53cab87cc0d6a5dc15ae7835c7"),
 }
+# The Types that never were Modes (effects >= 0.6.0), by effect type number: (plugin_id, then as MODE_MODELS). The two delays
+# share one Type and one parameter set.
+TYPE_MODELS = {
+    MULTI_BAND_COMP: (DYNAMICS, 1, "org.oscairn.dynamics.yamaha-multi-band-comp", DYNAMICS_MODEL_ITEM_TYPE, "model",
+                      "f672a94d68b5e1e92c24260e6b93ac6869680d7b96d3626d52b22360f956e1d8"),
+    JAZZ_COMBO: (AMP_CHAIN_PLUGIN, 1, "org.oscairn.amp.yamaha-jazz-combo", AMP_MODEL_ITEM_TYPE, "model",
+                 "ef972086ac870e7f5d68d546c94bcabab07bcfcfa6007608d45d180777829dd0"),
+    ANALOG_DELAY_RETRO: (DELAY, 4, "org.oscairn.delay.yamaha-analog-delay-retro", DELAY_MODEL_ITEM_TYPE, "model",
+                         "0c87dba4eb3a56220c20fff64b470c1ecbb90b01c0401bc4405367b24dbb29dc"),
+    ANALOG_DELAY_MODERN: (DELAY, 4, "org.oscairn.delay.yamaha-analog-delay-modern", DELAY_MODEL_ITEM_TYPE, "model",
+                          "6e638306a1d2b759f600ec92b9b0c1f3cfa9359d26b596bc7edfad6a21aa75ae"),
+}
 _MODE_MODEL_INFO = {model_id: (plugin_id, effect_type, item_type, picker_id, sha256)
-                    for (plugin_id, _), (effect_type, model_id, item_type, picker_id, sha256) in MODE_MODELS.items()}
+                    for plugin_id, effect_type, model_id, item_type, picker_id, sha256 in
+                    [(plugin_id, *model) for (plugin_id, _), model in MODE_MODELS.items()] + list(TYPE_MODELS.values())}
 VCM_SPEED_CONTROL_DEST = 379  # controller box destination VCM Rotary Parameter 3 (377-400: parameters 1-24, Part 1 only)
 VCM_NOISE_OFF = -120.0  # the rotary's Noise at which it is off (dB)
 
@@ -292,8 +318,15 @@ def mode_models_enabled(effects_version=None):
     return effects_version is not None and _version(effects_version) >= MODE_MODELS_FROM
 
 
-def is_built(t, rotary_ab=False):
-    """Whether effect type `t` can be built given `rotary_ab` (>= 0.4.2)."""
+def type_models_enabled(effects_version=None):
+    """Whether the effects plugins have the Types that never were Modes (TYPE_MODELS, org.oscairn.effects >= 0.6.0)."""
+    return effects_version is not None and _version(effects_version) >= TYPE_MODELS_FROM
+
+
+def is_built(t, rotary_ab=False, type_models=False):
+    """Whether effect type `t` can be built given `rotary_ab` (>= 0.4.2) and `type_models` (>= 0.6.0)."""
+    if t in TYPE_MODELS:
+        return type_models
     return t in BUILT or (rotary_ab and t == ROTARY_SPEAKER_2)
 
 
@@ -428,11 +461,12 @@ def mode_model_body(effect_type, model_id, sha256=""):
     return b"MDL2" + struct.pack("<IH", effect_type, len(raw_id)) + raw_id + struct.pack("<H", len(raw_sha)) + raw_sha
 
 
-def state(plugin_id, mode, values, mode_models=False):
-    """The plugin's state: legacy text state (< 0.5.0) or OSCS v2 with Type (id 2) + MDL2 model body (>= 0.5.0)."""
-    if mode_models:
-        effect_type, model_id, _, _, sha256 = MODE_MODELS[(plugin_id, mode)]
-        params = {MODE_PARAM_ID: mode, TYPE_PARAM_ID: effect_type}
+def state(plugin_id, mode, values, mode_models=False, model=None):
+    """The plugin's state: legacy text state (< 0.5.0) or OSCS v2 with Type (id 2) + MDL2 model body (>= 0.5.0).
+    `model`: a TYPE_MODELS entry; `mode` is then its parameter set, and no Mode is written, as it has none."""
+    if mode_models or model:
+        effect_type, model_id, _, _, sha256 = model[1:] if model else MODE_MODELS[(plugin_id, mode)]
+        params = {TYPE_PARAM_ID: effect_type} if model else {MODE_PARAM_ID: mode, TYPE_PARAM_ID: effect_type}
         for i, v in enumerate(values):
             params[mode << 8 | i] = v
         return oscs_state(MODE_STATE_VERSION, params, mode_model_body(effect_type, model_id, sha256))
@@ -585,6 +619,16 @@ def delay_lcr(params):
     return [_ms(c, "Time L", p[0]), _ms(c, "Time R", p[1]), _ms(c, "Time C", p[2]), _ms(c, "Feedback Time", p[3]),
             _signed(c, "Feedback", p[4]), c("Level C", p[5], 0, 127), _damping(c, p[6]),
             _signed(c, "Mix", p[9])] + delay_eq(c, p), c.out
+
+
+def analog_delay(first, last):
+    """Parameters 1-4 and 10 (raw) -> an Analog Delay's time (geometric from `first` to `last` ms, to 0.1 ms: the Data
+    List's Tables #41 and #42), feedback, input level, voicing, dry/wet."""
+    def law(p):
+        c = Clamp()
+        return [round(first * (last / first) ** (min(127, max(0, p[0])) / 127), 1), c("Feedback", p[1], 0, 127),
+                c("Input Level", p[2], 0, 127), min(4, max(0, p[3])), _signed(c, "Mix", p[9])], c.out
+    return law
 
 
 # Tremolo & Rotary: Rotary A (ROTARY SPEAKER 1), Auto Pan, Tremolo
@@ -992,9 +1036,10 @@ def compressor(params):
     return [comp_db(p[0]), comp_db(p[1]), min(4, max(0, p[2])), comp_attack_ms(p[3]), comp_release_ms(p[4])], []
 
 
-# CLASSIC COMPRESSOR (Compressor A): the Data List's tables 8 (attack), 9 (release) and 10 (ratio)
-COMP_A_ATTACK_MS = (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14, 16, 18, 20, 23, 26, 30, 35, 40)
-COMP_A_RELEASE_MS = (10, 15, 25, 35, 45, 55, 65, 75, 85, 100, 115, 140, 170, 230, 340, 680)
+# CLASSIC COMPRESSOR (Compressor A) and MULTI-BAND COMP: the Data List's tables 8 (attack), 9 (release) and 10 (ratio);
+# Compressor A's attack ends at index 19, its release at 15
+COMP_A_ATTACK_MS = (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14, 16, 18, 20, 23, 26, 30, 35, 40, 50, 60, 70, 80, 100, 120, 140, 160, 180, 200)
+COMP_A_RELEASE_MS = (10, 15, 25, 35, 45, 55, 65, 75, 85, 100, 115, 140, 170, 230, 340, 680, 850, 1000, 1200, 1500, 1700, 2000, 2400, 3000)
 COMP_A_RATIOS = (1.0, 1.5, 2.0, 3.0, 5.0, 7.0, 10.0, 20.0)
 
 
@@ -1005,6 +1050,33 @@ def compressor_a(params):
     return [COMP_A_ATTACK_MS[min(19, max(0, p[0]))], COMP_A_RELEASE_MS[min(15, max(0, p[1]))],
             c("Threshold", p[2] - 127, -48, -6), COMP_A_RATIOS[min(7, max(0, p[3]))],
             c("Output Level", 40 * math.log10(p[4] / 127) if p[4] else -90, -90, 0)], c.out
+
+
+def multiband_gain_db(i):
+    """Table #14: 0 is off (the plugin's -90 dB), then -60 to -24 dB in 3 dB steps and on to +18 dB in 1 dB steps."""
+    i = min(55, max(0, i))
+    return -90 if i == 0 else 3 * i - 63 if i <= 13 else i - 37
+
+
+# Table #28, 40 steps a decade: its values from 10 to 95 Hz (it starts at 16 Hz)
+DIVIDE_HZ_DECADE = (10, 10.6, 11.2, 11.8, 12.5, 13.2, 14, 15, 16, 17, 18, 19, 20, 21.2, 22.4, 23.6, 25, 26.5, 28, 30, 31.5, 33.5, 35.5, 37.5,
+                    40, 42.5, 45, 47.5, 50, 53, 56, 60, 63, 67, 71, 75, 80, 85, 90, 95)
+
+
+def divide_hz(i):
+    decade, step = divmod(min(124, max(0, i)) + 8, 40)
+    return round(DIVIDE_HZ_DECADE[step] * 10 ** decade, 1)
+
+
+def multiband(p):
+    """Parameter 1-15 (raw) -> each band's attack, threshold, ratio and gain, the two divide frequencies, the common release.
+    Parameter 16 (side-chain input level) changes nothing without a side-chain source, which the plugin has no input for."""
+    c, v = Clamp(), []
+    for b, name in enumerate(("Low", "Mid", "High")):
+        attack, threshold, ratio, gain = p[4 * b: 4 * b + 4]
+        v += [COMP_A_ATTACK_MS[min(29, max(0, attack))], c(f"{name} Threshold", threshold - 127, -54, -6),
+              COMP_A_RATIOS[min(7, max(0, ratio))], multiband_gain_db(gain)]
+    return v + [divide_hz(p[12]), divide_hz(p[13]), COMP_A_RELEASE_MS[min(23, max(0, p[14]))]], c.out
 
 
 # REV-X Hall
@@ -1072,6 +1144,17 @@ def amp_chain(p):
             c("Delay Time", p[15], 0, 127), c("Output Level", p[8], 0, 127)], c.out
 
 
+def jazz_combo(p):
+    """07 41: panning, volume, distortion, bass, middle, treble, high treble, speaker, speaker air, mic position, chorus,
+    vibrato speed, depth, output level."""
+    c = Clamp()
+    knob = lambda name, v: c(name, v / 10, 0, 10)  # noqa: E731
+    names = ("Panning", "Volume", "Distortion", "Bass", "Middle", "Treble", "High Treble")
+    return [knob(name, v) for name, v in zip(names, p)] + [
+        min(10, max(0, p[10])), min(2, max(0, p[11])), min(1, max(0, p[12])), min(2, max(0, p[13])),
+        knob("Vib Speed", p[14]), knob("Depth", p[15]), c("Output Level", p[8], 0, 127)], c.out
+
+
 def amp_chain_unbuilt(prefix, peek):
     """Why a type 07 44 block cannot convert, or None: an option value the plugin does not build, or a use outside an
     insertion (the plan's register 72: the bus use is not verified)."""
@@ -1086,6 +1169,8 @@ def unbuilt(t, b, prefix):
     """The reason a built type's block still cannot convert (an option value the plugin lacks), or None."""
     if t == CLASSIC_COMPRESSOR and prefix == "Master Effect":
         return "classic compressor: the type has no Master Effect use"
+    if t in (JAZZ_COMBO, *ANALOG_DELAYS) and prefix == "Master Effect":
+        return f"{display_name(t)}: the type has no Master Effect use"
     return amp_chain_unbuilt(prefix, b.peek) if t == AMP_CHAIN else None
 
 
@@ -1096,11 +1181,12 @@ def side_chain(sec, block, key, t):
     """Reports a compressor's side-chain source (Part 1-16, A/D or Master), which the plugin has
     no input for yet: it compresses on its own input."""
     v = block.peek(key)
-    if t in (VCM_COMPRESSOR_376, CLASSIC_COMPRESSOR) and v != SIDE_CHAIN_OFF:
+    level = {CLASSIC_COMPRESSOR: 11, MULTI_BAND_COMP: 16}.get(t)
+    if t in (VCM_COMPRESSOR_376, CLASSIC_COMPRESSOR, MULTI_BAND_COMP) and v != SIDE_CHAIN_OFF:
         source = f"Part {v + 1}" if v < 16 else {16: "A/D", 17: "Master"}.get(v, str(v))
         add(sec, APPROXIMATED, block.label, key, f"side-chain from {source}: the dynamics plugin has no side-chain "
             "input yet, so it compresses on its own input" +
-            ("; its Side Chain Input Level (parameter 11) has no target" if t == CLASSIC_COMPRESSOR else ""), v)
+            (f"; its Side Chain Input Level (parameter {level}) has no target" if level else ""), v)
 
 
 # Types built, by number: (plugin, mode, the parameters they read (1-based), raw parameters -> (values, clamped))
@@ -1123,6 +1209,11 @@ BUILT = {VCM_EQ_501: (EQ, FIVE_BAND, range(1, 15), lambda p: five_band(p[:14])),
          AMP_CHAIN: (AMP_CHAIN_PLUGIN, AMP_CHAIN_A_MODE, (1, 2, 4, 5, 6, 7, 8, 9, 11, 13, 14, 15, 16), amp_chain),
          VCM_COMPRESSOR_376: (DYNAMICS, CIRCUIT_COMPRESSOR, (1, 2, 3, 4, 5, 11), compressor),
          CLASSIC_COMPRESSOR: (DYNAMICS, COMPRESSOR_A_MODE, (1, 2, 3, 4, 5, 11), compressor_a),
+         # from effects 0.6.0 (is_built), with a parameter set for the mode
+         MULTI_BAND_COMP: (DYNAMICS, MULTIBAND_SET, range(1, 17), multiband),
+         JAZZ_COMBO: (AMP_CHAIN_PLUGIN, CLEAN_COMBO_SET, (*range(1, 8), 9, *range(11, 17)), jazz_combo),
+         ANALOG_DELAY_RETRO: (DELAY, ANALOG_DELAY_SET, (1, 2, 3, 4, 10), analog_delay(25, 800)),
+         ANALOG_DELAY_MODERN: (DELAY, ANALOG_DELAY_SET, (1, 2, 3, 4, 10), analog_delay(50, 1000)),
          REV_X_HALL: (REVERB, HALL_A, range(1, 10), rev_x_hall),
          REVERB_01_02: (REVERB, HALL_B, (1, 2, 3, 4, 5, 10, 11, 12, 13, 14), tank_reverb),
          REVERB_01_30: (REVERB, STAGE_A, (1, 2, 3, 4, 5, 10, 11, 12, 13, 14), tank_reverb),
@@ -1133,6 +1224,7 @@ BUILT = {VCM_EQ_501: (EQ, FIVE_BAND, range(1, 15), lambda p: five_band(p[:14])),
 
 TANK_REVERBS = (REVERB_01_02, REVERB_01_30, REVERB_01_01)
 DELAYS = (CROSS_DELAY, TEMPO_CROSS_DELAY, TEMPO_DELAY_STEREO, TEMPO_DELAY_MONO, DELAY_LR, DELAY_LCR)
+ANALOG_DELAYS = (ANALOG_DELAY_RETRO, ANALOG_DELAY_MODERN)
 
 
 def build(sec, b, prefix, t, rotary_ab=False, mode_models=False):
@@ -1161,8 +1253,9 @@ def build(sec, b, prefix, t, rotary_ab=False, mode_models=False):
     for n in read:
         b[f"{prefix} Parameter {n}"]
     raw = [b.peek(f"{prefix} Parameter {n}") for n in range(1, 17)]
-    if prefix == "Variation" and t in DELAYS and raw[9] == 0:
-        raw[9] = 127  # measured: a stored Dry/Wet of 0 plays as wet only, like 127 (the printed range starts at 1)
+    if prefix == "Variation" and t in DELAYS + ANALOG_DELAYS and raw[9] == 0:
+        # measured on DELAYS: a stored Dry/Wet of 0 plays as wet only, like 127 (the printed range starts at 1)
+        raw[9] = 127
     if prefix == "Variation" and t in CHORUS_FAMILY:
         raw[9] = 127  # measured: the family plays wet only on the Variation bus, whatever is stored
     if prefix in ("Reverb", "Variation") and t in TANK_REVERBS:
@@ -1175,6 +1268,14 @@ def build(sec, b, prefix, t, rotary_ab=False, mode_models=False):
     if t == CLASSIC_COMPRESSOR and prefix == "Variation":
         add(sec, APPROXIMATED, b.label, "Variation Type", "Compressor A on the Variation bus is not measured (the effects "
             "fork's known difference 77)", t)
+    if t in TYPE_MODELS and not prefix.startswith("Insertion"):
+        add(sec, APPROXIMATED, b.label, f"{prefix} Type", f"{display_name(t)} is measured as an insertion only, not as the {prefix}", t)
+    if t == JAZZ_COMBO and raw[2] > 25:
+        add(sec, APPROXIMATED, b.label, f"{prefix} Parameter 3", "above 2.5 the distortion is a likeness: the third harmonic is "
+            "strong and the even ones are missing", raw[2])
+    if t in ANALOG_DELAYS:
+        add(sec, APPROXIMATED, b.label, f"{prefix} Type", "the repeats are a fit: their level depends on the signal's in the "
+            "reference, which the model does not have", t)
     if t == AMP_CHAIN:
         add(sec, APPROXIMATED, b.label, f"{prefix} Parameter 9", "the insertion level is a fit: the chain runs 7.915 dB "
             "below the rendered level and raises its output again (the effects fork's known difference 66)", raw[8])
@@ -1185,7 +1286,7 @@ def build(sec, b, prefix, t, rotary_ab=False, mode_models=False):
         add(sec, APPROXIMATED, b.label, f"{prefix} Parameter 10", "the Dry/Wet is carried with the delays' law, not measured "
             "on these reverb types (the effects fork's Mix)", raw[9])
     b.finish("unused by this type")
-    return state(plugin, mode, values, mode_models=mode_models)
+    return state(plugin, mode, values, mode_models=mode_models, model=TYPE_MODELS.get(t))
 
 
 # Part 2-band EQ
@@ -1314,6 +1415,16 @@ INS_PARAM_FIRST = (1, 25)  # controller box destinations of Insertion A and B Pa
 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "effect_params.json")) as _f:
     # {plugin ID: {parameter ID: (min, max, stepped)}}, read from the published build (tools/import_effect_params.py)
     PARAMS = {k: {r[0]: (r[3], r[4], r[5]) for r in v} for k, v in json.load(_f)["plugins"].items()}
+# {plugin ID: {parameter ID: (min, max, stepped)}} of the Types without a Mode, as oscairn/effects plugin/src/tables.rs has them:
+# effect_params.json is from an older build (drop this once it is imported from 0.6.0)
+_BAND = ((1.0, 200.0, False), (-54.0, -6.0, False), (1.0, 20.0, False), (-90.0, 18.0, False))
+_KNOB = (0.0, 10.0, False)
+for _plugin, _set, _ranges in (
+        (DYNAMICS, MULTIBAND_SET, _BAND * 3 + ((16.0, 20000.0, False),) * 2 + ((10.0, 3000.0, False),)),
+        (AMP_CHAIN_PLUGIN, CLEAN_COMBO_SET, (_KNOB,) * 7 + ((0.0, 10.0, True), (0.0, 2.0, True), (0.0, 1.0, True), (0.0, 2.0, True),
+                                                            _KNOB, _KNOB, (0.0, 127.0, True))),
+        (DELAY, ANALOG_DELAY_SET, ((25.0, 1000.0, False), (0.0, 127.0, True), (0.0, 127.0, True), (0.0, 4.0, True), (-63.0, 63.0, True)))):
+    PARAMS[_plugin].update({_set << 8 | _i: _r for _i, _r in enumerate(_ranges)})
 _PROBES = (*range(128), 1000, 16383)  # every 7-bit value (the option values too) and the delay times
 
 
@@ -1355,6 +1466,8 @@ _EQ_MID = {11: (14, 54), 12: (52, 76), 13: (1, 120)}
 _TIME, _FULL, _WET = (1, 16383), (0, 127), (1, 127)
 _TANK = {1: (0, 69), 2: (0, 10), 3: (0, 63), 4: (0, 52), 5: (34, 60), 10: _WET, 11: (0, 63), 12: (0, 4), 13: _WET, 14: (1, 10)}
 _TEMPO_DELAY = {1: (0, 19), 2: _WET, 3: (1, 10), 4: _WET, 5: _WET, 10: _WET, **_EQ_OUT}
+_BANDS = {4 * b + n: span for b in range(3) for n, span in ((1, (0, 29)), (2, (73, 121)), (3, (0, 7)), (4, (0, 55)))}
+_ANALOG_DELAY = {1: _FULL, 2: _FULL, 3: _FULL, 4: (0, 4), 10: _WET}
 RAW_RANGES = {
     VCM_EQ_501: {1: (12, 84), 2: (60, 300), 3: (0, 60), 4: (20, 124), 5: (0, 360), 6: (0, 60), 7: (20, 124), 8: (0, 360), 9: (0, 60),
                  10: (20, 124), 11: (0, 360), 12: (60, 124), 13: (60, 300), 14: (60, 300)},
@@ -1377,10 +1490,13 @@ RAW_RANGES = {
     AMP_CHAIN: {1: (0, 100), 5: (0, 100), 7: (0, 100), 8: (0, 100), 9: _FULL, 15: _FULL, 16: _FULL},  # its options take no box (AMP_OPTIONS)
     VCM_COMPRESSOR_376: {1: (0, 200), 2: (0, 200), 3: (0, 4), 4: (0, 200), 5: (0, 200), 11: _FULL},
     CLASSIC_COMPRESSOR: {1: (0, 19), 2: (0, 15), 3: (79, 121), 4: (0, 7), 5: _FULL, 11: _FULL},
+    MULTI_BAND_COMP: {**_BANDS, 13: (0, 124), 14: (0, 124), 15: (0, 23), 16: _FULL},
+    JAZZ_COMBO: {**{n: (0, 100) for n in (*range(1, 8), 15, 16)}, 9: _FULL, 11: (0, 10), 12: (0, 2), 13: (0, 1), 14: (0, 2)},
+    ANALOG_DELAY_RETRO: _ANALOG_DELAY, ANALOG_DELAY_MODERN: _ANALOG_DELAY,
     REVERB_01_02: _TANK, REVERB_01_30: _TANK}
 
 
-def box_params(p, p1, vcm=False, rotary_ab=False):
+def box_params(p, p1, vcm=False, rotary_ab=False, type_models=False):
     """{controller box destination 1-48 (Insertion A and B Parameter 1-24): (effect name, parameter ID, min, max, stepped,
     raw value -> the parameter's, stored raw value, its raw range) or the reason a box on it is not converted}: the plugin parameter each
     insertion parameter maps to; only the destinations the Part's active boxes have."""
@@ -1392,7 +1508,7 @@ def box_params(p, p1, vcm=False, rotary_ab=False):
         t, prefix = v[f"Insertion-{letter} Type"], f"Insertion-{letter}"
         why = (f"Insertion {letter} is off" if not t or not p1.peek(f"Insertion FX {letter} Switch") else
                "Part 1's Insertion B plays the VCM Rotary, not its own type" if vcm and letter == "B" else
-               f"type {type_name(t)} is not built in the effects plugins yet" if not is_built(t, rotary_ab) else
+               f"type {type_name(t)} is not built in the effects plugins yet" if not is_built(t, rotary_ab, type_models) else
                amp_chain_unbuilt(prefix, v.__getitem__) if t == AMP_CHAIN else None)
         nmax = 18 if (rotary_ab and t == ROTARY_SPEAKER_2) else 16
         raw = None if why else [v[f"{prefix} Parameter {n}"] for n in range(1, nmax + 1)]
@@ -1426,7 +1542,7 @@ def box_params(p, p1, vcm=False, rotary_ab=False):
     return out
 
 
-def part(sec, p, pb, rotary=None, rotary_ab=False, mode_models=False):
+def part(sec, p, pb, rotary=None, rotary_ab=False, mode_models=False, type_models=False):
     """The Part's Insertion A and B and its Part EQs, in signal order (the insertions in the
     Part's connection order, then the 3-band and 2-band EQs): [(label, state, display name)]. Insertion
     types the plugins do not build yet are left out and reported."""
@@ -1446,12 +1562,12 @@ def part(sec, p, pb, rotary=None, rotary_ab=False, mode_models=False):
                 b.skip(key)
         elif not on:
             b.finish(f"Insertion {letter} is switched off", whole=True)
-        elif is_built(t, rotary_ab) and not (why := unbuilt(t, b, f"Insertion-{letter}")):
+        elif is_built(t, rotary_ab, type_models) and not (why := unbuilt(t, b, f"Insertion-{letter}")):
             b.skip(f"Insertion-{letter} Type")
             inserts.append((f"Insertion {letter}", build(sec, b, f"Insertion-{letter}", t, rotary_ab=rotary_ab, mode_models=mode_models), display_name(t)))
             side_chain(sec, p3, f"Insertion-{letter} Side Chain Part", t)
         else:
-            b.finish(why if is_built(t, rotary_ab) else f"type {type_name(t)} is not built in the effects plugins yet", whole=True)
+            b.finish(why if is_built(t, rotary_ab, type_models) else f"type {type_name(t)} is not built in the effects plugins yet", whole=True)
     order = p3["Insertion Connection Type"]  # 0 parallel, 1 A to B, 2 B to A
     if order == 2:
         inserts.reverse()
@@ -1516,7 +1632,7 @@ def return_gain(v):
     return 0.0 if db is None else 10 ** (db / 20)
 
 
-def common(sec, c, c1, c2, rotary_ab=False, mode_models=False):
+def common(sec, c, c1, c2, rotary_ab=False, mode_models=False, type_models=False):
     """The Performance's effects: {"master": master EQ state or None, "mfx": Master Effect state or
     None, "mfx_name": its display name, "reverb"/"variation": (type, state or None, return gain, pan value) or None}. Blocks are
     read and finished here."""
@@ -1529,7 +1645,7 @@ def common(sec, c, c1, c2, rotary_ab=False, mode_models=False):
     meq.finish("the Master EQ is off or flat" if not out["master"] else "")
     mfx = Block(sec, "common.mfx", c["mfx"])
     t = mfx.peek("Master Effect Type")
-    why = unbuilt(t, mfx, "Master Effect") if is_built(t, rotary_ab) else f"type {type_name(t)} is not built in the effects plugins yet"
+    why = unbuilt(t, mfx, "Master Effect") if is_built(t, rotary_ab, type_models) else f"type {type_name(t)} is not built in the effects plugins yet"
     if c1["Master Effect Switch"] and not why:
         mfx.skip("Master Effect Type")
         mfx.skip("Master Effect Preset Number")
@@ -1574,7 +1690,7 @@ def common(sec, c, c1, c2, rotary_ab=False, mode_models=False):
                 b.skip(key)
             continue
         built = None
-        why = unbuilt(t, b, name) if is_built(t, rotary_ab) else f"type {type_name(t)} is not built in the effects plugins yet"
+        why = unbuilt(t, b, name) if is_built(t, rotary_ab, type_models) else f"type {type_name(t)} is not built in the effects plugins yet"
         if not why:
             b.skip(f"{name} Type")
             b.skip(f"{name} Preset Number")
