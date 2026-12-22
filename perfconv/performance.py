@@ -172,6 +172,7 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
         c2.drop("Send Variation To Reverb", "the Variation's send to the Reverb is not converted yet" if fx["reverb"][1]
                 else "the Reverb type is not built yet")
     scene_select = c2["Scene Select"]
+    c1.skip("Scene Mixing / AEG Value Mode")  # measured: a scene recalls the same values in both modes
     # Assignable Switch 1-2 Mode (0 Momentary, 1 Latch, the host's default)
     physical = {f"button:{n}": {"latch": False} for n in (1, 2) if c1[f"Assignable Switch {n} Mode"] == 0}
     channel_pressure = c1["Keyboard After Touch Mode"] == 1  # 0 Poly (the host's default), 1 Channel
@@ -265,6 +266,8 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
         if with_effects:
             fx_params.update(effects.rotary_box_params(fx, index, rotary_why))
         send_map = {dst: (kind, bool(fx[kind][1])) for dst, kind in ((50, "reverb"), (51, "variation")) if fx and fx[kind]}  # boxes on the sends
+        # the Part's offsets with the Performance's, which a scene replaces
+        own_offsets = {k: p2.peek(k) - 64 + offsets.get(k, 0) for keys in pcm.SCENE_OFFSETS.values() for k in keys}
         pcm_sound = unplayable = pcm_version = None
         if p["engine"] in (0, 1) and sample_engine == "pcm":
             pcm_version = plugins.version(pcm.PLUGIN_ID)
@@ -521,6 +524,7 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
         part_sends[part_id] = sends
         scene_parts.append({"id": part_id, "sec": sec, "scenes": p["scenes"], "offset": boxes.volume - p2.peek("Volume"),
                             "arp": chain[0] if arp_part else None, "arp_switch": p1.peek("Part Arp Switch"),
+                            "own": own_offsets, "sampler": (key, pcm_sound["part"]) if plugin_id == pcm.PLUGIN_ID and pcm._v0_11(pcm_version) else None,
                             "keyboard": keyboard,
                             "zones": functools.partial(_scene_zones, velocities, bool(arp_part and plugin_id),
                                                        p["engine"] != 2, perf_shift)})
@@ -528,7 +532,7 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
             pb["arp"].finish("no arpeggio is selected in the part", whole=True)
         _finish_part(sec, p, pb, effects_read=bool(plugin_id) and with_effects)
 
-    pcs, pas, ctrl, sk = controls.common(common, c, c1, knob_ids, len(perf_controls) + 1)
+    pcs, pas, ctrl, sk = controls.common(common, c, c1, knob_ids, len(perf_controls) + 1, scene_select + 1)
     perf_controls += pcs
     perf_assignments += pas
     arp_control = None
@@ -556,7 +560,7 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
         if silent and not sp["keyboard"]:  # the reference plays its selected part anyway; the host has none, so this is silent
             add(sp["sec"], APPROXIMATED, "part.p1", "Keyboard Control Switch", "kept as the source says (off): the Performance plays "
                 "no part from the keyboard because every part has Keyboard Control off, so it is silent from the keyboard", 0)
-    perf_scenes = scenes.convert(common, c, master, scene_parts, built, super_knob, arp_control)
+    perf_scenes = scenes.convert(common, c, master, scene_parts, built, super_knob, arp_control, {p["id"]: p for p in parts})
     for w in wires:  # shortcut: Oscairn keeps no zones on a wire inside a chain once the part is edited
         w["zones"] = inner_zones.get((w["part"], w["from"], w["to"]), w["zones"]) if w["kind"] == "notes" else w["zones"]
     doc = oscairn.performance_doc(oscairn.info(perf_id, name, f"Converted from {os.path.basename(source)}"),

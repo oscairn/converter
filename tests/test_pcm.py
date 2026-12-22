@@ -148,6 +148,58 @@ class Portamento(Base):
         self.assertEqual(self.written(self.glider(Portamento_Time=120), offset=32), ([127, 1, 0], []))
 
 
+class SceneOffsets(Base):
+    """A sample Part's offsets in scenes, as the Sampler's parameters."""
+    def values(self, scenes, own=None, common=None):
+        """[{parameter: value}] of the 8 scenes, their scopes, the Part's report on its scenes. `scenes`: {scene: (kinds, Part values, common values)}."""
+        p = self.part()
+        fx.set_values(p, ("p2",), "part.p2", _=own or {})
+        for i, (_, part, _) in scenes.items():
+            fx.set_values(p, ("scenes", i), "part.scene", _=part)
+        perf = fx.performance(p)
+        fx.set_values(perf, ("common", "c2"), "common.c2", _=common or {})
+        for i, (kinds, _, common_values) in scenes.items():
+            fx.set_values(perf, ("common", "scenes", i, "s1"), "common.scene1", _={f"Scene {k} Memorize Switch": 1 for k in kinds})
+            fx.set_values(perf, ("common", "scenes", i, "s2"), "common.scene2", _=common_values)
+        rep, (doc, _), _, _ = performance.convert(pfm.write(perf), "t.pfm", self.waves, performance.Plugins(contexts={pcm.PLUGIN_ID: False}), None, None,
+                                                  pack_samples="test", sample_engine="pcm", pcm_coverage=COVERED, pcm_packs=self.packs)
+        node = next(n["key"] for n in doc["nodes"] if n["plugin"]["id"] == pcm.PLUGIN_ID)
+        self.assertTrue(all(v["node"] == node for s in doc["scenes"] for v in s["values"]))
+        return [{v["param"]: v["value"] for v in s["values"]} for s in doc["scenes"]], [s["scope"] for s in doc["scenes"]], \
+            [i for i in rep.parts[0]["items"] if i["block"].startswith("part.scene")]
+
+    def test_the_envelope_replaces_the_parts_own_under_aeg(self):
+        times = {"AEG Attack Time": 72, "AEG Decay Time": 60, "AEG Sustain Level": 32, "AEG Release Time": 76}
+        values, scopes, items = self.values({0: (["AEG"], times, {}), 1: (["AEG"], {}, {}), 2: (["Mixing"], times, {})},
+                                            own={"AEG Attack Time": 68})
+        self.assertEqual(values[0], {67: 8, 68: -4, 69: -32, 70: 12})
+        self.assertEqual(values[1], {67: 0, 68: 0, 69: 0, 70: 0})  # memorized neutral: no longer the Part's own
+        self.assertEqual(values[2:], [{}] * 6)  # not memorized: they stay as they are
+        self.assertEqual(scopes[:3], [["parameters"], ["parameters"], ["mix", "mutes"]])
+        self.assertEqual(items, [])
+
+    def test_the_filter_moves_from_the_sounds_own_under_mixing(self):
+        filt = {"Filter Cutoff Frequency": 40, "Filter Resonance/ Width": 80, "FEG Depth": 72}
+        values, _, items = self.values({0: (["Mixing"], filt, {}), 1: (["AEG"], filt, {})}, own={"Filter Cutoff Frequency": 48, "FEG Depth": 60})
+        # the sound holds its own -16 and -4, and the parameters add to them: resonance and depth in two steps a unit
+        self.assertEqual(values[0], {66: -24 + 16, 15: 32, 20: 2 * (8 + 4)})
+        self.assertEqual((values[1], items), ({}, []))
+
+    def test_the_performances_offsets_add(self):
+        values, _, _ = self.values({0: (["Mixing", "AEG"], {"AEG Attack Time": 72, "Filter Cutoff Frequency": 60},
+                                        {"AEG Attack Time": 66, "Filter Cutoff Frequency": 54})}, common={"Cutoff Frequency": 62})
+        self.assertEqual(values[0], {67: 10, 66: -4 - 10 + 2})
+
+    def test_scenes_with_the_parts_own_values_write_nothing(self):
+        own = {"AEG Attack Time": 72, "Filter Cutoff Frequency": 40}
+        self.assertEqual(self.values({0: (["Mixing", "AEG"], own, {})}, own=own)[0], [{}] * 8)
+
+    def test_past_the_parameters_range_is_limited_and_reported(self):
+        values, _, items = self.values({0: (["Mixing"], {"FEG Depth": 127}, {})}, own={"FEG Depth": 34})
+        self.assertEqual(values[0], {20: 64})
+        self.assertEqual([(i["status"], i["param"], i["value"]) for i in items], [("approximated", "FEG Depth", 186)])
+
+
 class Mapping(Base):
     def test_elements_and_regions(self):
         p = self.part(pitch={"Coarse Tune": 64 - 12, "Fine Tune": 63},  # fine -1: -1.5625 cents, truncated toward zero to -1

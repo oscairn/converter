@@ -50,6 +50,7 @@ import math
 import os
 import re
 
+from . import pfm
 from .effects import send_gain as effects_send_gain
 from .report import APPROXIMATED, CONVERTED, DROPPED, Block, add
 
@@ -543,9 +544,10 @@ class Part:
 PART_KNOB_FIRST = 226  # common box destinations 226-353: Part 1-16 Assignable Knob 1-8
 
 
-def common(section, c, c1, parts, first_id):
+def common(section, c, c1, parts, first_id, selected=0):
     """The Performance's Assignable Knobs and the Super Knob. `parts`: {Part index in the file:
-    (Oscairn part ID, {"knob:n": control ID})}. Returns (controls, assignments)."""
+    (Oscairn part ID, {"knob:n": control ID})}. `selected`: the scene (1-8) the Performance is stored on. A scene that
+    memorizes the Super Knob links has the ones off in it in their targets' `offIn`. Returns (controls, assignments)."""
     ctrl = Block(section, "common.ctrl", c["ctrl"])
     sk = Block(section, "common.superknob", c["superknob"])
     knobs = {}  # n -> [targets]
@@ -575,7 +577,24 @@ def common(section, c, c1, parts, first_id):
             continue
         add(section, CONVERTED, b.label, "box")
         knobs.setdefault(src - KNOB_FIRST + 1, []).append(target("control", 0.0, 1.0, control=parts[part][1][f"knob:{knob + 1}"]))
-    linked = [n for n in range(1, 9) if c1[f"Assignable Knob{n} Link Switch"] and n in knobs]
+    in_scenes = {}  # the scenes that memorize the links -> the knobs linked in each
+    for i, s in enumerate(c["scenes"], 1):
+        s1 = pfm.decode(s["s1"], "common.scene1")
+        if s1["Scene Super Knob Link Memorize Switch"]:
+            in_scenes[i] = {n for n in range(1, 9) if s1[f"Scene Super Knob Link Switch{n}"]}
+    linked = []
+    for n in range(1, 9):
+        own = bool(c1[f"Assignable Knob{n} Link Switch"])
+        if n not in knobs or not (own or any(n in on for on in in_scenes.values())):
+            continue
+        if own != (n in in_scenes[selected] if selected in in_scenes else True):
+            if selected not in in_scenes:  # it would be linked before any scene is selected
+                add(section, DROPPED, "common.scene1", f"Scene Super Knob Link Switch{n}", "linked in a scene only: Oscairn has a link off "
+                    "in scenes, not outside them", ", ".join(str(i) for i, on in in_scenes.items() if n in on))
+                continue
+            add(section, APPROXIMATED, "common.scene1", f"Scene Super Knob Link Switch{n}", "Oscairn starts with the links of the scene the "
+                "Performance is stored on; the reference with the Performance's own until a scene is selected", int(n in in_scenes[selected]))
+        linked.append(n)
     ends = {n: (sk[f"Assignable Knob {n} Destination Left Value"] / 1023, sk[f"Assignable Knob {n} Destination Right Value"] / 1023)
             for n in range(1, 9)}
     mid_pos = sk.peek("Super Knob Mid Position")
@@ -595,7 +614,7 @@ def common(section, c, c1, parts, first_id):
                     "targets": knobs[n]})
         assignments.append({"control": f"knob:{n}", "kind": "control", "id": ids[n], "part": 0})
     if linked:
-        links = [target("control", *ends[n], control=ids[n]) for n in linked]
+        links = [{**target("control", *ends[n], control=ids[n]), "offIn": [i for i, on in in_scenes.items() if n not in on]} for n in linked]
         if bent:
             add(section, APPROXIMATED, "common.superknob", "Super Knob Mid Position",
                 f"a target has one straight range: the mid value of knob(s) {', '.join(map(str, bent))} is left out", mid_pos)
