@@ -1456,6 +1456,19 @@ def send_gain(v):
     return 0.0 if db is None else 10 ** (db / 20)
 
 
+def key_share(p, kind):
+    """(share, mean): what a Part's keys leave of its send to the Reverb or Variation (`kind`), and whether that is a mean. (1, False) but for a
+    Drum Part: a key's own send level multiplies the Part's, or, for a key connected to an insertion (its switch on or off), the Part's
+    Insertion to Reverb or Variation Send Level does, by the same law (measured). Oscairn has one send a Part: the mean of its keys'."""
+    if p["engine"] != 1:
+        return 1.0, False
+    name = kind.capitalize()
+    inserted = pfm.decode(p["p3"], "part.p3")[f"Insertion to {name} Send Level"]
+    keys = [k for k in (pfm.decode(raw, "drum.key") for raw in p["keys"]) if k["Drum Key Switch"] and k["Drum Key Level"]]
+    gains = [send_gain(inserted if k["Drum Key Connection Switch"] else k[f"Drum Key {name} Send Level"]) for k in keys]
+    return sum(gains) / (len(gains) or 1), len(set(gains)) > 1
+
+
 def return_gain(v):
     """A Reverb or Variation Return as a gain (levels.RETURN, measured)."""
     db = levels.return_db(v)

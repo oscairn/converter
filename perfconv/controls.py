@@ -367,8 +367,8 @@ class Part:
     def sends(self, sends, raw):
         """The part's [(bus kind, level)] with a level 0 send for every bus its boxes reach (a target needs one of the part's
         sends) and the boxes' offsets at rest added; the levels without them are kept as the targets' bases. `raw`: {bus kind:
-        (the send's stored value, the part's dry level and pan gain)}: the boxes move the stored value and the send law then
-        gives the level, so the offsets at rest go through it."""
+        (the send's stored value, the part's dry level and pan gain, its keys' share (effects.key_share))}: the
+        boxes move the stored value and the send law then gives the level, so the offsets at rest go through it."""
         self.send_base = dict(sends)
         self.send_raw = raw
         if not self.send_kinds:
@@ -379,8 +379,8 @@ class Part:
 
     def _send_level(self, kind, fraction):
         """The send's level (gain after the fader) with a box offset of `fraction` of the range on its stored value."""
-        v, dry_pan = self.send_raw.get(kind, (0, 1.0))
-        return _clamp01(effects_send_gain(min(127.0, max(0.0, v + 127 * fraction))) / dry_pan)
+        v, dry_pan, share = self.send_raw.get(kind, (0, 1.0, 1.0))
+        return _clamp01(effects_send_gain(min(127.0, max(0.0, v + 127 * fraction))) * share / dry_pan)
 
     def _points(self, curve, b):
         """The table points of a box's curve; the linear curve's, reported, when it is not measured."""
