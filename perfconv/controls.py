@@ -53,7 +53,7 @@ import os
 import re
 
 from . import pfm
-from .effects import box_offsets, send_gain as effects_send_gain
+from .effects import DAMPER_PARAM, box_offsets, send_gain as effects_send_gain
 from .report import APPROXIMATED, CONVERTED, DROPPED, Block, add
 
 # Destination number -> s (destination units per ratio unit at c = 1).
@@ -68,6 +68,8 @@ PHYSICAL = {1: ("wheel:2", "Mod Wheel", 0.0), 3: ("pedal:1", "Foot Controller 1"
             16: ("button:1", "Assign Switch 1", 0.0), 17: ("button:2", "Assign Switch 2", 0.0)}
 KNOB_FIRST = 8  # sources 8-15: Assignable Knobs 1-8
 MOD_WHEEL = 1
+FOOT_SWITCH = 5
+SUSTAIN_PEDAL = "footswitch:1"  # the control whose own function is the sustain pedal (CC 64) in the host's device profiles
 # Oscairn's target curves (MacroTarget::shape).
 CURVES = {"linear": lambda x: x, "exponential": lambda x: math.expm1(4 * x) / math.expm1(4),
           "logarithmic": lambda x: math.log1p(math.expm1(4) * x) / 4, "s-curve": lambda x: x * x * (3 - 2 * x)}
@@ -229,6 +231,7 @@ class Part:
         # the source's mod wheel also reaches something the engine plays itself (a box it takes, or one dropped for an engine
         # destination): its wheel assignment then passes CC 1 on to the engine
         self.wheel_engine = False
+        self.pedal = False  # the sustain pedal also moves an effect (pedal_target)
         from . import pcm  # here: pcm imports awm2, which imports this module
         self.level = level_of(self.volume)  # with the boxes at rest
         rest = {}  # param -> summed rest offset
@@ -305,9 +308,10 @@ class Part:
                 add(section, CONVERTED, b.label, "box")
                 raws = [min(span[1], max(span[0], stored + d)) for d in box_offsets(span, ratio, bipolar, points)]
                 norm = {v: min(1.0, max(0.0, (law(v) - lo) / (hi - lo))) for v in {stored, *raws}}
-                if active.count(dst) == 1 and span[1] - span[0] > 1:
+                if active.count(dst) == 1 and span[1] - span[0] > 1 and param != DAMPER_PARAM:
                     control["targets"].append(("effect-table", effect, param, [norm[v] for v in raws]))
-                else:  # relative: a switch turns at the same point, and several boxes add before they are limited to the range, as on the reference
+                else:  # relative: a switch turns at the same point, and several boxes (or a box and the sustain pedal, on Damper
+                    # Resonance) add before they are limited to the range, as on the reference
                     control["targets"].append(("effect", effect, param, norm[stored], *box_ends(ratio, bipolar), points))
                 if active.count(dst) > 1:
                     add(section, APPROXIMATED, b.label, "Controller Set Destination", f"{pcm.host_name(dst)}: several boxes move it: "
@@ -471,6 +475,20 @@ class Part:
         control, _ = self._source(15 + n, None)
         control["targets"].append(("switch", param))
 
+    def pedal_target(self, effect, stored):
+        """The sustain pedal moving a Damper Resonance insertion's Damper, which plays `stored` with the pedal up. Measured: the
+        reference adds CC 64 to the stored Damper Control, up to 127. So a relative target over the whole range, which the host
+        adds to the base and limits; the assignment passes, so the pedal still holds the notes."""
+        fresh = SUSTAIN_PEDAL not in self.controls
+        control, _ = self._source(FOOT_SWITCH, None)
+        if fresh:
+            control["name"] = "Sustain Pedal"
+        self.pedal = True
+        if (effect, DAMPER_PARAM) in self.fx_rest:
+            add(self.section, APPROXIMATED, "part.ctrlbox", "Damper Control", "a box moves it beside the sustain pedal: Oscairn adds the two "
+                "(how the reference does is not measured)")
+        control["targets"].append(("effect", effect, DAMPER_PARAM, min(127, max(0, stored)) / 127, 0.5, 1.5, [0.0, 1.0]))
+
     def _volume(self, boxes):
         """Part Volume boxes: a part level target each, adding the level the box adds on the
         reference at the stored Part Volume (the base); the level at rest is the base plus each
@@ -546,7 +564,7 @@ class Part:
             pcs.append({"id": pid, "part": part_id, "name": c["name"], "value": c["value"], "targets": pt})
             scs.append({"id": sid, "part": 0, "name": c["name"], "value": c["value"], "targets": st})
         for physical, src in self.assignments:
-            passes = {"passes": True} if physical == "wheel:2" and self.wheel_engine else {}
+            passes = {"passes": True} if (physical == "wheel:2" and self.wheel_engine) or (physical == SUSTAIN_PEDAL and self.pedal) else {}
             pas.append({"control": physical, "kind": "control", "id": ids[src], "part": part_id, **passes})
             sas.append({"control": physical, "kind": "control", "id": list(self.controls).index(src) + 1, **passes})
         return pcs, pas, scs, sas, ids

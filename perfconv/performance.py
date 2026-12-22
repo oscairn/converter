@@ -518,6 +518,15 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
                     states[ekey] = sstates[eskey] = oscairn.NodeState(fid, fx_state)
                     chain.append(ekey)
                     fx_nodes[label] = (ekey, eskey)
+                    if ename != effects.display_name(effects.DAMPER_RESONANCE):
+                        continue
+                    if "sustain" in receive:
+                        add(sec, APPROXIMATED, "part.p1", "Receive Sustain / Sostenuto", "off, so the sustain pedal does not move Damper "
+                            "Resonance either (not measured)", 0)
+                        continue
+                    i = "AB".index(label[-1])
+                    boxes.pedal_target(label, pfm.decode(p["ins"][i], f"part.ins.{i}")[f"Insertion-{label[-1]} Parameter 16"])
+                    physical[controls.SUSTAIN_PEDAL] = {"latch": False}  # a pedal, not a switch each press toggles
             sid = oscairn.stable_id("sound", source, str(index))
             sinfo = oscairn.info(sid, pname, f"{name}, part {index + 1}", [engine])
             sdoc = oscairn.sound_doc(sinfo, *snodes)

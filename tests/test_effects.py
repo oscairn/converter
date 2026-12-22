@@ -354,7 +354,7 @@ class InThePart(unittest.TestCase):
             if t == effects.ROTARY_SPEAKER_2:
                 fn, read = effects.rotary_speaker_2, set(effects.RS2_ROTARY_BOX) | {4, 6, 7, 8}
             else:
-                _, _, read, fn = effects.BUILT[t]
+                _, _, read, fn = effects.built(t, type_models=True)
             self.assertEqual(set(ranges), set(read) - (set(effects.AMP_OPTIONS) if t == effects.AMP_CHAIN else set()), hex(t))
             for n in ranges:
                 for v in ranges[n]:
@@ -1946,7 +1946,8 @@ class UnusedSlots(unittest.TestCase):
         raw = {hall: [20, 10, 5, 4, 49, 0, 0, 0, 0, 64, 5, 3, 64, 8, 70, 0], eq: [40, 180, 0, 49, 180, 30, 84, 180, 30, 100, 180, 100, 180, 180, 0, 0]}
         unused = {(hall, n) for n in range(6, 10)} | {(eq, 15), (eq, 16)}
         for version in (None, "0.5.1", "0.6.0"):
-            for t, n in sorted(unused | {(hall, 15)}):  # SPX Hall 15, Feedback Level, is a real one the plugin lacks
+            # SPX Hall 15, Feedback Level, is a real one the plugin lacks before 0.6.0
+            for t, n in sorted(unused | ({(hall, 15)} if version != "0.6.0" else set())):
                 with self.subTest(t=effects.type_name(t), n=n, version=version):
                     rep, doc, _, _ = TypesWithoutAMode().convert(TypesWithoutAMode().insertion(t, raw[t], box=n), version)
                     self.assertFalse([c for c in doc["controls"] if c["targets"]])
@@ -1954,3 +1955,151 @@ class UnusedSlots(unittest.TestCase):
                     ((kind, label, _),) = report.gaps({"items": [], "parts": [{"engine": "AWM2", "items": [item]}]})
                     self.assertEqual("unused by this type" in item["note"], (t, n) in unused)
                     self.assertEqual((kind, report.audible(kind, label)[0]), ("controller", "no" if (t, n) in unused else "yes"))
+
+
+class DamperResonanceAndSpxHallFeedback(unittest.TestCase):
+    """Damper Resonance with the sustain pedal, and SPX Hall's Feedback Level: effects >= 0.6.0 (oscairn/effects#75)."""
+
+    convert, insertion, bus = TypesWithoutAMode.convert, TypesWithoutAMode.insertion, TypesWithoutAMode.bus
+    HALL = [20, 10, 63, 4, 49, 0, 0, 0, 0, 64, 29, 3, 64, 8, 70, 0]
+    MODEL, SHA = "org.oscairn.reverb.yamaha-damper-resonance", "19a0dec5f79f4f401adf3c9dfc2fb9825cf98ab07cd59c66a45089fe2cfc973f"
+    OLDER = (None, "0.4.5", "0.5.0", "0.5.2", "0.5.9")
+
+    def damper(self, control=0, mix=35, **kw):
+        return self.insertion(effects.DAMPER_RESONANCE, [0] * 9 + [mix] + [0] * 5 + [control], **kw)
+
+    def node(self, doc, role="insertion-a"):
+        return next((n for n in doc["nodes"] if n.get("role") == role), None)
+
+    def pedal(self, doc):
+        """(the control the sustain pedal's assignment plays, the assignment) of a Performance's or Sound's document."""
+        (a,) = [a for a in doc["assignments"] if a["control"] == "footswitch:1"]
+        (c,) = [c for c in doc["controls"] if c["id"] == a["id"]]
+        return c, a
+
+    def damper_at(self, doc, **positions):
+        """The Damper (0-127) with the controls at these positions, by the host's summing rule: the base, every target's offset, the
+        sum limited to the range."""
+        total, bases = 0, set()
+        for c in doc["controls"]:
+            for t in c["targets"]:
+                if t.get("param") == 4352:
+                    at = controls.table_at(t["curve"]["points"], positions.get(c["name"].replace(" ", "_"), c["value"]))
+                    self.assertTrue(t["relative"])
+                    bases.add(t["base"])
+                    total += t["start"] + (t["end"] - t["start"]) * at - 0.5
+        (base,) = bases
+        return 127 * min(1, max(0, base + total))
+
+    def test_an_insertion_is_its_type_and_model_at_060(self):
+        _, doc, states, sounds = self.convert(self.damper(68, 36))
+        node = self.node(doc)
+        self.assertEqual((node["plugin"]["id"], node["name"]), (effects.REVERB, "Damper Resonance"))
+        state = states[node["key"]].state
+        self.assertEqual(oscs(state), (2, {2: 7.0, 4352: 68.0, 4353: -28.0}))  # the pedal is up when a Performance loads
+        self.assertEqual(effects.decode_mode_model_body(effects.decode_oscs_body(state)), (7, self.MODEL, self.SHA))
+        item = {"type": "org.oscairn.effects.reverb-model", "id": self.MODEL, "sha256": self.SHA}
+        self.assertEqual(node["itemChoices"], [{"picker": "model", "value": 7, **item}])
+        self.assertEqual(sounds[0][0]["dependencies"]["items"], [item])
+
+    def test_the_pedal_adds_to_the_stored_control_up_to_127(self):
+        for stored in (0, 40, 68, 127):
+            _, doc, _, sounds = self.convert(self.damper(stored))
+            for d in (doc, sounds[0][0]):  # the Performance's, and the Sound's own
+                with self.subTest(stored=stored, format=d["format"]):
+                    control, assignment = self.pedal(d)
+                    self.assertEqual((control["name"], control["value"], len(control["targets"])), ("Sustain Pedal", 0.0, 1))
+                    self.assertEqual(control["targets"][0]["node"], self.node(d)["key"])
+                    self.assertEqual((assignment["kind"], assignment["passes"]), ("control", True))  # it still holds the notes
+                    for cc in (0, 20, 64, 127):
+                        self.assertAlmostEqual(self.damper_at(d, Sustain_Pedal=cc / 127), min(127, stored + cc))
+            self.assertEqual(self.pedal(doc)[1]["part"], doc["parts"][0]["id"])
+            self.assertEqual(doc["physicalControls"]["footswitch:1"], {"latch": False})
+
+    def test_a_box_on_the_control_adds_to_the_pedal(self):
+        rep, doc, states, _ = self.convert(self.damper(20, box=16, knob=1023))  # Assignable Knob 1 at the top, +32: 64 steps
+        self.assertEqual(oscs(states[self.node(doc)["key"]].state)[1][4352], 84)
+        for knob, cc, want in ((0, 0, 20), (1, 0, 83.5), (0, 50, 70), (1, 30, 113.5), (1, 127, 127)):
+            self.assertAlmostEqual(self.damper_at(doc, Assign_1=knob, Sustain_Pedal=cc / 127), want)
+        self.assertTrue(any("a box moves it beside the sustain pedal" in i["note"] for i in rep.parts[0]["items"]))
+
+    def test_a_foot_switch_box_shares_the_pedals_control(self):
+        perf = self.damper(10, box=10)
+        fx.set_values(perf["parts"][0], ("ctrlbox", 0), "part.ctrlbox", _={"Controller Set Source": 5})
+        _, doc, _, _ = self.convert(perf)
+        control, assignment = self.pedal(doc)
+        self.assertEqual([t["param"] for t in control["targets"]], [4353, 4352])
+        self.assertTrue(assignment["passes"])
+
+    def test_each_part_and_insertion_has_its_own_target(self):
+        first, second = self.damper(25)["parts"][0], self.damper(26)["parts"][0]
+        ins(second, 1, effects.DAMPER_RESONANCE, **{"10": 29, "16": 5})
+        _, doc, _, _ = self.convert(fx.performance(first, second))
+        pedals = [c for c in doc["controls"] if c["name"] == "Sustain Pedal"]
+        self.assertEqual([[round(127 * t["base"]) for t in c["targets"]] for c in pedals], [[25], [26, 5]])
+        self.assertEqual([(a["part"], a["id"]) for a in doc["assignments"] if a["control"] == "footswitch:1"], [(c["part"], c["id"]) for c in pedals])
+
+    def test_no_pedal_where_none_reaches_it(self):
+        off, deaf = self.damper(), self.damper()
+        fx.set_values(off["parts"][0], ("p1",), "part.p1", _={"Insertion FX A Switch": 0})
+        fx.set_values(deaf["parts"][0], ("p1",), "part.p1", _={"Receive Sustain / Sostenuto": 0})
+        variation = self.bus("Variation", effects.DAMPER_RESONANCE, [0] * 15 + [40])
+        for name, perf in (("off", off), ("deaf", deaf), ("variation", variation), ("another type", self.insertion(effects.SPX_ROOM, [1] * 16))):
+            with self.subTest(name):
+                rep, doc, states, _ = self.convert(perf)
+                self.assertNotIn("footswitch:1", [a["control"] for a in doc["assignments"]])
+                self.assertNotIn("footswitch:1", doc.get("physicalControls", {}))
+                if name == "deaf":
+                    self.assertTrue(any("does not move Damper Resonance" in i["note"] for i in rep.parts[0]["items"]))
+                if name == "variation":  # wet only, as the other reverbs there
+                    self.assertEqual(oscs(states[self.node(doc, "variation")["key"]].state)[1], {2: 7.0, 4352: 40.0, 4353: 63.0})
+                    notes = " | ".join(i["note"] for i in rep.items if i["status"] == "approximated")
+                    self.assertIn("the sustain pedal does not reach it", notes)
+                    self.assertIn("Damper Resonance is measured as an insertion only", notes)
+
+    def test_before_060_damper_resonance_stays_not_built(self):
+        for version in self.OLDER:
+            with self.subTest(version=version):
+                rep, doc, _, _ = self.convert(self.damper(40, box=16), version)
+                self.assertIsNone(self.node(doc))
+                self.assertFalse([c for c in doc["controls"] if c["targets"]])
+                self.assertNotIn("footswitch:1", [a["control"] for a in doc["assignments"]])
+                self.assertNotIn("footswitch:1", doc.get("physicalControls", {}))
+                self.assertTrue(any(i["note"].startswith("type 0D 30 is not built in the effects plugins yet") for i in rep.parts[0]["items"]))
+
+    def test_spx_hall_feedback_from_060(self):
+        for raw, want in ((70, 6), (64, 0), (1, -63), (127, 63)):
+            rep, doc, states, _ = self.convert(self.insertion(effects.REVERB_01_02, self.HALL[:14] + [raw, 0]))
+            _, params = oscs(states[self.node(doc)["key"]].state)
+            self.assertEqual((params[1], params[2], params[1033], params[1034]), (4, 0, 0, want))
+            self.assertNotIn("Insertion-A Parameter 15", [i["param"] for i in rep.parts[0]["items"]])
+        for kind, note in (("Reverb", "3 % smaller"), ("Variation", "not as the Variation")):
+            for raw, reported in ((70, True), (64, False)):
+                rep, doc, states, _ = self.convert(self.bus(kind, effects.REVERB_01_02, self.HALL[:14] + [raw, 0]))
+                self.assertEqual(oscs(states[self.node(doc, kind.lower())["key"]].state)[1][1034], raw - 64)
+                self.assertEqual([note in i["note"] for i in rep.items if i["param"] == f"{kind} Parameter 15"], [True] if reported else [])
+
+    def test_a_box_on_spx_hall_feedback_from_060(self):
+        rep, doc, states, _ = self.convert(self.insertion(effects.REVERB_01_02, self.HALL, box=15, knob=1023))
+        (target,) = [c for c in doc["controls"] if c["name"] == "Assign 1"][0]["targets"]
+        self.assertEqual(target["param"], 1034)
+        self.assertEqual(oscs(states[target["node"]].state)[1][1034], 63)  # +6 and 63 steps, limited
+        self.assertFalse([i for i in rep.parts[0]["items"] if i["block"].startswith("part.ctrlbox")])
+
+    def test_before_060_spx_hall_has_no_feedback(self):
+        for version in self.OLDER:
+            with self.subTest(version=version):
+                rep, doc, states, _ = self.convert(self.insertion(effects.REVERB_01_02, self.HALL, box=15), version)
+                state = states[self.node(doc)["key"]].state
+                params = oscs(state)[1] if isinstance(state, bytes) else {int(ln.split("=")[0]) for ln in state.splitlines()[1:]}
+                self.assertIn(1033, params)
+                self.assertNotIn(1034, params)
+                items = {(i["param"], i["status"]) for i in rep.parts[0]["items"]}
+                self.assertIn(("Insertion-A Parameter 15", "dropped"), items)
+                self.assertIn(("Controller Set Destination", "dropped"), items)
+
+    def test_the_other_tank_reverbs_have_no_feedback_at_060(self):
+        for t, mode in ((effects.REVERB_01_30, 5), (effects.REVERB_01_01, 6)):
+            rep, doc, states, _ = self.convert(self.insertion(t, self.HALL))
+            self.assertNotIn(mode << 8 | 10, oscs(states[self.node(doc)["key"]].state)[1])
+            self.assertIn(("Insertion-A Parameter 15", "dropped"), [(i["param"], i["status"]) for i in rep.parts[0]["items"]])
