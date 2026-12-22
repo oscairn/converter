@@ -144,6 +144,7 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
     # Octet holds these; sample Parts add them to their own (awm2.part_offsets).
     offsets = {part: c2.peek(key) - 64 for key, part in {**fmx.COMMON_OFFSETS, **awm2.COMMON_OFFSETS}.items()}
     perf_shift = c2["Performance Note Shift"] - 64  # added to every Part's
+    glide = c2["Portamento Time"] - 64  # added to every Part's Portamento Time (measured on a sample Part)
     def others(engines):  # whether a Part that is on has an engine not among these
         return any(q["engine"] not in (*engines, 255) and pfm.decode(q["p1"], "part.p1")["Part Switch"] for q in perf["parts"])
     for key in fmx.COMMON_OFFSETS:
@@ -199,6 +200,9 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
         pname = SOURCE_ENGINE_SUFFIX.sub("", pname) or (
             {2: "FM", 3: "VA" if analog_engine == "va" else "Analog"}.get(p["engine"], "Sampler") if pname else f"Part {index + 1}")
         sec = rep.part(index, pname, engine)
+        if glide:
+            time = pfm.decode(p["p3"], "part.p3")["Portamento Time"]
+            p = {**p, "p3": pfm.encode({"Portamento Time": min(127, max(0, time + glide))}, "part.p3", p["p3"])}
         pb = {k: Block(sec, "part." + k, p[k]) for k in ("p1", "p2", "p3", "lfo", "zone", "keyctrl", "arp")}
         p1, p2, p3 = pb["p1"], pb["p2"], pb["p3"]
         keyboard = bool(p1["Keyboard Control Switch"])  # off: the part takes no notes from the keyboard

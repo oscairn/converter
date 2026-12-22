@@ -143,7 +143,7 @@ BLOCKED_ELEMENT = {("osc", "Scaling Pan Depth"): 64, ("pitch", "Fine Tune Key Fo
 BLOCKED_PART = [("p3", "Detune", 128), ("p3", "Micro Tuning Scale", 0), ("p1", "Element Pan Switch", 1)]
 # Part values the sound holds (read when the Part goes to the engine).
 PART_READ = [("p1", "Mono/Poly Mode"), ("p1", "Key Assign Mode"), ("p1", "Portamento Switch"), ("p3", "Pitch Bend Range Upper"), ("p3", "Pitch Bend Range Lower"),
-             ("p3", "Portamento Time"), ("p2", "Velocity Sensitivity Depth"), ("p2", "Velocity Sensitivity Offset")] + \
+             ("p3", "Portamento Time"), ("p3", "Portamento Mode"), ("p3", "Portamento Time Mode"), ("p2", "Velocity Sensitivity Depth"), ("p2", "Velocity Sensitivity Offset")] + \
     [(b, k) for b, k, _ in BLOCKED_PART] + [(b, k) for b, k, _, _ in PART_LFO] + [("p2", k) for k in PART_OFFSET_IDS]
 
 
@@ -224,7 +224,8 @@ def build(p, waves, offsets, portamento_master, key_assign="source", version="0.
     boxes = [pfm.decode(b, "part.ctrlbox") for b in p["ctrlbox"]]
     part = {"bend_up": p3["Pitch Bend Range Upper"] - 64, "bend_down": p3["Pitch Bend Range Lower"] - 64,
             "mono": int(p1["Mono/Poly Mode"] == 0), "key_assign": p1["Key Assign Mode"] if key_assign == "source" else 0,  # both 0 single, 1 multi
-            "portamento": p3["Portamento Time"] if p1["Portamento Switch"] and portamento_master else 0,
+            **({"portamento": p3["Portamento Time"], "portamento_mode": p3["Portamento Mode"],
+                "portamento_time_mode": p3["Portamento Time Mode"]} if p1["Portamento Switch"] and portamento_master else {}),
             "vel_depth": p2["Velocity Sensitivity Depth"], "vel_offset": p2["Velocity Sensitivity Offset"],
             **{pid: by[b][key] - off for b, key, pid, off in PART_LFO}, **{pid: steps[k] for k, pid in PART_OFFSET_IDS.items()}}
     if new:
