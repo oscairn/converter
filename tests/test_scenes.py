@@ -183,6 +183,16 @@ class Scenes(unittest.TestCase):
         self.assertEqual(rows[2], {})
         self.assertFalse([i for i in rep.items if "Return" in i["param"]])
 
+    def test_a_send_at_dry_level_0_is_reported(self):
+        p = fx.part(2)
+        fx.set_values(p, ("scenes", 0), "part.scene", _={"Dry Level": 0, "Reverb Send": 90})
+        perf = fx.performance(p)
+        scene(perf, 0, s1={"Scene Mixing Memorize Switch": 1})
+        rep, doc = self.convert(perf)
+        self.assertEqual(doc["scenes"][0]["parts"][0]["sends"], [])
+        (item,) = [i for i in rep.parts[0]["items"] if i["block"] == "part.scene[1]" and i["param"] == "Reverb Send"]
+        self.assertIn("Dry Level 0", item["note"])
+
     def test_the_value_mode_is_not_reported(self):  # measured: both modes recall the same values
         perf = fx.performance(fx.part(2))
         fx.set_values(perf, ("common", "c1"), "common.c1", _={"Scene Mixing / AEG Value Mode": 1})
