@@ -1542,7 +1542,7 @@ class TypesWithoutAMode(unittest.TestCase):
     def bus(self, kind, t, raw):
         perf = fx.performance(fx.part(2, "Lead"))
         fx.set_values(perf["common"], ("c1",), "common.c1", _={f"{kind} Switch": 1})
-        block = {"Variation": "variation", "Master Effect": "mfx"}[kind]
+        block = {"Reverb": "reverb", "Variation": "variation", "Master Effect": "mfx"}[kind]
         fx.set_values(perf["common"], (block,), f"common.{block}", _={
             f"{kind} Type": t, **{f"{kind} Parameter {n}": v for n, v in enumerate(raw, 1)}})
         return perf
@@ -1646,3 +1646,156 @@ class TypesWithoutAMode(unittest.TestCase):
         _, doc, states, _ = self.convert(self.bus("Variation", effects.ANALOG_DELAY_RETRO, self.AD[:9] + [0] + self.AD[10:]))
         (node,) = [n for n in doc["nodes"] if n.get("role") == "variation"]
         self.assertEqual(oscs(states[node["key"]].state)[1][1796], 63)
+
+
+class ReverbsWithoutAMode(unittest.TestCase):
+    """The eight reverb types from effects >= 0.6.0 (oscairn/effects#73)."""
+
+    convert, insertion, bus = TypesWithoutAMode.convert, TypesWithoutAMode.insertion, TypesWithoutAMode.bus
+    BURST = [1, 19, 8, 3, 60, 4, 47, 0, 0, 32, 6, 3, 9, 0, 0, 0]
+    # type: (raw, parameter set, Type, model, values on its own bus or as an insertion, node name, the block it is measured in)
+    CASES = {
+        effects.REV_X_ROOM: ([2, 10, 0, 8, 50, 19, 7, 10, 26], 10, 1, "rev-x-room", [0.5, 10, 0.1, 50, 6300, 19, 0.7, 1, 26], "REV-X Room", "Reverb"),
+        effects.R3_ROOM: ([5, 10, 1, 4, 49, 0, 0, 0, 0, 0, 2, 3, 56, 8, 60], 11, 1, "r3-room",
+                          [0.8, 10, 1.7, 32, 5600, 3.2, 3, -8, 0.8, -4, 63], "R3 Room", "Reverb"),
+        effects.SPX_ROOM: ([5, 10, 16, 4, 49, 0, 0, 0, 0, 0, 5, 3, 64, 8, 68], 11, 1, "spx-room",
+                           [0.8, 10, 25.3, 32, 5600, 8, 3, 0, 0.8, 4, 63], "SPX Room", "Reverb"),
+        effects.R3_PLATE: ([23, 10, 6, 8, 49, 0, 0, 0, 0, 0, 2, 4, 64, 5, 64], 12, 2, "r3-plate",
+                           [2.6, 10, 9.5, 50, 5600, 3.2, 4, 0, 0.5, 0, 63], "R3 Plate", "Reverb"),
+        effects.SPACE_SIMULATOR: ([48, 6, 19, 0, 44, 33, 52, 70, 16, 0, 20, 4, 64, 7, 64, 1], 13, 6, "space-simulator",
+                                  [5.5, 6, 30, 20, 3200, 31.6, 4, 0, 0.7, 0, 63, 9.1, 14.2, 19.4, 16, 1], "Space Simulator", "Reverb"),
+        effects.GATED_REVERB: ([0] + BURST[1:], 14, 3, "gated-reverb", [0, 3.1, 8, 4.8, -4, 32, 4500, 6, 3, 0.9, -32], "Gated Reverb", "Insertion"),
+        effects.REVERSE_REVERB: (BURST, 15, 4, "reverse-reverb", [1, 3.1, 8, 4.8, -4, 32, 4500, 6, 3, 0.9, -32], "Reverse Reverb", "Insertion"),
+        effects.SHIMMER_REVERB: ([436, 569, 36, 91, 36, 117, 500, 0, 601, 0, 215, 62, 101, 83, 321, 976, 6, 628, 345, 301, 95, 279, 1, 1], 16, 5,
+                                 "shimmer-reverb", [-10, 0.569, 12, -9, 12, 17, 0.5, 0, 0.601, 63, 7720, 95, 50.5, 8.4, 32.8, 0.976, 6, 0.628,
+                                                    0.345, 0.301, 0.095, 696 * 44100 / 2 ** 24, 1, 1], "Shimmer Reverb", "Reverb"),
+    }
+    USES = {effects.SPX_ROOM: {"Reverb", "Variation", "Insertion"}, effects.GATED_REVERB: {"Variation", "Insertion"},
+            effects.REVERSE_REVERB: {"Variation", "Insertion"}}  # the others: the Reverb only
+    ROLE = {"Insertion": "insertion-a", "Reverb": "reverb", "Variation": "variation", "Master Effect": "master-effect"}
+
+    def block(self, kind, t, raw):
+        return self.insertion(t, raw) if kind == "Insertion" else self.bus(kind, t, raw)
+
+    def node(self, doc, kind):
+        return next((n for n in doc["nodes"] if n.get("role") == self.ROLE[kind]), None)
+
+    def test_each_is_its_type_and_model_at_060(self):
+        for t, (raw, pset, type_, model, values, name, kind) in self.CASES.items():
+            with self.subTest(name):
+                _, doc, states, _ = self.convert(self.block(kind, t, raw))
+                node = self.node(doc, kind)
+                self.assertEqual((node["plugin"]["id"], node["name"]), (effects.REVERB, name))
+                state = states[node["key"]].state
+                version, params = oscs(state)
+                self.assertEqual((version, set(params)), (2, {2, *(pset << 8 | i for i in range(len(values)))}))  # no legacy Mode (1)
+                self.assertEqual(params[2], type_)
+                for i, v in enumerate(values):
+                    self.assertAlmostEqual(params[pset << 8 | i], v, places=4, msg=f"parameter {pset << 8 | i}")
+                item_type, model, sha = "org.oscairn.effects.reverb-model", f"org.oscairn.reverb.yamaha-{model}", effects.TYPE_MODELS[t][-1]
+                self.assertRegex(sha, r"^[0-9a-f]{64}$")
+                self.assertEqual(effects.decode_mode_model_body(effects.decode_oscs_body(state)), (type_, model, sha))
+                self.assertEqual(node["itemChoices"], [{"picker": "model", "value": type_, "type": item_type, "id": model, "sha256": sha}])
+                self.assertEqual(node["assets"], [oscairn.model_asset(item_type, model, sha)])
+                self.assertIn({"type": item_type, "id": model, "sha256": sha}, doc["dependencies"]["items"])
+
+    def test_before_060_they_stay_not_built(self):
+        for t, (raw, _, _, model, _, name, _) in self.CASES.items():
+            for version in (None, "0.4.5", "0.5.0", "0.5.2", "0.5.9"):
+                for kind in self.ROLE:
+                    with self.subTest(name, version=version, kind=kind):
+                        rep, doc, states, _ = self.convert(self.block(kind, t, raw), version)
+                        self.assertNotIn(name, [n["name"] for n in doc["nodes"]])
+                        self.assertNotIn(f"org.oscairn.reverb.yamaha-{model}", [i["id"] for i in doc["dependencies"].get("items", [])])
+                        items = rep.parts[0]["items"] if kind == "Insertion" else rep.items
+                        self.assertTrue(any(i["note"].startswith(f"type {effects.type_name(t)} is not built in the effects plugins yet") for i in items))
+
+    def test_a_060_package_beside_an_older_reverb_does_not_open_them(self):
+        class Mixed(performance.Plugins):
+            def package_version(self, plugin_id):
+                return "0.5.2" if plugin_id == effects.REVERB else "0.6.0"
+        _, (doc, _), _, _ = performance.convert(pfm.write(self.insertion(effects.SPX_ROOM, self.CASES[effects.SPX_ROOM][0])), "x.pfm",
+                                                Waves(None, None, []), Mixed(), None, None)
+        self.assertIsNone(self.node(doc, "Insertion"))
+
+    def test_only_in_the_blocks_the_instrument_has_them_in(self):
+        for t, (raw, *_, name, _) in self.CASES.items():
+            for kind in self.ROLE:
+                with self.subTest(name, kind=kind):
+                    rep, doc, states, _ = self.convert(self.block(kind, t, raw))
+                    built = kind in self.USES.get(t, {"Reverb"})
+                    self.assertEqual(name in [n["name"] for n in doc["nodes"]], built)
+                    items = rep.parts[0]["items"] if kind == "Insertion" else rep.items
+                    self.assertEqual(any(f"{name}: the type has no " in i["note"] for i in items), not built)
+
+    def test_a_bus_is_fully_wet_and_an_insertion_keeps_its_dry_wet(self):
+        for t, mix in ((effects.SPX_ROOM, 2826), (effects.GATED_REVERB, 3594), (effects.REVERSE_REVERB, 3850)):
+            raw = self.CASES[t][0]
+            raw = raw[:9] + [40] + raw[10:]
+            for kind, want in (("Variation", 63), ("Insertion", -24)):
+                _, doc, states, _ = self.convert(self.block(kind, t, raw))
+                self.assertEqual(oscs(states[self.node(doc, kind)["key"]].state)[1][mix], want)
+
+    def test_law_ends(self):
+        def law(t, raw):
+            return effects.BUILT[t][3](raw + [0] * (24 - len(raw)))
+        room = lambda i: law(effects.REV_X_ROOM, [i, 0, 0, 0, 34, 0, 1, 1])[0][0]  # noqa: E731
+        self.assertEqual([room(i) for i in (0, 47, 48, 67, 68, 69)], [0.3, 5.0, 5.1, 7.0, 8, 10])
+        lo, hi = [0, 0, 0, 0, 34, 0, 0, 0, 0, 1, 0, 0, 1, 1, 1, 0], [69, 10, 127, 52, 60, 104, 104, 104, 30, 127, 127, 4, 127, 10, 127, 1]
+        ends = ([0.3, 0, 0.1, 20, 1000, 0.1, 0, -63, 0.1, -63, -63], [30, 10, 200, 8000, 20000, 200, 4, 63, 1, 63, 63])
+        for t in (effects.R3_ROOM, effects.SPX_ROOM, effects.R3_PLATE):
+            self.assertEqual((law(t, lo), law(t, hi)), ((ends[0], []), (ends[1], [])))
+        self.assertEqual(law(effects.SPACE_SIMULATOR, lo), (ends[0] + [0.5, 0.5, 0.5, 0, 0], []))
+        self.assertEqual(law(effects.SPACE_SIMULATOR, hi), (ends[1] + [30.2, 30.2, 30.2, 30, 1], []))
+        self.assertEqual(len(effects.SPACE_METRES), 105)
+        for t in (effects.GATED_REVERB, effects.REVERSE_REVERB):
+            self.assertEqual(law(t, [0, 0, 0, 0, 1, 0, 34, 0, 0, 1, 0, 0, 1]), ([0, 0.1, 0, 0.1, -63, 20, 1000, 0, 0, 0.1, -63], []))
+            self.assertEqual(law(t, [1, 127, 10, 127, 127, 52, 60, 0, 0, 127, 10, 3, 10]), ([1, 20, 10, 200, 63, 8000, 20000, 10, 3, 1, 63], []))
+        self.assertEqual(law(effects.SHIMMER_REVERB, [0] * 9 + [1, 120, 8] + [0] * 9 + [4])[0],
+                         [-60.5, 0, -24, -100, -24, -100, 0, 0, 0, -63, 500, 20, 0, 0.1, 0.1, 0, 0, 0, 0, 0, 0, 4 * 44100 / 2 ** 24, 0, 0])
+        top = law(effects.SHIMMER_REVERB, [536, 990, 48, 200, 48, 200, 1000, 1000, 1000, 127, 248, 168, 1000, 280, 965, 1000, 10, 1000, 1000, 1000,
+                                           1000, 1023, 6, 1])
+        self.assertEqual(top, ([0, 0.99, 24, 100, 24, 100, 1, 1, 1, 63, 20000, 2000, 500, 101, 500, 1, 10, 1, 1, 1, 1, top[0][21], 6, 1], []))
+        self.assertEqual(round(top[0][21]), 5469)
+        # one past an end is limited and reported
+        self.assertEqual(law(effects.SPX_ROOM, lo[:9] + [0] + lo[10:])[1], [("Mix", -64)])
+
+    def test_shimmer_tables_at_their_step_changes(self):
+        self.assertEqual([effects.shimmer_gain_db(i) for i in (1, 2, 11, 12, 36, 37, 535)], [-60, -59.5, -55, -54.8, -50, -49.9, -0.1])
+        self.assertEqual([effects.shimmer_seconds(i) for i in (0, 198, 199, 200, 279, 280)], [0.1, 19.9, 20, 21, 100, 101])
+        self.assertEqual([effects.shimmer_pre_delay_ms(i) for i in (0, 315, 316, 657, 658, 873, 874, 965)], [0.1, 31.6, 31.8, 100, 101, 316, 318, 500])
+        self.assertEqual([effects.shimmer_hz(i) for i in (8, 9, 64, 65, 144, 145, 215, 248)], [20, 20.5, 100, 103, 1000, 1030, 7720, 20000])
+        self.assertEqual([round(effects.shimmer_am_hz(i), 3) for i in (4, 127, 128, 129, 192, 193)], [0.011, 0.334, 0.336, 0.342, 0.673, 0.683])
+
+    def test_boxes_move_the_insertions(self):
+        # Assignable Knob 1 at the top, +32: half the parameter's values
+        for t, n, pid, want in ((effects.SPX_ROOM, 10, 2826, -1), (effects.SPX_ROOM, 15, 2825, 63), (effects.GATED_REVERB, 2, 3585, 13.1),
+                                (effects.REVERSE_REVERB, 11, 3847, 10)):
+            with self.subTest(t=effects.type_name(t), n=n):
+                _, doc, states, _ = self.convert(self.insertion(t, self.CASES[t][0], box=n, knob=1023))
+                (target,) = [c for c in doc["controls"] if c["name"] == "Assign 1"][0]["targets"]
+                self.assertEqual(target["param"], pid)
+                self.assertAlmostEqual(oscs(states[target["node"]].state)[1][pid], want, places=4)
+        for t in (effects.SPX_ROOM, effects.GATED_REVERB, effects.REVERSE_REVERB):
+            raw = self.CASES[t][0] + [0] * (16 - len(self.CASES[t][0]))
+            for n in effects.RAW_RANGES[t]:  # each documented parameter moves one plugin parameter, whose range is known
+                index, _ = effects.plugin_param(t, n, raw)
+                self.assertIn(effects.BUILT[t][1] << 8 | index, effects.PARAMS[effects.REVERB])
+
+    def test_what_the_models_lack_is_reported(self):
+        def notes(kind, t, change=()):
+            raw = list(self.CASES[t][0])
+            for n, v in change:
+                raw[n - 1] = v
+            rep = self.convert(self.block(kind, t, raw))[0]
+            return " | ".join(i["note"] for i in (rep.parts[0]["items"] if kind == "Insertion" else rep.items) if i["status"] == "approximated")
+        self.assertIn("as an insertion the reference's is another version", notes("Insertion", effects.SPX_ROOM))
+        self.assertIn("not measured as the Variation", notes("Variation", effects.SPX_ROOM))
+        self.assertIn("Gated Reverb is measured as an insertion only, not as the Variation", notes("Variation", effects.GATED_REVERB))
+        for t in (effects.SPX_ROOM, effects.R3_ROOM, effects.R3_PLATE, effects.SPACE_SIMULATOR, effects.REV_X_ROOM):
+            self.assertNotIn(self.CASES[t][5], notes("Reverb", t))
+        for change in ((1, 47), (6, 4), (6, 13)):
+            self.assertIn("REV-X Room is further from the reference", notes("Reverb", effects.REV_X_ROOM, [change]))
+        self.assertIn("matched by levels, decay and pitch only", notes("Reverb", effects.SHIMMER_REVERB))
+        self.assertIn("a sample off", notes("Insertion", effects.REVERSE_REVERB))
+        self.assertNotIn("a sample off", notes("Insertion", effects.REVERSE_REVERB, [(1, 0)]))
