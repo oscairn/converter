@@ -31,8 +31,8 @@ plan measured (section 15), written again for this converter:
   0-69 by the table of 0.1 s steps to 5.0 s, 0.5 s to 10 s, 1 s to 20 s, then 25 and 30 s; diffusion
   and density as stored; initial delay and reverb delay as Hall's initial delay; HPF and LPF on the
   Master EQ's frequency scale; ER/Rev balance v - 64; high damp v / 10; Dry/Wet v - 64 as the
-  delays' (Mix, from Reverb 0.6.1; on the Reverb and Variation buses it is fully wet, +63). Feedback Level
-  has no target.
+  delays' (Mix, from Reverb 0.6.1; on the Reverb and Variation buses it is fully wet, +63). SPX Hall's
+  Feedback Level v - 64, from org.oscairn.effects 0.6.0; the others' has no target.
 * Types 01 03, 01 13 and 01 21 (HD Hall, HD Room and HD Plate as Hall D, Room A and Plate A, Reverb 0.7.0; Reverb Bus
   only): reverb time as the tank types'; room size (plate type) as stored, to 4 (plate 2); initial delay as Hall's; high
   damp frequency and the EQ frequencies on the Master EQ's scale; high ratio v / 10; EQ gains v - 64 dB. Parameters 5
@@ -106,6 +106,8 @@ plan measured (section 15), written again for this converter:
   degrees, high damp v / 10; wave, depth and analog feel as stored; the EQ as the tremolo's, dry/wet v - 64.
   TEMPO FLANGER: speed as Table #13's note index, delay offset Table #2, feedback v - 64, phase difference 3 (v - 64) degrees;
   depth, EQ and dry/wet as Classic Flanger's. As the Variation the three flangers are taken as wet only, as the chorus family is.
+  DAMPER RESONANCE: Damper Control as stored, dry/wet v - 64. Measured: the reference adds the sustain pedal (CC 64) to the
+  stored Damper Control, up to 127; the plugin takes no MIDI, so the Part's own pedal assignment adds it (controls.pedal_target).
   On the Reverb and Variation buses the reverbs are fully wet.
 
 State is the plugins' text state: `oscairn-effects-1 <plugin id>`, then `id=value` lines, the Mode
@@ -148,7 +150,8 @@ HD_HALL, HD_ROOM, HD_PLATE = 7, 8, 9  # Hall D, Room A and Plate A, from Reverb 
 ROTARY_A, AUTO_PAN_MODE, TREMOLO_MODE = 1, 2, 3  # the tremolo & rotary plugin's modes
 MULTIBAND_SET, CLEAN_COMBO_SET, ANALOG_DELAY_SET = 3, 2, 7  # parameter sets (the ID's high byte) of Types without a Mode
 VCM_FLANGER_SET, CLASSIC_FLANGER_SET, TEMPO_FLANGER_SET, PHASER_STEREO_SET, PHASER_MONO_SET = 6, 7, 8, 9, 10  # the chorus plugin's
-REV_X_ROOM_SET, ROOM_SET, R3_PLATE_SET, SPACE_SET, GATED_SET, REVERSE_SET, SHIMMER_SET = 10, 11, 12, 13, 14, 15, 16  # the reverb plugin's
+REV_X_ROOM_SET, ROOM_SET, R3_PLATE_SET, SPACE_SET, GATED_SET, REVERSE_SET, SHIMMER_SET, DAMPER_SET = 10, 11, 12, 13, 14, 15, 16, 17  # the reverb plugin's
+DAMPER_PARAM = DAMPER_SET << 8  # Damper Resonance's Damper, 0-127
 CHORUS_A_MODE, CHORUS_B_MODE, DUAL_MODULATOR_MODE, CHORUS_C_MODE, ENSEMBLE_DETUNE_MODE = 1, 2, 3, 4, 5  # the chorus plugin's
 VCM_EQ_501 = 0x0D * 128 + 0x00  # effect type numbers are MSB x 128 + LSB
 CROSS_DELAY = 0x02 * 128 + 0x00
@@ -195,6 +198,7 @@ SPACE_SIMULATOR = 0x01 * 128 + 0x40
 GATED_REVERB = 0x01 * 128 + 0x50
 REVERSE_REVERB = 0x01 * 128 + 0x58
 SHIMMER_REVERB = 0x01 * 128 + 0x60
+DAMPER_RESONANCE = 0x0D * 128 + 0x30
 ROTARY = "org.oscairn.rotary"  # Oscairn Rotary (oscairn/effects): its own plugin, the SDK's binary state
 ROTARY_SERIES = "0.3"
 ROTARY_STATE_VERSION = 4
@@ -325,6 +329,8 @@ TYPE_MODELS = {
                      "728a2a81fad2a9350607cbdba513c8b2b2e3ba4101e7d61ba47f3d939ddb4407"),
     SPACE_SIMULATOR: (REVERB, 6, "org.oscairn.reverb.yamaha-space-simulator", REVERB_MODEL_ITEM_TYPE, "model",
                       "39eb3173bcccc04e31950b0ec747076fe4a04e81cc2515a66fa01df65c90893d"),
+    DAMPER_RESONANCE: (REVERB, 7, "org.oscairn.reverb.yamaha-damper-resonance", REVERB_MODEL_ITEM_TYPE, "model",
+                       "19a0dec5f79f4f401adf3c9dfc2fb9825cf98ab07cd59c66a45089fe2cfc973f"),
     VCM_FLANGER: (CHORUS, 3, "org.oscairn.chorus.yamaha-vcm-flanger", CHORUS_MODEL_ITEM_TYPE, "model",
                   "ad473abf091f981ef35f24b96eb21d574b536851232f69e597328e1a47cf07cf"),
     CLASSIC_FLANGER: (CHORUS, 3, "org.oscairn.chorus.yamaha-classic-flanger", CHORUS_MODEL_ITEM_TYPE, "model",
@@ -1252,6 +1258,13 @@ def tank_reverb(p):
             c("High Damp", p[13] / 10, 0.1, 1), c("Mix", p[9] - 64, -63, 63)], c.out
 
 
+def spx_hall(p):
+    """As tank_reverb, then parameter 15 (raw) -> feedback (from effects 0.6.0)."""
+    values, out = tank_reverb(p)
+    c = Clamp()
+    return values + [_signed(c, "Feedback", p[14])], out + c.out
+
+
 def hd_reverb(size_max):
     """Parameters 1-4, 6 and 13-16 (raw) -> reverb time, room size (plate type), initial delay, high damp frequency,
     high ratio, EQ low frequency and gain, EQ high frequency and gain."""
@@ -1315,6 +1328,12 @@ def burst_reverb(p):
             c("HPF Cutoff", master_hz(p[5]), 20, 8000), c("LPF Cutoff", master_hz(p[6]), 1000, 20000),
             c("Liveness", p[10], 0, 10), c("Density", p[11], 0, 3), c("High Damp", p[12] / 10, 0.1, 1),
             c("Mix", p[9] - 64, -63, 63)], c.out
+
+
+def damper_resonance(p):
+    """Parameters 16 and 10 (raw) -> damper, mix."""
+    c = Clamp()
+    return [c("Damper Control", p[15], 0, 127), _signed(c, "Mix", p[9])], c.out
 
 
 def shimmer_gain_db(i):
@@ -1465,7 +1484,16 @@ BUILT = {VCM_EQ_501: (EQ, FIVE_BAND, range(1, 15), lambda p: five_band(p[:14])),
          SPACE_SIMULATOR: (REVERB, SPACE_SET, (*range(1, 10), *range(11, 17)), space_simulator),
          GATED_REVERB: (REVERB, GATED_SET, (*range(1, 8), *range(10, 14)), burst_reverb),
          REVERSE_REVERB: (REVERB, REVERSE_SET, (*range(1, 8), *range(10, 14)), burst_reverb),
-         SHIMMER_REVERB: (REVERB, SHIMMER_SET, (*range(1, 10), *range(11, 25)), shimmer)}
+         SHIMMER_REVERB: (REVERB, SHIMMER_SET, (*range(1, 10), *range(11, 25)), shimmer),
+         DAMPER_RESONANCE: (REVERB, DAMPER_SET, (10, 16), damper_resonance)}
+# Types built before effects 0.6.0 that read more from it on
+BUILT_060 = {REVERB_01_02: (REVERB, HALL_B, (*BUILT[REVERB_01_02][2], 15), spx_hall)}
+
+
+def built(t, type_models=False):
+    """BUILT's entry of type `t`, as the effects plugins have it given `type_models` (>= 0.6.0)."""
+    return BUILT_060[t] if type_models and t in BUILT_060 else BUILT[t]
+
 
 TANK_REVERBS = (REVERB_01_02, REVERB_01_30, REVERB_01_01)
 DELAYS = (CROSS_DELAY, TEMPO_CROSS_DELAY, TEMPO_DELAY_STEREO, TEMPO_DELAY_MONO, DELAY_LR, DELAY_LCR)
@@ -1473,10 +1501,10 @@ ANALOG_DELAYS = (ANALOG_DELAY_RETRO, ANALOG_DELAY_MODERN)
 # The blocks each reverb without a Mode can be in on the instrument, the one it was measured in first
 REVERB_USES = {REV_X_ROOM: ("Reverb",), R3_ROOM: ("Reverb",), SPX_ROOM: ("Reverb", "Variation", "Insertion"), R3_PLATE: ("Reverb",),
                SPACE_SIMULATOR: ("Reverb",), GATED_REVERB: ("Insertion", "Variation"), REVERSE_REVERB: ("Insertion", "Variation"),
-               SHIMMER_REVERB: ("Reverb",)}
+               SHIMMER_REVERB: ("Reverb",), DAMPER_RESONANCE: ("Insertion", "Variation")}
 
 
-def build(sec, b, prefix, t, rotary_ab=False, mode_models=False):
+def build(sec, b, prefix, t, rotary_ab=False, mode_models=False, type_models=False):
     """A built type's state from its block's parameters (the block is finished here)."""
     if rotary_ab and t == ROTARY_SPEAKER_1:
         for n in (*range(1, 10), *range(11, 17)):
@@ -1498,7 +1526,7 @@ def build(sec, b, prefix, t, rotary_ab=False, mode_models=False):
         _clamped(sec, b.label, out)
         b.finish("unused by this type")
         return rotary_state(values, ROTARY_MODEL_IDS[ROTARY_SPEAKER_2][1])
-    plugin, mode, read, fn = BUILT[t]
+    plugin, mode, read, fn = built(t, type_models)
     for n in read:
         b[f"{prefix} Parameter {n}"]
     raw = [b.peek(f"{prefix} Parameter {n}") for n in range(1, max(16, *read) + 1)]
@@ -1544,6 +1572,12 @@ def build(sec, b, prefix, t, rotary_ab=False, mode_models=False):
             "room sizes 4 and 13", t)
     if t == REVERSE_REVERB and raw[0]:
         add(sec, APPROXIMATED, b.label, f"{prefix} Parameter 1", "in Type B some echoes are a sample off at some room sizes", raw[0])
+    if t == DAMPER_RESONANCE and prefix == "Variation":
+        add(sec, APPROXIMATED, b.label, "Variation Parameter 16", "the sustain pedal does not reach it: whose pedal moves it as the "
+            "Variation is not measured", raw[15])
+    if type_models and t == REVERB_01_02 and raw[14] != 64 and not prefix.startswith("Insertion"):
+        add(sec, APPROXIMATED, b.label, f"{prefix} Parameter 15", "the feedback is measured as an insertion's: " + (
+            "on the Reverb bus the reference's is 3 % smaller" if prefix == "Reverb" else f"not as the {prefix}"), raw[14])
     if t == SHIMMER_REVERB:
         add(sec, APPROXIMATED, b.label, f"{prefix} Type", "Shimmer Reverb is matched by levels, decay and pitch only: its late tail is "
             "a network of the plugin's own", t)
@@ -1710,15 +1744,16 @@ for _plugin, _set, _ranges in (
         (CHORUS, PHASER_MONO_SET, _PHASER + ((0.0, 5.0, True), (1.0, 3.0, True), _RAW)),
         # of the reverbs, those with an insertion use: only insertion parameters take boxes
         (REVERB, ROOM_SET, ((0.3, 30.0, False), _TEN, _MS, _HPF, _LPF, _MS, (0.0, 4.0, True), _BAL, _DAMP, _BAL, _BAL)),
-        (REVERB, GATED_SET, _BURST), (REVERB, REVERSE_SET, _BURST)):
+        (REVERB, GATED_SET, _BURST), (REVERB, REVERSE_SET, _BURST), (REVERB, DAMPER_SET, ((0.0, 127.0, False), _BAL))):
     PARAMS[_plugin].update({_set << 8 | _i: _r for _i, _r in enumerate(_ranges)})
+PARAMS[REVERB][HALL_B << 8 | 10] = _BAL  # SPX Hall's Feedback, from 0.6.0 as well
 _PROBES = (*range(128), 1000, 16383)  # every 7-bit value (the option values too) and the delay times
 
 
-def plugin_param(t, n, raw):
+def plugin_param(t, n, raw, type_models=False):
     """(plugin parameter index, its values) Parameter n (1-based) of built type t moves, by the type's own mapping:
     the one value that changes as Parameter n does; None when none or several do."""
-    _, _, read, fn = BUILT[t]
+    _, _, read, fn = built(t, type_models)
     if n not in read:
         return None
     values = fn(raw)[0]
@@ -1787,7 +1822,8 @@ RAW_RANGES = {
     TEMPO_FLANGER: {1: (5, 29), 2: _FULL, 3: _WET, 4: _FULL, 5: (0, 2), 10: _WET, 14: (4, 124), **_EQ_LOW_HIGH, **_EQ_MID},
     VCM_PHASER_MONO: {1: (0, 252), 2: _FULL, 3: _FULL, 4: _FULL, 5: (0, 5), 6: (0, 2), 7: _FULL},
     VCM_PHASER_STEREO: {1: (0, 252), 2: _FULL, 3: _FULL, 4: _FULL, 5: (0, 3), 6: (0, 1), 7: _FULL, 8: _FULL},
-    REVERB_01_02: _TANK, REVERB_01_30: _TANK, SPX_ROOM: {**_TANK, 15: _WET}, GATED_REVERB: _BURST_RAW, REVERSE_REVERB: _BURST_RAW}
+    REVERB_01_02: {**_TANK, 15: _WET}, REVERB_01_30: _TANK, SPX_ROOM: {**_TANK, 15: _WET}, GATED_REVERB: _BURST_RAW,
+    REVERSE_REVERB: _BURST_RAW, DAMPER_RESONANCE: {10: _WET, 16: _FULL}}
 # Slots the Data List prints as "-": a box on one moves nothing on the reference either (measured on SPX Hall 7 and 8 and VCM EQ 501 16,
 # oscairn/effects#24)
 UNUSED_SLOTS = {REVERB_01_02: range(6, 10), VCM_EQ_501: (15, 16)}
@@ -1827,13 +1863,13 @@ def box_params(p, p1, vcm=False, rotary_ab=False, type_models=False):
                     out[INS_PARAM_FIRST[i] + n - 1] = (f"Insertion {letter}", pid, *ROTARY_PARAM_RANGES[pid], law(rotary_fn, n, pid),
                                                     raw[n - 1], RAW_RANGES[t][n])
                 continue
-            found = None if why or n not in RAW_RANGES.get(t, {}) else plugin_param(t, n, raw)
+            found = None if why or n not in RAW_RANGES.get(t, {}) else plugin_param(t, n, raw, type_models)
             if found is None:
                 out[INS_PARAM_FIRST[i] + n - 1] = why or ("unused by this type, so the box moves nothing" if n in UNUSED_SLOTS.get(t, ()) else
                                                           f"the {display_name(t)} plugin has no parameter for it")
                 continue
             index, _ = found
-            plugin, mode, _, fn = BUILT[t]
+            plugin, mode, _, fn = built(t, type_models)
             pid = mode << 8 | index
             out[INS_PARAM_FIRST[i] + n - 1] = (f"Insertion {letter}", pid, *PARAMS[plugin][pid], law(fn, n, index), raw[n - 1],
                                                 RAW_RANGES[t][n])
@@ -1862,7 +1898,8 @@ def part(sec, p, pb, rotary=None, rotary_ab=False, mode_models=False, type_model
             b.finish(f"Insertion {letter} is switched off", whole=True)
         elif is_built(t, rotary_ab, type_models) and not (why := unbuilt(t, b, f"Insertion-{letter}")):
             b.skip(f"Insertion-{letter} Type")
-            inserts.append((f"Insertion {letter}", build(sec, b, f"Insertion-{letter}", t, rotary_ab=rotary_ab, mode_models=mode_models), display_name(t)))
+            inserts.append((f"Insertion {letter}", build(sec, b, f"Insertion-{letter}", t, rotary_ab=rotary_ab, mode_models=mode_models,
+                                                           type_models=type_models), display_name(t)))
             side_chain(sec, p3, f"Insertion-{letter} Side Chain Part", t)
         else:
             b.finish(why if is_built(t, rotary_ab, type_models) else f"type {type_name(t)} is not built in the effects plugins yet", whole=True)
@@ -1947,7 +1984,8 @@ def common(sec, c, c1, c2, rotary_ab=False, mode_models=False, type_models=False
     if c1["Master Effect Switch"] and not why:
         mfx.skip("Master Effect Type")
         mfx.skip("Master Effect Preset Number")
-        out["mfx"], out["mfx_name"] = build(sec, mfx, "Master Effect", t, rotary_ab=rotary_ab, mode_models=mode_models), display_name(t)
+        out["mfx"], out["mfx_name"] = build(sec, mfx, "Master Effect", t, rotary_ab=rotary_ab, mode_models=mode_models,
+                                            type_models=type_models), display_name(t)
         side_chain(sec, c2, "Master Effect Side Chain Part", t)
         c2.skip("Master Effect Side Chain Part")
     elif c1["Master Effect Switch"]:
@@ -1992,7 +2030,7 @@ def common(sec, c, c1, c2, rotary_ab=False, mode_models=False, type_models=False
         if not why:
             b.skip(f"{name} Type")
             b.skip(f"{name} Preset Number")
-            built = build(sec, b, name, t, rotary_ab=rotary_ab, mode_models=mode_models)
+            built = build(sec, b, name, t, rotary_ab=rotary_ab, mode_models=mode_models, type_models=type_models)
             if t == REV_X_HALL:
                 add(sec, APPROXIMATED, b.label, "Reverb Type", "REV-X Hall as Hall A, a first version whose decay "
                     "is off for some settings (the effects fork's known difference 23)", t)
