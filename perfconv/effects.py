@@ -93,6 +93,11 @@ plan measured (section 15), written again for this converter:
   JAZZ COMBO: the knobs v / 10; speaker, air, mic position, chorus and output level as stored.
   US COMBO, BRITISH COMBO, BRITISH LEAD and SMALL STEREO: the same, their switches and types as stored. AMP SIMULATOR 1:
   overdrive and output level in % and device and speaker as stored, presence v - 10, dry/wet v - 64.
+  COMP DISTORTION DELAY: its first five as AMP SIMULATOR 1's; compress v - 127 dB, times v / 10 ms, feedback and dry/wet
+  v - 64, high damp v / 10, delay mix as stored.
+  CONTROL FILTER: type, cutoff and resonance as stored, output level v - 64 dB, dry/wet v - 64.
+  TECH MODULATION: speed, depth and delay offset as stored, gain v - 64 dB, balances and feedbacks v - 64, filters by Table #3,
+  resonance v / 10, delay v / 10 ms, high damp v / 10 and its offset (v - 10) / 10.
   ANALOG DELAY RETRO and MODERN: time 25 x 32^(v / 127) and 50 x 20^(v / 127) ms, to 0.1 ms (Tables #41 and #42);
   feedback, input level and voicing as stored; dry/wet v - 64.
   REV-X ROOM: as REV-X Hall, its reverb time by Table #24 (0.1 s steps to 7.0 s, then 8 and 10 s). R3 ROOM, SPX ROOM and
@@ -154,6 +159,7 @@ MULTIBAND_SET, CLEAN_COMBO_SET, ANALOG_DELAY_SET = 3, 2, 7  # parameter sets (th
 VCM_FLANGER_SET, CLASSIC_FLANGER_SET, TEMPO_FLANGER_SET, PHASER_STEREO_SET, PHASER_MONO_SET = 6, 7, 8, 9, 10  # the chorus plugin's
 LO_FI_SET, ENHANCER_SET, PITCH_SHIFTER_SET = 3, 4, 11  # the amp chain plugin's two, the chorus plugin's
 SCOOPED_COMBO_SET, TWO_CHANNEL_COMBO_SET, LEAD_STACK_SET, STEREO_PREAMP_SET, AMP_SIMULATOR_SET = 5, 6, 7, 8, 9  # the amp chain plugin's
+CONTROL_FILTER_SET, TECH_MODULATION_SET, DISTORTION_DELAY_SET = 6, 12, 10  # the EQ, chorus and amp chain plugins'
 REV_X_ROOM_SET, ROOM_SET, R3_PLATE_SET, SPACE_SET, GATED_SET, REVERSE_SET, SHIMMER_SET, DAMPER_SET = 10, 11, 12, 13, 14, 15, 16, 17  # the reverb plugin's
 DAMPER_PARAM = DAMPER_SET << 8  # Damper Resonance's Damper, 0-127
 CHORUS_A_MODE, CHORUS_B_MODE, DUAL_MODULATOR_MODE, CHORUS_C_MODE, ENSEMBLE_DETUNE_MODE = 1, 2, 3, 4, 5  # the chorus plugin's
@@ -212,6 +218,9 @@ DAMPER_RESONANCE = 0x0D * 128 + 0x30
 LO_FI = 0x0B * 128 + 0x00
 HARMONIC_ENHANCER = 0x0D * 128 + 0x10
 PITCH_CHANGE = 0x0D * 128 + 0x40
+CONTROL_FILTER = 0x0C * 128 + 0x28
+TECH_MODULATION = 0x0C * 128 + 0x60
+COMP_DISTORTION_DELAY = 0x07 * 128 + 0x30
 ROTARY = "org.oscairn.rotary"  # Oscairn Rotary (oscairn/effects): its own plugin, the SDK's binary state
 ROTARY_SERIES = "0.3"
 ROTARY_STATE_VERSION = 4
@@ -370,6 +379,12 @@ TYPE_MODELS = {
                    "7a794f58cced53e1392779092b641e1b67feb5b6d1d5bea7dcd648624717c408"),
     AMP_SIMULATOR_1: (AMP_CHAIN_PLUGIN, 8, "org.oscairn.amp.yamaha-amp-simulator-1", AMP_MODEL_ITEM_TYPE, "model",
                       "ef1043f8de4f26a9c6fc79c2ed70a738424131e23a275678af96c7a9758608ad"),
+    COMP_DISTORTION_DELAY: (AMP_CHAIN_PLUGIN, 9, "org.oscairn.amp.yamaha-comp-distortion-delay", AMP_MODEL_ITEM_TYPE, "model",
+                            "bbce9bbe58e741654e2bb82f389f059d2fc7fb2de5a9c5db1c97aafd3128252a"),
+    CONTROL_FILTER: (EQ, 1, "org.oscairn.eq.yamaha-control-filter", EQ_MODEL_ITEM_TYPE, "model",
+                     "543bf524531840df28f8beaeee21ed2ca68b6dcb30b88f177660a6bf1cd13f64"),
+    TECH_MODULATION: (CHORUS, 6, "org.oscairn.chorus.yamaha-tech-modulation", CHORUS_MODEL_ITEM_TYPE, "model",
+                      "ac15d1c019ffdbf18a2babe465fb8c3a9c2d0015e9934a56258b1b8f477efb8d"),
 }
 _MODE_MODEL_INFO = {model_id: (plugin_id, effect_type, item_type, picker_id, sha256)
                     for plugin_id, effect_type, model_id, item_type, picker_id, sha256 in
@@ -1467,16 +1482,51 @@ def amp_simulator_1(p):
             c("Output Level", p[4], 0, 100), _signed(c, "Mix", p[9])], c.out
 
 
-# Where those are only a likeness of the reference (oscairn/effects data/measurements/amp-types): type -> ((raw parameter
-# number, raw parameters -> whether it is so at them, what is said), ...)
-AMP_LIKENESSES = {
+# Control Filter, Tech Modulation and Comp Distortion Delay (oscairn/effects#80, from effects 0.6.0)
+def control_filter(p):
+    """0C 28: filter type, cutoff, resonance, output level, mix."""
+    c = Clamp()
+    return [c("Filter Type", p[0], 0, 4), c("Cutoff", p[1], 0, 127), c("Resonance", p[2], 0, 127), c("Output Level", p[3] - 64, -12, 12),
+            _signed(c, "Mix", p[9])], c.out
+
+
+def tech_modulation(p):
+    """0C 60: mod speed, depth, gain, balance, low cut, mod high cut, mod resonance, delay time and its offset, feedback and
+    its offset, high damp and its offset, mix."""
+    c = Clamp()
+    return [c("Mod Speed", p[0], 0, 127), c("Mod Depth", p[1], 0, 127), c("Mod Gain", p[2] - 64, -12, 12), _signed(c, "Mod Balance", p[3]),
+            c("Low Cut", master_hz(p[4]), 20, 8000), c("Mod High Cut", master_hz(p[5]), 1000, 20000), c("Mod Resonance", p[6] / 10, 1, 12),
+            c("Delay Time", p[7] / 10, 0.1, 740), c("Delay Offset R", p[8], 0, 884), _signed(c, "Feedback", p[10]),
+            _signed(c, "Feedback Offset R", p[11]), _damping(c, p[12]), c("High Damp Offset R", (p[13] - 10) / 10, -0.9, 0.9),
+            _signed(c, "Mix", p[9])], c.out
+
+
+def comp_distortion_delay(p):
+    """07 30: overdrive (%), device, speaker, presence, output level (%), compress, delays L and R, feedback time, feedback,
+    high damp, delay mix, mix."""
+    c = Clamp()
+    return [c("Overdrive", p[0], 0, 100), c("Device", p[1], 0, 4), c("Speaker", p[2], 0, 5), c("Presence", p[3] - 10, -10, 10),
+            c("Output Level", p[4], 0, 100), c("Compress", p[12] - 127, -48, -6), _ms(c, "Delay L", p[5]), _ms(c, "Delay R", p[6]),
+            _ms(c, "Feedback Time", p[7]), _signed(c, "Feedback", p[8]), _damping(c, p[11]), c("Delay Mix", p[10], 0, 127),
+            _signed(c, "Mix", p[9])], c.out
+
+
+# Where a model is only a likeness of the reference (oscairn/effects data/measurements/amp-types and filter-mod-distortion):
+# type -> ((raw parameter number, raw parameters -> whether it is so at them, what is said), ...)
+LIKENESSES = {
     US_COMBO: ((1, lambda p: p[0], "with Gain Boost the power stage is a likeness"),
                (2, lambda p: p[1] > 60, "above 6.0 the power stage is a likeness")),
     BRITISH_COMBO: ((3, lambda p: p[0] and p[2] > 36, "in Top Boost mode the brilliant channel is a likeness above 3.6 on loud signals"),),
     BRITISH_LEAD: ((1, lambda p: p[0], "the Hi-Gain and Lead types are likenesses: the reference's tubes do more than the model's two stages"),),
     SMALL_STEREO: ((2, lambda p: p[0] and p[1] > 70, "above 7.0 the compressor's first 10 ms after silence are quieter than the reference's"),
                    (4, lambda p: p[3] == 7, "the Modern distortion is a likeness where it is driven hard")),
-    AMP_SIMULATOR_1: ((1, lambda p: p[0] > {2: 40, 3: 30, 4: 30}.get(p[1], 100), "this device is a likeness at this much overdrive"),)}
+    AMP_SIMULATOR_1: ((1, lambda p: p[0] > {2: 40, 3: 30, 4: 30}.get(p[1], 100), "this device is a likeness at this much overdrive"),),
+    CONTROL_FILTER: ((3, lambda p: p[2] > 112 and (p[0] == 3 or p[1] < 72),
+                      "at the highest resonances the peak is a little off at low cutoffs and on the high-pass"),),
+    TECH_MODULATION: ((2, lambda p: p[1] and p[3] > 1, "the modulator is a likeness: it runs free, so no two takes are the same, and a loud "
+                       "input drives it differently from the reference's"),),
+    COMP_DISTORTION_DELAY: ((1, lambda p: p[1] == 4 and p[0] > 70, "the Fuzz device is a likeness at this much overdrive"),
+                            (13, lambda p: p[12] < 90, "below -37 dB the compressor is a likeness on loud steady sounds"))}
 
 
 # Lo-Fi, Harmonic Enhancer and Pitch Change (from effects 0.6.0)
@@ -1522,7 +1572,7 @@ def unbuilt(t, b, prefix):
     """The reason a built type's block still cannot convert (an option value the plugin lacks), or None."""
     if t == CLASSIC_COMPRESSOR and prefix == "Master Effect":
         return "classic compressor: the type has no Master Effect use"
-    if t in (*AMPS, *ANALOG_DELAYS, *FLANGERS_PHASERS, HARMONIC_ENHANCER, PITCH_CHANGE) and prefix == "Master Effect":
+    if t in (*AMPS, *ANALOG_DELAYS, *FLANGERS_PHASERS, HARMONIC_ENHANCER, PITCH_CHANGE, CONTROL_FILTER, TECH_MODULATION) and prefix == "Master Effect":
         return f"{display_name(t)}: the type has no Master Effect use"
     if t in REVERB_USES and not prefix.startswith(REVERB_USES[t]):
         return f"{display_name(t)}: the type has no {prefix} use"
@@ -1582,6 +1632,9 @@ BUILT = {VCM_EQ_501: (EQ, FIVE_BAND, range(1, 15), lambda p: five_band(p[:14])),
          BRITISH_LEAD: (AMP_CHAIN_PLUGIN, LEAD_STACK_SET, (*range(1, 10), 11, 12, 13), british_lead),
          SMALL_STEREO: (AMP_CHAIN_PLUGIN, STEREO_PREAMP_SET, (*range(1, 10), 11), small_stereo),
          AMP_SIMULATOR_1: (AMP_CHAIN_PLUGIN, AMP_SIMULATOR_SET, (*range(1, 6), 10), amp_simulator_1),
+         COMP_DISTORTION_DELAY: (AMP_CHAIN_PLUGIN, DISTORTION_DELAY_SET, range(1, 14), comp_distortion_delay),
+         CONTROL_FILTER: (EQ, CONTROL_FILTER_SET, (1, 2, 3, 4, 10), control_filter),
+         TECH_MODULATION: (CHORUS, TECH_MODULATION_SET, range(1, 15), tech_modulation),
          REV_X_HALL: (REVERB, HALL_A, range(1, 10), rev_x_hall),
          REVERB_01_02: (REVERB, HALL_B, (1, 2, 3, 4, 5, 10, 11, 12, 13, 14), tank_reverb),
          REVERB_01_30: (REVERB, STAGE_A, (1, 2, 3, 4, 5, 10, 11, 12, 13, 14), tank_reverb),
@@ -1648,7 +1701,8 @@ def build(sec, b, prefix, t, rotary_ab=False, mode_models=False, type_models=Fal
         raw[9] = 127
     if prefix == "Variation" and t in CHORUS_FAMILY:
         raw[9] = 127  # measured: the family plays wet only on the Variation bus, whatever is stored
-    if prefix == "Variation" and t in (VCM_FLANGER, CLASSIC_FLANGER, TEMPO_FLANGER, LO_FI, PITCH_CHANGE, AMP_SIMULATOR_1):
+    if prefix == "Variation" and t in (VCM_FLANGER, CLASSIC_FLANGER, TEMPO_FLANGER, LO_FI, PITCH_CHANGE, AMP_SIMULATOR_1,
+                                      CONTROL_FILTER, TECH_MODULATION, COMP_DISTORTION_DELAY):
         # taken as the chorus family's, not measured: nearly every factory one stores 0 (Amp Simulator 1 has none there)
         raw[6 if t == VCM_FLANGER else 9] = 127
     if prefix in ("Reverb", "Variation") and t in (*TANK_REVERBS, *REVERB_USES):
@@ -1670,7 +1724,7 @@ def build(sec, b, prefix, t, rotary_ab=False, mode_models=False, type_models=Fal
     if t == JAZZ_COMBO and raw[2] > 25:
         add(sec, APPROXIMATED, b.label, f"{prefix} Parameter 3", "above 2.5 the distortion is a likeness: the third harmonic is "
             "strong and the even ones are missing", raw[2])
-    for n, there, said in AMP_LIKENESSES.get(t, ()):
+    for n, there, said in LIKENESSES.get(t, ()):
         if there(raw):
             add(sec, APPROXIMATED, b.label, f"{prefix} Parameter {n}", said, raw[n - 1])
     if t in ANALOG_DELAYS:
@@ -1877,6 +1931,12 @@ for _plugin, _set, _ranges in (
                                                (0.0, 12.0, True), _RAW)),
         (AMP_CHAIN_PLUGIN, AMP_SIMULATOR_SET, ((0.0, 100.0, False), (0.0, 4.0, True), (0.0, 5.0, True), (-10.0, 10.0, True),
                                                (0.0, 100.0, False), _BAL)),
+        (AMP_CHAIN_PLUGIN, DISTORTION_DELAY_SET, ((0.0, 100.0, False), (0.0, 4.0, True), (0.0, 5.0, True), (-10.0, 10.0, True),
+                                                  (0.0, 100.0, False), (-48.0, -6.0, False)) + ((0.1, 1638.3, False),) * 3 + (
+                                                      _BAL, _DAMP, _RAW, _BAL)),
+        (EQ, CONTROL_FILTER_SET, ((0.0, 4.0, True), _RAW, _RAW, (-12.0, 12.0, False), _BAL)),
+        (CHORUS, TECH_MODULATION_SET, (_RAW, _RAW, (-12.0, 12.0, False), _BAL, _HPF, _LPF, (1.0, 12.0, False), (0.1, 740.0, False),
+                                       (0.0, 884.0, True), _BAL, _BAL, _DAMP, (-0.9, 0.9, False), _BAL)),
         # of the reverbs, those with an insertion use: only insertion parameters take boxes
         (REVERB, ROOM_SET, ((0.3, 30.0, False), _TEN, _MS, _HPF, _LPF, _MS, (0.0, 4.0, True), _BAL, _DAMP, _BAL, _BAL)),
         (REVERB, GATED_SET, _BURST), (REVERB, REVERSE_SET, _BURST), (REVERB, DAMPER_SET, ((0.0, 127.0, False), _BAL))):
@@ -1967,6 +2027,11 @@ RAW_RANGES = {
     BRITISH_LEAD: {1: (0, 2), 3: (0, 2), **{n: (0, 100) for n in (2, *range(4, 9))}, **_CABINET_RAW},
     SMALL_STEREO: {1: (0, 1), 4: (1, 7), 6: (0, 8), **{n: (0, 100) for n in (2, 3, 5, 7, 8)}, 9: _FULL, 11: (0, 12)},
     AMP_SIMULATOR_1: {1: (0, 100), 2: (0, 4), 3: (0, 5), 4: (0, 20), 5: (0, 100), 10: _WET},
+    COMP_DISTORTION_DELAY: {1: (0, 100), 2: (0, 4), 3: (0, 5), 4: (0, 20), 5: (0, 100), 6: _TIME, 7: _TIME, 8: _TIME, 9: _WET, 10: _WET,
+                            11: _FULL, 12: (1, 10), 13: (79, 121)},
+    CONTROL_FILTER: {1: (0, 4), 2: _FULL, 3: _FULL, 4: (52, 76), 10: _WET},
+    TECH_MODULATION: {1: _FULL, 2: _FULL, 3: (52, 76), 4: _WET, 5: (0, 52), 6: (34, 60), 7: (10, 120), 8: (1, 7400), 9: (0, 884),
+                      10: _WET, 11: _WET, 12: _WET, 13: (1, 10), 14: (1, 19)},
     REVERB_01_02: {**_TANK, 15: _WET}, REVERB_01_30: _TANK, SPX_ROOM: {**_TANK, 15: _WET}, GATED_REVERB: _BURST_RAW,
     REVERSE_REVERB: _BURST_RAW, DAMPER_RESONANCE: {10: _WET, 16: _FULL}}
 # Slots the Data List prints as "-": a box on one moves nothing on the reference either (measured on SPX Hall 7 and 8 and VCM EQ 501 16,
