@@ -1502,3 +1502,147 @@ class Rfc52ModelDependenciesAndModeSplit(unittest.TestCase):
         self.assertEqual((ver, vals[1], vals[2]), (2, float(effects.LR), 1.0))
         self.assertEqual(effects.decode_mode_model_body(effects.decode_oscs_body(raw)),
                          (1, "org.oscairn.delay.yamaha-delay-lr", effects.MODE_MODELS[(effects.DELAY, effects.LR)][4]))
+
+
+class TypesWithoutAMode(unittest.TestCase):
+    """Multi-band Comp, Jazz Combo and the two Analog Delays: effects >= 0.6.0 (oscairn/effects#70)."""
+
+    MB = [16, 90, 3, 41, 15, 84, 3, 40, 4, 84, 3, 40, 52, 96, 6, 79]
+    JC = [50, 60, 0, 100, 45, 40, 70, 0, 84, 0, 8, 1, 1, 2, 75, 50]
+    AD = [64, 70, 127, 2, 0, 0, 0, 0, 0, 64, 0, 0, 0, 0, 0, 0]
+    AMP, DYN, DLY = "org.oscairn.effects.amp-model", "org.oscairn.effects.dynamics-model", "org.oscairn.effects.delay-model"
+    # type: (raw, plugin, parameter set, Type, model, item type, values, node name)
+    CASES = {
+        effects.MULTI_BAND_COMP: (MB, effects.DYNAMICS, 3, 1, "org.oscairn.dynamics.yamaha-multi-band-comp", DYN,
+                                  [26, -37, 3, 4, 23, -43, 3, 3, 5, -43, 3, 3, 315, 4000, 65], "Multi-band Comp"),
+        effects.JAZZ_COMBO: (JC, effects.AMP_CHAIN_PLUGIN, 2, 1, "org.oscairn.amp.yamaha-jazz-combo", AMP,
+                             [5, 6, 0, 10, 4.5, 4, 7, 8, 1, 1, 2, 7.5, 5, 84], "Jazz Combo"),
+        effects.ANALOG_DELAY_RETRO: (AD, effects.DELAY, 7, 4, "org.oscairn.delay.yamaha-analog-delay-retro", DLY,
+                                     [143.4, 70, 127, 2, 0], "Analog Delay Retro"),
+        effects.ANALOG_DELAY_MODERN: (AD, effects.DELAY, 7, 4, "org.oscairn.delay.yamaha-analog-delay-modern", DLY,
+                                      [226.3, 70, 127, 2, 0], "Analog Delay Modern"),
+    }
+
+    def convert(self, perf, version="0.6.0"):
+        rep, (doc, states), sounds, _ = performance.convert(
+            pfm.write(perf), "x.pfm", Waves(None, None, []),
+            performance.Plugins(versions={effects.PACKAGE_ID: version} if version else None), None, None)
+        return rep, doc, states, sounds
+
+    def insertion(self, t, raw, box=None, knob=0, side_chain=127):
+        p = fx.part(2, "Lead")
+        ins(p, 0, t, **{str(n): v for n, v in enumerate(raw, 1)})
+        fx.set_values(p, ("p3",), "part.p3", _={"Insertion-A Side Chain Part": side_chain})
+        if box:
+            fx.set_values(p, ("ctrlbox", 0), "part.ctrlbox", _={
+                "Controller Set Switch": 1, "Controller Set Source": 8, "Controller Set Destination": box, "Controller Set Ratio": 128 + 32})
+            fx.set_values(p, ("p2",), "part.p2", _={"Assignable Knob 1 Value": knob})
+        return fx.performance(p)
+
+    def bus(self, kind, t, raw):
+        perf = fx.performance(fx.part(2, "Lead"))
+        fx.set_values(perf["common"], ("c1",), "common.c1", _={f"{kind} Switch": 1})
+        block = {"Variation": "variation", "Master Effect": "mfx"}[kind]
+        fx.set_values(perf["common"], (block,), f"common.{block}", _={
+            f"{kind} Type": t, **{f"{kind} Parameter {n}": v for n, v in enumerate(raw, 1)}})
+        return perf
+
+    def test_each_insertion_is_its_type_and_model_at_060(self):
+        for t, (raw, plugin, pset, type_, model, item_type, values, name) in self.CASES.items():
+            with self.subTest(name):
+                _, doc, states, sounds = self.convert(self.insertion(t, raw))
+                (node,) = [n for n in doc["nodes"] if n.get("role") == "insertion-a"]
+                self.assertEqual((node["plugin"]["id"], node["name"]), (plugin, name))
+                state = states[node["key"]].state
+                version, params = oscs(state)
+                # the Type, no legacy Mode (1), and the parameter set
+                self.assertEqual((version, params), (2, {2: float(type_), **{pset << 8 | i: float(v) for i, v in enumerate(values)}}))
+                sha = effects.TYPE_MODELS[t][-1]
+                self.assertRegex(sha, r"^[0-9a-f]{64}$")
+                self.assertEqual(effects.decode_mode_model_body(effects.decode_oscs_body(state)), (type_, model, sha))
+                self.assertEqual(effects.plugin_of(state), plugin)
+                self.assertEqual(node["itemChoices"], [{"picker": "model", "value": type_, "type": item_type, "id": model, "sha256": sha}])
+                self.assertEqual(node["assets"], [oscairn.model_asset(item_type, model, sha)])
+                item = {"type": item_type, "id": model, "sha256": sha}
+                self.assertIn(item, doc["dependencies"]["items"])  # beside those of the Performance's default buses
+                self.assertEqual(sounds[0][0]["dependencies"]["items"], [item])
+
+    def test_before_060_they_stay_not_built(self):
+        for t, (raw, *_) in self.CASES.items():
+            for version in (None, "0.4.5", "0.5.1", "0.5.9"):
+                with self.subTest(t=effects.type_name(t), version=version):
+                    rep, doc, _, _ = self.convert(self.insertion(t, raw, box=1), version)
+                    self.assertFalse([n for n in doc["nodes"] if n.get("role") == "insertion-a"])
+                    self.assertNotIn(self.CASES[t][4], [i["id"] for i in doc["dependencies"]["items"]])
+                    self.assertFalse([c for c in doc["controls"] if c["targets"]])
+                    self.assertTrue(any(i["note"].startswith(f"type {effects.type_name(t)} is not built in the effects plugins yet")
+                                        for i in rep.parts[0]["items"]))
+                    for switch, role in (("Variation", "variation"), ("Master Effect", "master-effect")):
+                        _, doc, _, _ = self.convert(self.bus(switch, t, raw), version)
+                        self.assertFalse([n for n in doc["nodes"] if n.get("role") == role])
+
+    def test_a_060_rotary_beside_an_older_delay_does_not_open_them(self):
+        class Mixed(performance.Plugins):
+            def package_version(self, plugin_id):
+                return "0.5.2" if plugin_id == effects.DELAY else "0.6.0"
+        _, (doc, _), _, _ = performance.convert(pfm.write(self.insertion(effects.ANALOG_DELAY_RETRO, self.AD)), "x.pfm",
+                                                Waves(None, None, []), Mixed(), None, None)
+        self.assertFalse([n for n in doc["nodes"] if n.get("role") == "insertion-a"])
+
+    def test_multiband_laws(self):
+        law = effects.BUILT[effects.MULTI_BAND_COMP][3]
+        self.assertEqual(law([0, 73, 0, 0] * 3 + [0, 0, 0, 0]), ([1, -54, 1.0, -90] * 3 + [16, 16, 10], []))
+        self.assertEqual(law([29, 121, 7, 55] * 3 + [124, 124, 23, 0]), ([200, -6, 20.0, 18] * 3 + [20000, 20000, 3000], []))
+        self.assertEqual([effects.multiband_gain_db(i) for i in (1, 2, 12, 13, 14, 37)], [-60, -57, -27, -24, -23, 0])
+        self.assertEqual([effects.divide_hz(i) for i in (4, 5, 31, 32, 72, 73, 112)], [20, 21.2, 95, 100, 1000, 1060, 10000])
+        self.assertEqual(law([0, 60, 0, 0] + [0, 73, 0, 0] * 2 + [0] * 4)[1], [("Low Threshold", -67)])
+
+    def test_jazz_combo_and_analog_delay_ends(self):
+        law = effects.BUILT[effects.JAZZ_COMBO][3]
+        self.assertEqual(law([0] * 16), ([0] * 14, []))
+        self.assertEqual(law([100] * 7 + [0, 127, 0, 10, 2, 1, 2, 100, 100]), ([10] * 7 + [10, 2, 1, 2, 10, 10, 127], []))
+        for t, ends in ((effects.ANALOG_DELAY_RETRO, (25.0, 25.7, 778.5, 800.0)), (effects.ANALOG_DELAY_MODERN, (50.0, 51.2, 976.7, 1000.0))):
+            law = effects.BUILT[t][3]
+            self.assertEqual(tuple(law([v, 0, 0, 0] + [0] * 5 + [1])[0][0] for v in (0, 1, 126, 127)), ends)
+            self.assertEqual(law([0, 127, 0, 4] + [0] * 5 + [127])[0][1:], [127, 0, 4, 63])
+
+    def test_boxes_move_the_new_parameters_and_keep_the_model(self):
+        # Assignable Knob 1 at the top, +32: half the parameter's values, on each type
+        for t, n, pid, want in ((effects.MULTI_BAND_COMP, 4, 771, 18), (effects.JAZZ_COMBO, 3, 514, 5.0), (effects.JAZZ_COMBO, 9, 525, 127),
+                                (effects.ANALOG_DELAY_RETRO, 10, 1796, 63), (effects.ANALOG_DELAY_MODERN, 1, 1792, 1000.0)):
+            with self.subTest(t=effects.type_name(t), n=n):
+                _, doc, states, _ = self.convert(self.insertion(t, self.CASES[t][0], box=n, knob=1023))
+                (target,) = [c for c in doc["controls"] if c["name"] == "Assign 1"][0]["targets"]
+                self.assertEqual(target["param"], pid)
+                state = states[target["node"]].state
+                self.assertAlmostEqual(oscs(state)[1][pid], want)
+                self.assertEqual(effects.decode_mode_model_body(effects.decode_oscs_body(state))[1], self.CASES[t][4])
+        rep, _, _, _ = self.convert(self.insertion(effects.MULTI_BAND_COMP, self.MB, box=16))
+        self.assertIn("Insertion Effect A Parameter 16: the Multi-band Comp plugin has no parameter for it", [i["note"] for i in rep.parts[0]["items"]])
+
+    def test_what_the_models_lack_is_reported(self):
+        def notes(perf, common=False):
+            rep = self.convert(perf)[0]
+            return [i["note"] for i in (rep.items if common else rep.parts[0]["items"]) if i["status"] == "approximated"]
+        self.assertTrue(any("(parameter 16) has no target" in n for n in notes(self.insertion(effects.MULTI_BAND_COMP, self.MB, side_chain=3))))
+        self.assertFalse(any("side-chain" in n for n in notes(self.insertion(effects.MULTI_BAND_COMP, self.MB))))
+        for distortion, reported in ((25, False), (26, True)):
+            raw = self.JC[:2] + [distortion] + self.JC[3:]
+            self.assertEqual(any("likeness" in n for n in notes(self.insertion(effects.JAZZ_COMBO, raw))), reported)
+        self.assertTrue(any("the repeats are a fit" in n for n in notes(self.insertion(effects.ANALOG_DELAY_RETRO, self.AD))))
+        self.assertTrue(any("measured as an insertion only" in n
+                            for n in notes(self.bus("Variation", effects.JAZZ_COMBO, self.JC), common=True)))
+
+    def test_variation_and_master_effect(self):
+        for t, (raw, plugin, _, _, model, *_) in self.CASES.items():
+            _, doc, states, _ = self.convert(self.bus("Variation", t, raw))
+            (node,) = [n for n in doc["nodes"] if n.get("role") == "variation"]
+            self.assertEqual(effects.decode_mode_model_body(effects.decode_oscs_body(states[node["key"]].state))[1], model)
+            rep, doc, _, _ = self.convert(self.bus("Master Effect", t, raw))
+            master = [n["plugin"]["id"] for n in doc["nodes"] if n.get("role") == "master-effect"]
+            self.assertEqual(master, [plugin] if t == effects.MULTI_BAND_COMP else [])
+            self.assertEqual(any("has no Master Effect use" in i["note"] for i in rep.items), not master)
+        # a stored Dry/Wet of 0 on the Variation is wet only, as on the other delays
+        _, doc, states, _ = self.convert(self.bus("Variation", effects.ANALOG_DELAY_RETRO, self.AD[:9] + [0] + self.AD[10:]))
+        (node,) = [n for n in doc["nodes"] if n.get("role") == "variation"]
+        self.assertEqual(oscs(states[node["key"]].state)[1][1796], 63)
