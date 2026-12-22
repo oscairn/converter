@@ -210,9 +210,9 @@ class Laws(unittest.TestCase):
         self.assertEqual(self.law(effects.AMP_CHAIN, other),
                          head + "256=0.0\n257=2.0\n258=10.0\n259=1.0\n260=7.0\n261=0.0\n262=2.0\n263=2.0\n264=0.0\n"
                          "265=127.0\n266=127.0\n")
-        # the pins accept the plugins' own versions in bundle 0.5.1: the amp chain 0.4.0, the chorus 0.4.0
-        self.assertTrue(published.supported(effects.AMP_CHAIN_PLUGIN, "0.4.0"))
-        self.assertTrue(published.supported(effects.CHORUS, "0.4.0"))
+        # the pins accept the plugins' own versions in bundle 0.5.2: the amp chain 0.4.1, the chorus 0.4.1
+        self.assertTrue(published.supported(effects.AMP_CHAIN_PLUGIN, "0.4.1"))
+        self.assertTrue(published.supported(effects.CHORUS, "0.4.1"))
         self.assertFalse(published.supported(effects.AMP_CHAIN_PLUGIN, "0.5.0"))
 
     def test_chorus_family(self):

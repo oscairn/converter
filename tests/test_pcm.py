@@ -377,9 +377,9 @@ class Choice(Base):
         # sample:<id> and waveform:<id> are reported by the plugin; >= 0.12.0 emits the RFC 0052 model item ref
         self.assertEqual(node["assets"], [oscairn.model_asset(pcm.MODEL_ITEM_TYPE, pcm.MODEL_AWM2, pcm.MODEL_AWM2_SHA256)])
         self.assertEqual(doc["dependencies"], {"items": [{"type": pcm.MODEL_ITEM_TYPE, "id": pcm.MODEL_AWM2, "sha256": pcm.MODEL_AWM2_SHA256}]})
-        self.assertEqual([re.fullmatch(r"(Samples/[0-9a-f]{64}\.osp|Waveforms/[0-9a-f]{64}\.owf)", a) is not None for a in assets], [True] * 3)
-        self.assertEqual([a.split("/")[0] for a in assets], ["Samples", "Samples", "Waveforms"])
-        self.assertEqual(node["plugin"]["version"], "0.12.0")
+        self.assertEqual([re.fullmatch(r"(Items/org\.oscairn\.sample-types\.sample/[0-9a-f]{64}\.osp|Items/org\.oscairn\.sample-types\.waveform/[0-9a-f]{64}\.owf)", a) is not None for a in assets], [True] * 3)
+        self.assertEqual([a.rsplit("/", 1)[0] for a in assets], ["Items/org.oscairn.sample-types.sample", "Items/org.oscairn.sample-types.sample", "Items/org.oscairn.sample-types.waveform"])
+        self.assertEqual(node["plugin"]["version"], "0.12.1")
 
     def test_too_many_layers_on_a_note_drop_elements_until_the_engine_takes_the_sound(self):
         p = fx.part(0, "Keys", elements=12)
@@ -777,9 +777,9 @@ class Packed(Base):
         rep, doc, states, assets = self.convert1(self.part(pitch={"Coarse Tune": 64 - 12, "Fine Tune": 63}, osc={"Note Limit Low": 30}))
         node = doc["nodes"][0]
         self.assertEqual(node["assets"], [])
-        self.assertEqual([a.split("/")[0] for a in assets], ["Samples", "Samples", "Waveforms"])  # the host's archive layout
-        path = next(a for a in assets if a.startswith("Waveforms/"))
-        wf, wid = assets[path], path[len("Waveforms/"):-4]
+        self.assertEqual([a.rsplit("/", 1)[0] for a in assets], ["Items/org.oscairn.sample-types.sample", "Items/org.oscairn.sample-types.sample", "Items/org.oscairn.sample-types.waveform"])  # the host's archive layout
+        path = next(a for a in assets if a.startswith(oscairn.WAVEFORMS))
+        wf, wid = assets[path], path[len(oscairn.WAVEFORMS):-4]
         self.assertEqual(hashlib.sha256(b"oscairn-waveform-1\0" + wf[16:]).hexdigest(), wid)
         with tempfile.NamedTemporaryFile(suffix=".owf") as f:
             f.write(wf)
@@ -787,11 +787,11 @@ class Packed(Base):
             self.assertEqual(subprocess.run([os.environ["SAMPLEPACK"], "waveform", "check", f.name]).returncode, 0)
             shown = subprocess.run([os.environ["SAMPLEPACK"], "waveform", "show", f.name], capture_output=True, text=True).stdout
         self.assertIn(f"id {wid}\n", shown)
-        for p in [a for a in assets if a.startswith("Samples/")]:  # each a one-record pack named by its sample id
+        for p in [a for a in assets if a.startswith(oscairn.SAMPLES)]:  # each a one-record pack named by its sample id
             listed = subprocess.run([os.environ["SAMPLEPACK"], "list", assets[p]], capture_output=True, text=True).stdout
-            self.assertIn(p[len("Samples/"):-4], listed)
+            self.assertIn(p[len(oscairn.SAMPLES):-4], listed)
             self.assertIn("# 1 records", listed)
-            self.assertIn(p[len("Samples/"):-4], shown)
+            self.assertIn(p[len(oscairn.SAMPLES):-4], shown)
         blob = base64.b64decode(states[node["key"]].state.decode().split("\n")[1].split(" ")[67])
         self.assertEqual(struct.unpack_from("<H", blob, 4)[0], 1)  # version 1
         self.assertEqual(struct.unpack_from("<3H", blob, 16), (0, 1, 0))  # no samples, one element, no regions
@@ -809,15 +809,15 @@ class Packed(Base):
         self.assertEqual({k: e.get(k) for k in ("waveform", "key_lo", "key_hi", "coarse", "fine")},
                          {"waveform": "1", "key_lo": "30", "key_hi": None, "coarse": "-12", "fine": "-1"})
         self.assertFalse(any(x.startswith(("region", "sample")) for x in lines))
-        wf = next(f for at, f in snd["assets"] if at.startswith("Waveforms/"))
+        wf = next(f for at, f in snd["assets"] if at.startswith(oscairn.WAVEFORMS))
         banks = [struct.unpack_from("<5BbBB", wf, 20 + 32 * 2 + 40 * k) for k in range(2)]
         self.assertEqual([b[:6] for b in banks], [(0, 59, 1, 127, 48, 0), (60, 127, 1, 127, 72, 0)])  # the provider's own banks
         self.assertEqual(struct.unpack_from("<i", wf, 20 + 64 + 40 + 12)[0], 938)  # its tune, without the element's fine tune
 
     def test_two_sounds_sharing_a_multisample_emit_one_waveform(self):
         rep, doc, _, assets = self.convert1(self.part(amp={"AEG Attack Time": 10}), self.part(amp={"AEG Attack Time": 90}))
-        self.assertEqual(len([a for a in assets if a.startswith("Waveforms/")]), 1)
-        self.assertEqual(len([a for a in assets if a.startswith("Samples/")]), 2)
+        self.assertEqual(len([a for a in assets if a.startswith(oscairn.WAVEFORMS)]), 1)
+        self.assertEqual(len([a for a in assets if a.startswith(oscairn.SAMPLES)]), 2)
         self.assertEqual(report.summary([rep])["pcm_v1"]["shared"][0][1], 2)
 
     def test_inverted_limits_keep_explicit_regions_naming_their_samples(self):
@@ -828,7 +828,7 @@ class Packed(Base):
         self.assertTrue(all(re.match(r"sample sample:[0-9a-f]{64}$", x) for x in lines if x.startswith("sample")))
         self.assertTrue(any(x.startswith("region") for x in lines))
         self.assertNotIn("waveform", snd["text"].split("element", 1)[0].replace("oscairn-sampler-sound/1", ""))
-        self.assertEqual([a.split("/")[0] for a, _ in snd["assets"]], ["Samples", "Samples"])
+        self.assertEqual([a.rsplit("/", 1)[0] for a, _ in snd["assets"]], ["Items/org.oscairn.sample-types.sample", "Items/org.oscairn.sample-types.sample"])
 
 
 class Archive(Base):
@@ -840,8 +840,8 @@ class Archive(Base):
         with open(os.path.join(item, "performance.json"), "w") as f:
             json.dump({"nodes": []}, f)
         ids = {n: hashlib.sha256(n.encode()).hexdigest() for n in "abcdw"}
-        packs = [f"Samples/{ids[n]}.osp" for n in "abc"] + [f"Waveforms/{ids[n]}.owf" for n in "wd"]
-        packs.insert(1, f"Waveforms/{ids['w']}.owf")  # a waveform listed among the samples still goes after them
+        packs = [f"{oscairn.SAMPLES}{ids[n]}.osp" for n in "abc"] + [f"{oscairn.WAVEFORMS}{ids[n]}.owf" for n in "wd"]
+        packs.insert(1, f"{oscairn.WAVEFORMS}{ids['w']}.owf")  # a waveform listed among the samples still goes after them
         for r in packs:
             os.makedirs(os.path.join(root, os.path.dirname(r)), exist_ok=True)
             with open(os.path.join(root, r), "wb") as f:
@@ -854,20 +854,21 @@ class Archive(Base):
             infos = z.infolist()
             names = [i.filename for i in infos]
             self.assertEqual(names[0], "library.json")
-            self.assertEqual(names[1:], [f"Samples/{ids[n]}.osp" for n in "abc"] + [f"Waveforms/{ids[n]}.owf" for n in "wd"] +
+            self.assertEqual(names[1:], [f"{oscairn.SAMPLES}{ids[n]}.osp" for n in "abc"] + [f"{oscairn.WAVEFORMS}{ids[n]}.owf" for n in "wd"] +
                              ["Performances/P.oscairn/performance.json",
                               "Types/org.oscairn.sample-types/sample.json", "Types/org.oscairn.sample-types/waveform.json"])
             # the host's types, declared and named, so a device without the types package installs it
-            self.assertEqual(json.loads(z.read("Types/org.oscairn.sample-types/waveform.json"))["folder"], "Waveforms")
-            self.assertEqual(manifest["dependencies"], {"assets": [], "packages": [{"id": "org.oscairn.sample-types", "version": "1.0.1"}]})
+            self.assertEqual(json.loads(z.read("Types/org.oscairn.sample-types/waveform.json"))["folder"], "Items/org.oscairn.sample-types.waveform")
+            self.assertEqual(json.loads(z.read("Types/org.oscairn.sample-types/sample.json"))["folder"], "Items/org.oscairn.sample-types.sample")
+            self.assertEqual(manifest["dependencies"], {"assets": [], "packages": [{"id": "org.oscairn.sample-types", "version": "1.0.2"}]})
             self.assertTrue(all(i.compress_type == zipfile.ZIP_DEFLATED for i in infos))
-            self.assertLess(next(i for i in infos if i.filename.startswith("Samples/")).compress_size, 1000)
+            self.assertLess(next(i for i in infos if i.filename.startswith(oscairn.SAMPLES)).compress_size, 1000)
             for n, sha in manifest["files"].items():  # each listed with its SHA-256 like any file
                 self.assertEqual(hashlib.sha256(z.read(n)).hexdigest(), sha)
             self.assertEqual(sorted(manifest["files"]), sorted(names[1:]))
         self.assertNotIn("assets", manifest)
         self.assertFalse(any(n.startswith("Assets/") for n in names))
-        self.assertTrue(all(re.fullmatch(r"(Samples|Waveforms)/[0-9a-f]{64}\.(osp|owf)", n) for n in names if n.startswith(("Samples/", "Waveforms/"))))
+        self.assertTrue(all(re.fullmatch(r"Items/org\.oscairn\.sample-types\.(sample/[0-9a-f]{64}\.osp|waveform/[0-9a-f]{64}\.owf)", n) for n in names if n.startswith((oscairn.SAMPLES, oscairn.WAVEFORMS))))
         plain = oscairn.write_archive(path, "lib-id", "Lib", root, [("performance", "0123456789abcdef", "Lead", "Performances/P.oscairn")])
         self.assertNotIn("dependencies", plain)  # no samples, no types
         self.assertEqual(list(plain["files"]), ["Performances/P.oscairn/performance.json"])
@@ -890,7 +891,7 @@ class Archive(Base):
         import zipfile
         with zipfile.ZipFile(os.path.join(out, "T.olib")) as z:
             names = z.namelist()
-            self.assertEqual([n.split("/")[0] for n in names[1:4]], ["Samples", "Samples", "Waveforms"])
+            self.assertEqual([n.rsplit("/", 1)[0] for n in names[1:4]], ["Items/org.oscairn.sample-types.sample", "Items/org.oscairn.sample-types.sample", "Items/org.oscairn.sample-types.waveform"])
             self.assertEqual(json.loads(z.read("library.json"))["files"].keys(), set(names[1:]))
             doc = json.loads(next(z.read(n) for n in names if n.endswith("performance.json")))
         self.assertEqual([n["assets"] for n in doc["nodes"] if n["plugin"]["id"] == pcm.PLUGIN_ID],
@@ -945,7 +946,7 @@ class TheEngine(Base):
         snd, blockers, why = pcm.choose("pcm", self.twelve(), self.waves, {}, 0, pcm.Coverage(os.environ["PCBENCH"]), self.packs)
         self.assertEqual((blockers, why), ([], None))
         self.assertIn("element_number=12", snd["text"])
-        self.assertEqual(len([a for a, _ in snd["assets"] if a.startswith("Waveforms/")]), 1)  # the twelve share one waveform
+        self.assertEqual(len([a for a, _ in snd["assets"] if a.startswith(oscairn.WAVEFORMS)]), 1)  # the twelve share one waveform
 
     def test_the_plugin_loads_the_state_and_the_snapshot(self):
         src, plugin = os.environ.get("PCM_SOURCE"), os.environ.get("PCM_PLUGIN")
@@ -962,7 +963,7 @@ class TheEngine(Base):
         os.makedirs(lib)
         index = []
         for at, f in assets.items():
-            if at.startswith("Waveforms/"):
+            if at.startswith(oscairn.WAVEFORMS):
                 with open(os.path.join(lib, os.path.basename(at)), "wb") as fh:
                     fh.write(f)
             else:
