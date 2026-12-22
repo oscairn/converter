@@ -2050,6 +2050,132 @@ class LoFiEnhancerAndPitchChange(unittest.TestCase):
             self.assertTrue(all(note in i["note"] for i in items))
 
 
+class FiveAmplifiers(unittest.TestCase):
+    """U.S. Combo, British Combo, British Lead, Small Stereo and Amp Simulator 1: effects >= 0.6.0 (oscairn/effects#78)."""
+
+    convert, insertion, bus = TypesWithoutAMode.convert, TypesWithoutAMode.insertion, TypesWithoutAMode.bus
+    ITEM = "org.oscairn.effects.amp-model"
+    # type: (raw, parameter set, Type, model, model hash, values, node name)
+    CASES = {
+        effects.US_COMBO: ([0, 37, 30, 70, 42, 60, 25, 31, 80, 0, 1, 2, 1, 85, 0, 0], 5, 4, "org.oscairn.amp.yamaha-us-combo",
+                           "c215c49f1758929e0bd40cf1fa004fd5269fd3ee2f937c4c6dd845caa97d1bf3",
+                           [0, 3.7, 3, 7, 4.2, 6, 2.5, 3.1, 8.5, 1, 2, 1, 80], "U.S. Combo"),
+        effects.BRITISH_COMBO: ([0, 36, 54, 50, 0, 62, 10, 0, 77, 0, 3, 2, 1, 0, 0, 0], 6, 5, "org.oscairn.amp.yamaha-british-combo",
+                                "010d4b0864775f07e5e0a640586a8a0a076e427de25b58f1f265bf06f688493e",
+                                [0, 3.6, 5.4, 5, 6.2, 1, 3, 2, 1, 77], "British Combo"),
+        effects.BRITISH_LEAD: ([0, 24, 2, 20, 51, 9, 30, 80, 48, 0, 9, 2, 1, 0, 0, 0], 7, 6, "org.oscairn.amp.yamaha-british-lead",
+                               "1c600ec59132e590cd189740813808696613b5ce65596e074fc686a857fdc023",
+                               [0, 2.4, 2, 2, 5.1, 0.9, 3, 8, 9, 2, 1, 48], "British Lead"),
+        effects.SMALL_STEREO: ([1, 40, 60, 5, 34, 1, 46, 73, 92, 0, 2, 0, 0, 0, 0, 0], 8, 7, "org.oscairn.amp.yamaha-small-stereo",
+                               "7a794f58cced53e1392779092b641e1b67feb5b6d1d5bea7dcd648624717c408",
+                               [1, 4, 6, 5, 3.4, 1, 4.6, 7.3, 2, 92], "Small Stereo"),
+        effects.AMP_SIMULATOR_1: ([18, 2, 3, 17, 26, 0, 0, 0, 0, 90, 0, 0, 0, 0, 0, 0], 9, 8, "org.oscairn.amp.yamaha-amp-simulator-1",
+                                  "ef1043f8de4f26a9c6fc79c2ed70a738424131e23a275678af96c7a9758608ad",
+                                  [18, 2, 3, 7, 26, 26], "Amp Simulator 1"),
+    }
+
+    def node(self, doc, role="insertion-a"):
+        return next((n for n in doc["nodes"] if n.get("role") == role), None)
+
+    def test_type_numbers(self):
+        self.assertEqual([effects.type_name(t) for t in self.CASES], ["07 40", "07 46", "07 43", "07 45", "07 00"])
+
+    def test_each_insertion_is_its_type_and_model_at_060(self):
+        for t, (raw, pset, type_, model, sha, values, name) in self.CASES.items():
+            for version in ("0.6.0", "0.6.1", "0.10.0"):
+                with self.subTest(name, version=version):
+                    rep, doc, states, sounds = self.convert(self.insertion(t, raw), version)
+                    node = self.node(doc)
+                    self.assertEqual((node["plugin"]["id"], node["name"]), (effects.AMP_CHAIN_PLUGIN, name))
+                    state = states[node["key"]].state
+                    # the Type, no legacy Mode (1), and the parameter set
+                    self.assertEqual(oscs(state), (2, {2: type_, **{pset << 8 | i: v for i, v in enumerate(values)}}))
+                    self.assertEqual(effects.decode_mode_model_body(effects.decode_oscs_body(state)), (type_, model, sha))
+                    item = {"type": self.ITEM, "id": model, "sha256": sha}
+                    self.assertEqual(node["itemChoices"], [{"picker": "model", "value": type_, **item}])
+                    self.assertEqual(node["assets"], [oscairn.model_asset(self.ITEM, model, sha)])
+                    self.assertIn(item, doc["dependencies"]["items"])
+                    self.assertEqual(sounds[0][0]["dependencies"]["items"], [item])
+                    self.assertFalse([i for i in rep.parts[0]["items"] if i["block"].startswith("part.ins")])
+
+    def test_before_060_they_stay_not_built(self):
+        for t, (raw, _, _, model, _, _, name) in self.CASES.items():
+            for version in (None, "0.4.5", "0.5.0", "0.5.1", "0.5.9"):
+                for perf in (self.insertion(t, raw, box=1), self.bus("Variation", t, raw), self.bus("Master Effect", t, raw)):
+                    with self.subTest(name, version=version):
+                        rep, doc, _, _ = self.convert(perf, version)
+                        self.assertNotIn(name, [n["name"] for n in doc["nodes"]])
+                        self.assertNotIn(model, [i["id"] for i in doc["dependencies"].get("items", [])])
+                        self.assertFalse([c for c in doc["controls"] if c["targets"]])
+                        self.assertTrue(any(i["note"].startswith(f"type {effects.type_name(t)} is not built in the effects plugins yet")
+                                            for i in rep.items + rep.parts[0]["items"]))
+
+    def test_law_ends(self):
+        def law(t, raw):
+            return effects.BUILT[t][3](raw + [0] * (16 - len(raw)))
+        top = [127] * 16
+        self.assertEqual(law(effects.US_COMBO, []), ([0] * 13, []))
+        self.assertEqual(law(effects.US_COMBO, [1] + [100] * 7 + [127, 0, 10, 2, 1, 100]), ([1] + [10] * 9 + [2, 1, 127], []))
+        self.assertEqual(law(effects.BRITISH_COMBO, []), ([0] * 10, []))
+        self.assertEqual(law(effects.BRITISH_COMBO, [1, 100, 100, 100, 0, 100, 100, 0, 127, 0, 10, 2, 1]), ([1] + [10] * 6 + [2, 1, 127], []))
+        self.assertEqual(law(effects.BRITISH_LEAD, []), ([0] * 12, []))
+        self.assertEqual(law(effects.BRITISH_LEAD, [2, 100, 2, 100, 100, 100, 100, 100, 127, 0, 10, 2, 1]),
+                         ([2, 10, 2] + [10] * 6 + [2, 1, 127], []))
+        self.assertEqual(law(effects.SMALL_STEREO, [0, 0, 0, 1]), ([0, 0, 0, 1] + [0] * 6, []))
+        self.assertEqual(law(effects.SMALL_STEREO, [1, 100, 100, 7, 100, 8, 100, 100, 127, 0, 12]), ([1, 10, 10, 7, 10, 8, 10, 10, 12, 127], []))
+        self.assertEqual(law(effects.SMALL_STEREO, []), ([0, 0, 0, 1] + [0] * 6, [("Distortion", 0)]))
+        self.assertEqual(law(effects.AMP_SIMULATOR_1, [0] * 9 + [1]), ([0, 0, 0, -10, 0, -63], []))
+        self.assertEqual(law(effects.AMP_SIMULATOR_1, [100, 4, 5, 20, 100, 0, 0, 0, 0, 127]), ([100, 4, 5, 10, 100, 63], []))
+        for t in self.CASES:  # past the ends: held to the plugin's range, and every one that was is said
+            values, out = law(t, top)
+            ranges = [effects.PARAMS[effects.AMP_CHAIN_PLUGIN][effects.BUILT[t][1] << 8 | i] for i in range(len(values))]
+            self.assertEqual(values, [hi for _, hi, _ in ranges])
+            self.assertEqual(len(out), sum(hi not in (63, 127) for hi in values))
+
+    def test_boxes_move_the_insertions(self):
+        # Assignable Knob 1 at the top, +32: half the parameter's values
+        for t, n, pid, want in ((effects.US_COMBO, 2, 1281, 8.7), (effects.US_COMBO, 14, 1288, 10), (effects.BRITISH_COMBO, 6, 1540, 10),
+                                (effects.BRITISH_LEAD, 8, 1799, 10), (effects.SMALL_STEREO, 5, 2052, 8.4), (effects.AMP_SIMULATOR_1, 1, 2304, 68)):
+            with self.subTest(t=effects.type_name(t), n=n):
+                _, doc, states, _ = self.convert(self.insertion(t, self.CASES[t][0], box=n, knob=1023))
+                (target,) = [c for c in doc["controls"] if c["name"] == "Assign 1"][0]["targets"]
+                self.assertEqual(target["param"], pid)
+                self.assertAlmostEqual(oscs(states[target["node"]].state)[1][pid], want)
+        for t, (raw, *_, values, _) in self.CASES.items():
+            moved = [effects.plugin_param(t, n, raw)[0] for n in effects.RAW_RANGES[t]]
+            self.assertEqual(sorted(moved), list(range(len(values))))  # each parameter moves its own
+            self.assertEqual(set(effects.RAW_RANGES[t]), set(effects.BUILT[t][2]))
+
+    def test_variation_and_master_effect(self):
+        for t, (raw, pset, _, model, _, values, name) in self.CASES.items():
+            with self.subTest(name):
+                rep, doc, states, _ = self.convert(self.bus("Variation", t, raw))
+                state = states[self.node(doc, "variation")["key"]].state
+                self.assertEqual(effects.decode_mode_model_body(effects.decode_oscs_body(state))[1], model)
+                want = values[:-1] + [63] if t == effects.AMP_SIMULATOR_1 else values  # the only one with a dry sound: wet only there
+                self.assertEqual([oscs(state)[1][pset << 8 | i] for i in range(len(values))], want)
+                self.assertTrue(any(f"{name} is measured as an insertion only, not as the Variation" in i["note"] for i in rep.items))
+                rep, doc, _, _ = self.convert(self.bus("Master Effect", t, raw))
+                self.assertIsNone(self.node(doc, "master-effect"))
+                self.assertTrue(any(f"{name}: the type has no Master Effect use" in i["note"] for i in rep.items))
+
+    def test_likenesses_are_reported(self):
+        for t, change, param in (
+                (effects.US_COMBO, {2: 60}, None), (effects.US_COMBO, {2: 61}, 2), (effects.US_COMBO, {1: 1}, 1),
+                (effects.BRITISH_COMBO, {3: 100}, None), (effects.BRITISH_COMBO, {1: 1, 3: 36}, None), (effects.BRITISH_COMBO, {1: 1, 3: 37}, 3),
+                (effects.BRITISH_LEAD, {1: 1}, 1), (effects.BRITISH_LEAD, {1: 2}, 1),
+                (effects.SMALL_STEREO, {2: 70}, None), (effects.SMALL_STEREO, {2: 71}, 2), (effects.SMALL_STEREO, {1: 0, 2: 100}, None),
+                (effects.SMALL_STEREO, {4: 6}, None), (effects.SMALL_STEREO, {4: 7}, 4),
+                (effects.AMP_SIMULATOR_1, {1: 100, 2: 0}, None), (effects.AMP_SIMULATOR_1, {1: 100, 2: 1}, None),
+                (effects.AMP_SIMULATOR_1, {1: 40}, None), (effects.AMP_SIMULATOR_1, {1: 41}, 1),
+                (effects.AMP_SIMULATOR_1, {1: 30, 2: 3}, None), (effects.AMP_SIMULATOR_1, {1: 31, 2: 3}, 1),
+                (effects.AMP_SIMULATOR_1, {1: 30, 2: 4}, None), (effects.AMP_SIMULATOR_1, {1: 31, 2: 4}, 1)):
+            with self.subTest(effects.display_name(t), change=change):
+                raw = [change.get(n, v) for n, v in enumerate(self.CASES[t][0], 1)]
+                items = [i for i in self.convert(self.insertion(t, raw))[0].parts[0]["items"] if i["block"].startswith("part.ins")]
+                self.assertEqual([(i["param"], i["status"]) for i in items], [(f"Insertion-A Parameter {param}", "approximated")] if param else [])
+
+
 class UnusedSlots(unittest.TestCase):
     """Boxes on the slots SPX Hall and VCM EQ 501 do not use (oscairn/effects#24): dropped, and nothing is lost."""
 

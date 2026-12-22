@@ -91,6 +91,8 @@ plan measured (section 15), written again for this converter:
   MULTI-BAND COMP: per band attack and ratio by the Data List's Tables #8 and #10, threshold v - 127 dB, gain Table #14
   (0 off, 3 dB steps from -60 to -24 dB, then 1 dB steps to +18); the divide frequencies Table #28; release Table #9.
   JAZZ COMBO: the knobs v / 10; speaker, air, mic position, chorus and output level as stored.
+  US COMBO, BRITISH COMBO, BRITISH LEAD and SMALL STEREO: the same, their switches and types as stored. AMP SIMULATOR 1:
+  overdrive and output level in % and device and speaker as stored, presence v - 10, dry/wet v - 64.
   ANALOG DELAY RETRO and MODERN: time 25 x 32^(v / 127) and 50 x 20^(v / 127) ms, to 0.1 ms (Tables #41 and #42);
   feedback, input level and voicing as stored; dry/wet v - 64.
   REV-X ROOM: as REV-X Hall, its reverb time by Table #24 (0.1 s steps to 7.0 s, then 8 and 10 s). R3 ROOM, SPX ROOM and
@@ -151,6 +153,7 @@ ROTARY_A, AUTO_PAN_MODE, TREMOLO_MODE = 1, 2, 3  # the tremolo & rotary plugin's
 MULTIBAND_SET, CLEAN_COMBO_SET, ANALOG_DELAY_SET = 3, 2, 7  # parameter sets (the ID's high byte) of Types without a Mode
 VCM_FLANGER_SET, CLASSIC_FLANGER_SET, TEMPO_FLANGER_SET, PHASER_STEREO_SET, PHASER_MONO_SET = 6, 7, 8, 9, 10  # the chorus plugin's
 LO_FI_SET, ENHANCER_SET, PITCH_SHIFTER_SET = 3, 4, 11  # the amp chain plugin's two, the chorus plugin's
+SCOOPED_COMBO_SET, TWO_CHANNEL_COMBO_SET, LEAD_STACK_SET, STEREO_PREAMP_SET, AMP_SIMULATOR_SET = 5, 6, 7, 8, 9  # the amp chain plugin's
 REV_X_ROOM_SET, ROOM_SET, R3_PLATE_SET, SPACE_SET, GATED_SET, REVERSE_SET, SHIMMER_SET, DAMPER_SET = 10, 11, 12, 13, 14, 15, 16, 17  # the reverb plugin's
 DAMPER_PARAM = DAMPER_SET << 8  # Damper Resonance's Damper, 0-127
 CHORUS_A_MODE, CHORUS_B_MODE, DUAL_MODULATOR_MODE, CHORUS_C_MODE, ENSEMBLE_DETUNE_MODE = 1, 2, 3, 4, 5  # the chorus plugin's
@@ -179,7 +182,13 @@ TEMPO_FLANGER = 0x04 * 128 + 0x20
 VCM_PHASER_MONO = 0x05 * 128 + 0x00
 VCM_PHASER_STEREO = 0x05 * 128 + 0x10
 FLANGERS_PHASERS = (VCM_FLANGER, CLASSIC_FLANGER, TEMPO_FLANGER, VCM_PHASER_MONO, VCM_PHASER_STEREO)
+AMP_SIMULATOR_1 = 0x07 * 128 + 0x00
+US_COMBO = 0x07 * 128 + 0x40
 JAZZ_COMBO = 0x07 * 128 + 0x41
+BRITISH_LEAD = 0x07 * 128 + 0x43
+SMALL_STEREO = 0x07 * 128 + 0x45
+BRITISH_COMBO = 0x07 * 128 + 0x46
+AMPS = (AMP_SIMULATOR_1, US_COMBO, JAZZ_COMBO, BRITISH_LEAD, SMALL_STEREO, BRITISH_COMBO)  # those without a Mode
 AMP_CHAIN = 0x07 * 128 + 0x44  # MULTI FX Distortion & Amp
 VCM_COMPRESSOR_376 = 0x08 * 128 + 0x00
 CLASSIC_COMPRESSOR = 0x08 * 128 + 0x10
@@ -351,6 +360,16 @@ TYPE_MODELS = {
             "58363d53c007470982ea88a9cfd781fe09f95cc2e34308f5b8b8e5a59f03a652"),
     HARMONIC_ENHANCER: (AMP_CHAIN_PLUGIN, 3, "org.oscairn.amp.yamaha-harmonic-enhancer", AMP_MODEL_ITEM_TYPE, "model",
                         "2a6d06e93ec98382d4ca2365d37b2938c282af661d58fbfc084acfb736057068"),
+    US_COMBO: (AMP_CHAIN_PLUGIN, 4, "org.oscairn.amp.yamaha-us-combo", AMP_MODEL_ITEM_TYPE, "model",
+               "c215c49f1758929e0bd40cf1fa004fd5269fd3ee2f937c4c6dd845caa97d1bf3"),
+    BRITISH_COMBO: (AMP_CHAIN_PLUGIN, 5, "org.oscairn.amp.yamaha-british-combo", AMP_MODEL_ITEM_TYPE, "model",
+                    "010d4b0864775f07e5e0a640586a8a0a076e427de25b58f1f265bf06f688493e"),
+    BRITISH_LEAD: (AMP_CHAIN_PLUGIN, 6, "org.oscairn.amp.yamaha-british-lead", AMP_MODEL_ITEM_TYPE, "model",
+                   "1c600ec59132e590cd189740813808696613b5ce65596e074fc686a857fdc023"),
+    SMALL_STEREO: (AMP_CHAIN_PLUGIN, 7, "org.oscairn.amp.yamaha-small-stereo", AMP_MODEL_ITEM_TYPE, "model",
+                   "7a794f58cced53e1392779092b641e1b67feb5b6d1d5bea7dcd648624717c408"),
+    AMP_SIMULATOR_1: (AMP_CHAIN_PLUGIN, 8, "org.oscairn.amp.yamaha-amp-simulator-1", AMP_MODEL_ITEM_TYPE, "model",
+                      "ef1043f8de4f26a9c6fc79c2ed70a738424131e23a275678af96c7a9758608ad"),
 }
 _MODE_MODEL_INFO = {model_id: (plugin_id, effect_type, item_type, picker_id, sha256)
                     for plugin_id, effect_type, model_id, item_type, picker_id, sha256 in
@@ -1413,6 +1432,53 @@ def jazz_combo(p):
         knob("Vib Speed", p[14]), knob("Depth", p[15]), c("Output Level", p[8], 0, 127)], c.out
 
 
+# The amplifiers of oscairn/effects#78 (from effects 0.6.0)
+def amp(*slots):
+    """An amplifier's law, from its plugin parameters in order as (name, raw parameter number, greatest raw value): one that
+    goes to 100 is a knob of tenths, the rest are as stored."""
+    def law(p):
+        c = Clamp()
+        return [c(name, p[n - 1] / 10, 0, 10) if top == 100 else c(name, p[n - 1], 0, top) for name, n, top in slots], c.out
+    return law
+
+
+_CABINET = (("Speaker", 11, 10), ("Speaker Air", 12, 2), ("Mic Position", 13, 1), ("Output Level", 9, 127))
+us_combo = amp(("Gain Boost", 1, 1), ("Volume", 2, 100), ("Low Cut", 3, 100), ("Mid Cut", 4, 100), ("Mid Width", 5, 100),
+               ("Mid Sweep", 6, 100), ("High Cut", 7, 100), ("Balance", 8, 100), ("Presence", 14, 100), *_CABINET)
+british_combo = amp(("Mode", 1, 1), ("Normal", 2, 100), ("Brilliant", 3, 100), ("Bass", 4, 100), ("Treble", 6, 100), ("Cut", 7, 100), *_CABINET)
+british_lead = amp(("Character", 1, 2), ("Preamp", 2, 100), ("Tone Shift", 3, 2), ("Bass", 4, 100), ("Middle", 5, 100), ("Treble", 6, 100),
+                   ("Presence", 7, 100), ("Master", 8, 100), *_CABINET)
+
+
+def small_stereo(p):
+    """07 45: compressor, sustain, its level, distortion (1-7), drive, pre-EQ, tone, presence, speaker, output level."""
+    values, out = amp(("Compressor", 1, 1), ("Sustain", 2, 100), ("Comp Level", 3, 100), ("Distortion", 4, 7), ("Drive", 5, 100),
+                      ("Pre-EQ", 6, 8), ("Tone", 7, 100), ("Presence", 8, 100), ("Speaker", 11, 12), ("Output Level", 9, 127))(p)
+    if not values[3]:  # its types are numbered from 1
+        values[3] = 1
+        out.append(("Distortion", 0))
+    return values, out
+
+
+def amp_simulator_1(p):
+    """07 00: overdrive (%), device, speaker, presence, output level (%), mix."""
+    c = Clamp()
+    return [c("Overdrive", p[0], 0, 100), c("Device", p[1], 0, 4), c("Speaker", p[2], 0, 5), c("Presence", p[3] - 10, -10, 10),
+            c("Output Level", p[4], 0, 100), _signed(c, "Mix", p[9])], c.out
+
+
+# Where those are only a likeness of the reference (oscairn/effects data/measurements/amp-types): type -> ((raw parameter
+# number, raw parameters -> whether it is so at them, what is said), ...)
+AMP_LIKENESSES = {
+    US_COMBO: ((1, lambda p: p[0], "with Gain Boost the power stage is a likeness"),
+               (2, lambda p: p[1] > 60, "above 6.0 the power stage is a likeness")),
+    BRITISH_COMBO: ((3, lambda p: p[0] and p[2] > 36, "in Top Boost mode the brilliant channel is a likeness above 3.6 on loud signals"),),
+    BRITISH_LEAD: ((1, lambda p: p[0], "the Hi-Gain and Lead types are likenesses: the reference's tubes do more than the model's two stages"),),
+    SMALL_STEREO: ((2, lambda p: p[0] and p[1] > 70, "above 7.0 the compressor's first 10 ms after silence are quieter than the reference's"),
+                   (4, lambda p: p[3] == 7, "the Modern distortion is a likeness where it is driven hard")),
+    AMP_SIMULATOR_1: ((1, lambda p: p[0] > {2: 40, 3: 30, 4: 30}.get(p[1], 100), "this device is a likeness at this much overdrive"),)}
+
+
 # Lo-Fi, Harmonic Enhancer and Pitch Change (from effects 0.6.0)
 def lo_fi(p):
     """Parameters 1-8, 10 and 15 (raw) -> sample rate (Table #12: 44.1 kHz over a whole number), word length, output level,
@@ -1456,7 +1522,7 @@ def unbuilt(t, b, prefix):
     """The reason a built type's block still cannot convert (an option value the plugin lacks), or None."""
     if t == CLASSIC_COMPRESSOR and prefix == "Master Effect":
         return "classic compressor: the type has no Master Effect use"
-    if t in (JAZZ_COMBO, *ANALOG_DELAYS, *FLANGERS_PHASERS, HARMONIC_ENHANCER, PITCH_CHANGE) and prefix == "Master Effect":
+    if t in (*AMPS, *ANALOG_DELAYS, *FLANGERS_PHASERS, HARMONIC_ENHANCER, PITCH_CHANGE) and prefix == "Master Effect":
         return f"{display_name(t)}: the type has no Master Effect use"
     if t in REVERB_USES and not prefix.startswith(REVERB_USES[t]):
         return f"{display_name(t)}: the type has no {prefix} use"
@@ -1511,6 +1577,11 @@ BUILT = {VCM_EQ_501: (EQ, FIVE_BAND, range(1, 15), lambda p: five_band(p[:14])),
          PITCH_CHANGE: (CHORUS, PITCH_SHIFTER_SET, (*range(1, 9), *range(10, 15)), pitch_change),
          LO_FI: (AMP_CHAIN_PLUGIN, LO_FI_SET, (*range(1, 9), 10, 15), lo_fi),
          HARMONIC_ENHANCER: (AMP_CHAIN_PLUGIN, ENHANCER_SET, (1, 2, 3), harmonic_enhancer),
+         US_COMBO: (AMP_CHAIN_PLUGIN, SCOOPED_COMBO_SET, (*range(1, 10), *range(11, 15)), us_combo),
+         BRITISH_COMBO: (AMP_CHAIN_PLUGIN, TWO_CHANNEL_COMBO_SET, (1, 2, 3, 4, 6, 7, 9, 11, 12, 13), british_combo),
+         BRITISH_LEAD: (AMP_CHAIN_PLUGIN, LEAD_STACK_SET, (*range(1, 10), 11, 12, 13), british_lead),
+         SMALL_STEREO: (AMP_CHAIN_PLUGIN, STEREO_PREAMP_SET, (*range(1, 10), 11), small_stereo),
+         AMP_SIMULATOR_1: (AMP_CHAIN_PLUGIN, AMP_SIMULATOR_SET, (*range(1, 6), 10), amp_simulator_1),
          REV_X_HALL: (REVERB, HALL_A, range(1, 10), rev_x_hall),
          REVERB_01_02: (REVERB, HALL_B, (1, 2, 3, 4, 5, 10, 11, 12, 13, 14), tank_reverb),
          REVERB_01_30: (REVERB, STAGE_A, (1, 2, 3, 4, 5, 10, 11, 12, 13, 14), tank_reverb),
@@ -1577,8 +1648,9 @@ def build(sec, b, prefix, t, rotary_ab=False, mode_models=False, type_models=Fal
         raw[9] = 127
     if prefix == "Variation" and t in CHORUS_FAMILY:
         raw[9] = 127  # measured: the family plays wet only on the Variation bus, whatever is stored
-    if prefix == "Variation" and t in (VCM_FLANGER, CLASSIC_FLANGER, TEMPO_FLANGER, LO_FI, PITCH_CHANGE):
-        raw[6 if t == VCM_FLANGER else 9] = 127  # taken as the chorus family's, not measured: nearly every factory one stores 0
+    if prefix == "Variation" and t in (VCM_FLANGER, CLASSIC_FLANGER, TEMPO_FLANGER, LO_FI, PITCH_CHANGE, AMP_SIMULATOR_1):
+        # taken as the chorus family's, not measured: nearly every factory one stores 0 (Amp Simulator 1 has none there)
+        raw[6 if t == VCM_FLANGER else 9] = 127
     if prefix in ("Reverb", "Variation") and t in (*TANK_REVERBS, *REVERB_USES):
         raw[9] = 127  # a bus is fully wet; on the system Reverb block parameter 10 is not a dry/wet
     values, out = fn(raw)
@@ -1598,6 +1670,9 @@ def build(sec, b, prefix, t, rotary_ab=False, mode_models=False, type_models=Fal
     if t == JAZZ_COMBO and raw[2] > 25:
         add(sec, APPROXIMATED, b.label, f"{prefix} Parameter 3", "above 2.5 the distortion is a likeness: the third harmonic is "
             "strong and the even ones are missing", raw[2])
+    for n, there, said in AMP_LIKENESSES.get(t, ()):
+        if there(raw):
+            add(sec, APPROXIMATED, b.label, f"{prefix} Parameter {n}", said, raw[n - 1])
     if t in ANALOG_DELAYS:
         add(sec, APPROXIMATED, b.label, f"{prefix} Type", "the repeats are a fit: their level depends on the signal's in the "
             "reference, which the model does not have", t)
@@ -1773,6 +1848,7 @@ with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "effect_param
 _BAND = ((1.0, 200.0, False), (-54.0, -6.0, False), (1.0, 20.0, False), (-90.0, 18.0, False))
 _KNOB = (0.0, 10.0, False)
 _MS, _BAL, _TEN, _HPF, _LPF = (0.1, 200.0, False), (-63.0, 63.0, True), (0.0, 10.0, True), (20.0, 8000.0, False), (1000.0, 20000.0, False)
+_CAB = ((0.0, 10.0, True), (0.0, 2.0, True), (0.0, 1.0, True), (0.0, 127.0, True))
 _DAMP = (0.1, 1.0, False)
 _RAW = (0.0, 127.0, True)
 _EQ3 = ((32.0, 2000.0, False), (-12.0, 12.0, False), (500.0, 16000.0, False), (-12.0, 12.0, False), (100.0, 10000.0, False),
@@ -1794,6 +1870,13 @@ for _plugin, _set, _ranges in (
         (AMP_CHAIN_PLUGIN, LO_FI_SET, ((344.53125, 44100.0, False), (1.0, 127.0, True), (-6.0, 36.0, False), (63.0, 20000.0, False),
                                        (0.0, 5.0, True), (1.0, 12.0, False), (0.0, 6.0, True), (0.0, 1.0, True), _BAL, (0.0, 1.0, True))),
         (AMP_CHAIN_PLUGIN, ENHANCER_SET, ((500.0, 16000.0, False), _RAW, _RAW)),
+        (AMP_CHAIN_PLUGIN, SCOOPED_COMBO_SET, ((0.0, 1.0, True),) + (_KNOB,) * 8 + _CAB),
+        (AMP_CHAIN_PLUGIN, TWO_CHANNEL_COMBO_SET, ((0.0, 1.0, True),) + (_KNOB,) * 5 + _CAB),
+        (AMP_CHAIN_PLUGIN, LEAD_STACK_SET, ((0.0, 2.0, True), _KNOB, (0.0, 2.0, True)) + (_KNOB,) * 5 + _CAB),
+        (AMP_CHAIN_PLUGIN, STEREO_PREAMP_SET, ((0.0, 1.0, True), _KNOB, _KNOB, (1.0, 7.0, True), _KNOB, (0.0, 8.0, True), _KNOB, _KNOB,
+                                               (0.0, 12.0, True), _RAW)),
+        (AMP_CHAIN_PLUGIN, AMP_SIMULATOR_SET, ((0.0, 100.0, False), (0.0, 4.0, True), (0.0, 5.0, True), (-10.0, 10.0, True),
+                                               (0.0, 100.0, False), _BAL)),
         # of the reverbs, those with an insertion use: only insertion parameters take boxes
         (REVERB, ROOM_SET, ((0.3, 30.0, False), _TEN, _MS, _HPF, _LPF, _MS, (0.0, 4.0, True), _BAL, _DAMP, _BAL, _BAL)),
         (REVERB, GATED_SET, _BURST), (REVERB, REVERSE_SET, _BURST), (REVERB, DAMPER_SET, ((0.0, 127.0, False), _BAL))):
@@ -1843,6 +1926,7 @@ _TEMPO_DELAY = {1: (0, 19), 2: _WET, 3: (1, 10), 4: _WET, 5: _WET, 10: _WET, **_
 _BANDS = {4 * b + n: span for b in range(3) for n, span in ((1, (0, 29)), (2, (73, 121)), (3, (0, 7)), (4, (0, 55)))}
 _ANALOG_DELAY = {1: _FULL, 2: _FULL, 3: _FULL, 4: (0, 4), 10: _WET}
 _BURST_RAW = {1: (0, 1), 2: _FULL, 3: (0, 10), 4: _FULL, 5: _WET, 6: (0, 52), 7: (34, 60), 10: _WET, 11: (0, 10), 12: (0, 3), 13: (1, 10)}
+_CABINET_RAW = {9: _FULL, 11: (0, 10), 12: (0, 2), 13: (0, 1)}
 RAW_RANGES = {
     VCM_EQ_501: {1: (12, 84), 2: (60, 300), 3: (0, 60), 4: (20, 124), 5: (0, 360), 6: (0, 60), 7: (20, 124), 8: (0, 360), 9: (0, 60),
                  10: (20, 124), 11: (0, 360), 12: (60, 124), 13: (60, 300), 14: (60, 300)},
@@ -1878,6 +1962,11 @@ RAW_RANGES = {
                    10: _WET, 11: _WET, 12: _FULL, 13: _WET, 14: _FULL},
     LO_FI: {1: _FULL, 2: _WET, 3: (0, 42), 4: (10, 60), 5: (0, 5), 6: (10, 120), 7: (0, 6), 8: (0, 1), 10: _WET, 15: (0, 1)},
     HARMONIC_ENHANCER: {1: (28, 58), 2: _FULL, 3: _FULL},
+    US_COMBO: {1: (0, 1), **{n: (0, 100) for n in (*range(2, 9), 14)}, **_CABINET_RAW},
+    BRITISH_COMBO: {1: (0, 1), **{n: (0, 100) for n in (2, 3, 4, 6, 7)}, **_CABINET_RAW},
+    BRITISH_LEAD: {1: (0, 2), 3: (0, 2), **{n: (0, 100) for n in (2, *range(4, 9))}, **_CABINET_RAW},
+    SMALL_STEREO: {1: (0, 1), 4: (1, 7), 6: (0, 8), **{n: (0, 100) for n in (2, 3, 5, 7, 8)}, 9: _FULL, 11: (0, 12)},
+    AMP_SIMULATOR_1: {1: (0, 100), 2: (0, 4), 3: (0, 5), 4: (0, 20), 5: (0, 100), 10: _WET},
     REVERB_01_02: {**_TANK, 15: _WET}, REVERB_01_30: _TANK, SPX_ROOM: {**_TANK, 15: _WET}, GATED_REVERB: _BURST_RAW,
     REVERSE_REVERB: _BURST_RAW, DAMPER_RESONANCE: {10: _WET, 16: _FULL}}
 # Slots the Data List prints as "-": a box on one moves nothing on the reference either (measured on SPX Hall 7 and 8 and VCM EQ 501 16,
