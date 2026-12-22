@@ -302,8 +302,8 @@ FILE_LIMIT = 2 << 30  # or an entry over this
 
 
 def _item_files(root, item_path, packs=()):
-    """An item's files under `root`, the assets its nodes use (`Assets/...`, written there) and `packs`: the Samples/ and
-    Waveforms/ files its sounds use, in the order they use them."""
+    """An item's files under `root`, the assets its nodes use (`Assets/...`, written there) and `packs`: the
+    Items/org.oscairn.sample-types.{sample,waveform}/ files its sounds use, in the order they use them."""
     out = list(packs)
     for r, _, names in os.walk(os.path.join(root, item_path)):
         out += [os.path.relpath(os.path.join(r, n), root).replace(os.sep, "/") for n in names if not n.startswith(".")]
@@ -317,19 +317,21 @@ def _item_files(root, item_path, packs=()):
     return out
 
 
-# Samples (one-record packs, `Samples/<id>.osp`) and waveforms (`Waveforms/<id>.owf`), the host's layout, named by
-# their id alone and listed in the manifest's `files` like any file; no node lists them (the plugin reports its
-# dependencies as `sample:<id>`, `waveform:<id>`). The device installs in entry order: every sample, grouped by sound
-# in the order the sound uses them, then every waveform, then the other files, sorted. Defined once here.
-SAMPLES, WAVEFORMS = "Samples/", "Waveforms/"
+# Samples (one-record packs, `Items/org.oscairn.sample-types.sample/<id>.osp`) and waveforms
+# (`Items/org.oscairn.sample-types.waveform/<id>.owf`), the host's layout, named by their id alone and listed in the
+# manifest's `files` like any file; no node lists them (the plugin reports its dependencies as `sample:<id>`,
+# `waveform:<id>`). The device installs in entry order: every sample, grouped by sound in the order the sound uses them,
+# then every waveform, then the other files, sorted. Defined once here.
+SAMPLES = "Items/org.oscairn.sample-types.sample/"
+WAVEFORMS = "Items/org.oscairn.sample-types.waveform/"
 # Those two item types, as the host's types package org.oscairn.sample-types declares them (Oscairn's
 # core/control/types/org.oscairn.sample-types/, byte for byte): an archive holding either carries them and names the
 # package, published in the official repository, in `dependencies.packages`, as sample content does (docs/library-archive.md).
 SAMPLE_TYPES = {f"Types/org.oscairn.sample-types/{kind}.json": (
-    f'{{"format": "oscairn.type", "version": 1, "id": "org.oscairn.sample-types.{kind}", "name": "{kind.title()}", "plural": "{folder}",\n'
-    f' "recognize": {{"extensions": [".{ext}"]}}, "storage": "content", "folder": "{folder}", "identity": "content", "handler": "{kind}", "fields": []}}\n').encode()
-    for kind, folder, ext in (("sample", "Samples", "osp"), ("waveform", "Waveforms", "owf"))}
-SAMPLE_TYPES_PACKAGE = {"id": "org.oscairn.sample-types", "version": "1.0.1"}
+    f'{{"format": "oscairn.type", "version": 1, "id": "org.oscairn.sample-types.{kind}", "name": "{kind.title()}", "plural": "{plural}",\n'
+    f' "recognize": {{"extensions": [".{ext}"]}}, "storage": "content", "folder": "Items/org.oscairn.sample-types.{kind}", "identity": "content", "handler": "{kind}", "fields": []}}\n').encode()
+    for kind, plural, ext in (("sample", "Samples", "osp"), ("waveform", "Waveforms", "owf"))}
+SAMPLE_TYPES_PACKAGE = {"id": "org.oscairn.sample-types", "version": "1.0.2"}
 
 
 def _in_order(paths):
@@ -407,7 +409,7 @@ def write_archive(path, library_id, name, root, items, plugins=None, packer=None
     add builds per platform when one is converted for another device). `packer`, instead: a function
     from {(format, ID, version)} used to (manifest `plugins`, {archive path: file}), such as
     published.Plugins.packer. `repositories`: a function from those to the manifest's
-    `pluginRepositories` (written when it gives any). `packs`: {item path: the Samples/ and Waveforms/ files it uses, in order}.
+    `pluginRepositories` (written when it gives any). `packs`: {item path: the sample and waveform files it uses, in order}.
     `dependencies`: a function from those to the packages the plugins need, for `dependencies.packages` (with the sample
     types package when the archive holds samples or waveforms; written when there are any)."""
     rel = _in_order([f for it in items for f in _item_files(root, it[3], (packs or {}).get(it[3], ()))])
