@@ -93,6 +93,15 @@ plan measured (section 15), written again for this converter:
   JAZZ COMBO: the knobs v / 10; speaker, air, mic position, chorus and output level as stored.
   ANALOG DELAY RETRO and MODERN: time 25 x 32^(v / 127) and 50 x 20^(v / 127) ms, to 0.1 ms (Tables #41 and #42);
   feedback, input level and voicing as stored; dry/wet v - 64.
+  REV-X ROOM: as REV-X Hall, its reverb time by Table #24 (0.1 s steps to 7.0 s, then 8 and 10 s). R3 ROOM, SPX ROOM and
+  R3 PLATE: as the tank types, with Feedback Level v - 64. SPACE SIMULATOR: the same, with width, height and depth by
+  Table #11, wall vary and space type as stored. Their delays are Table #5 as printed, to 0.1 ms.
+  GATED and REVERSE REVERB: room size 0.1 + 19.9 v / 127 to 0.1 m (Table #6); feedback and dry/wet v - 64; high damp v / 10;
+  type, diffusion, liveness and density as stored.
+  SHIMMER REVERB: gain, reverb time and pre-delay by Tables #70 to #72 (off and endless as the plugin's -60.5 dB and
+  101 s), its filters by Table #39, AM frequency by Table #73; pitches v - 24, fine tunes v - 100; delay offset v / 2 ms;
+  the shares v / 1000.
+  On the Reverb and Variation buses all of them are fully wet.
 
 State is the plugins' text state: `oscairn-effects-1 <plugin id>`, then `id=value` lines, the Mode
 parameter (ID 1) first and each mode's parameter i as ID mode << 8 | i; from org.oscairn.effects 0.5.0 a binary
@@ -133,6 +142,7 @@ HALL_A, HALL_B, STAGE_A, HALL_C = 3, 4, 5, 6  # the reverb plugin's modes (4-6 f
 HD_HALL, HD_ROOM, HD_PLATE = 7, 8, 9  # Hall D, Room A and Plate A, from Reverb 0.7.0 (no Mix)
 ROTARY_A, AUTO_PAN_MODE, TREMOLO_MODE = 1, 2, 3  # the tremolo & rotary plugin's modes
 MULTIBAND_SET, CLEAN_COMBO_SET, ANALOG_DELAY_SET = 3, 2, 7  # parameter sets (the ID's high byte) of Types without a Mode
+REV_X_ROOM_SET, ROOM_SET, R3_PLATE_SET, SPACE_SET, GATED_SET, REVERSE_SET, SHIMMER_SET = 10, 11, 12, 13, 14, 15, 16  # the reverb plugin's
 CHORUS_A_MODE, CHORUS_B_MODE, DUAL_MODULATOR_MODE, CHORUS_C_MODE, ENSEMBLE_DETUNE_MODE = 1, 2, 3, 4, 5  # the chorus plugin's
 VCM_EQ_501 = 0x0D * 128 + 0x00  # effect type numbers are MSB x 128 + LSB
 CROSS_DELAY = 0x02 * 128 + 0x00
@@ -165,6 +175,14 @@ REVERB_01_13 = 0x01 * 128 + 0x13  # HD Room
 REVERB_01_21 = 0x01 * 128 + 0x21  # HD Plate
 REVERB_01_02 = 0x01 * 128 + 0x02  # Hall B
 REVERB_01_30 = 0x01 * 128 + 0x30  # Stage A
+REV_X_ROOM = 0x01 * 128 + 0x10
+R3_ROOM = 0x01 * 128 + 0x11
+SPX_ROOM = 0x01 * 128 + 0x12
+R3_PLATE = 0x01 * 128 + 0x20
+SPACE_SIMULATOR = 0x01 * 128 + 0x40
+GATED_REVERB = 0x01 * 128 + 0x50
+REVERSE_REVERB = 0x01 * 128 + 0x58
+SHIMMER_REVERB = 0x01 * 128 + 0x60
 ROTARY = "org.oscairn.rotary"  # Oscairn Rotary (oscairn/effects): its own plugin, the SDK's binary state
 ROTARY_SERIES = "0.3"
 ROTARY_STATE_VERSION = 4
@@ -177,7 +195,7 @@ ROTARY_VCM_FROM = (0, 4, 1)  # org.oscairn.effects 0.4.1 bundles org.oscairn.rot
 ROTARY_AB_FROM = (0, 4, 2)  # org.oscairn.effects 0.4.2 adds Yamaha Rotary Speaker 1 and 2 models (06 20, 06 30)
 ROTARY_MODEL_ITEMS_FROM = (0, 4, 5)  # org.oscairn.effects 0.4.5 ships RFC 0052 rotary-model items (org.oscairn.rotary 0.2.1)
 MODE_MODELS_FROM = (0, 5, 0)  # org.oscairn.effects 0.5.0 splits Mode -> Type + Model (MDL2, RFC 0052 item types)
-TYPE_MODELS_FROM = (0, 6, 0)  # org.oscairn.effects 0.6.0 adds the Types that never were Modes (TYPE_MODELS)
+TYPE_MODELS_FROM = (0, 6, 0)  # org.oscairn.effects 0.6.0 adds the models that never were Modes (TYPE_MODELS)
 ROTARY_MODEL_ITEM_TYPE = "org.oscairn.effects.rotary-model"
 REVERB_MODEL_ITEM_TYPE = "org.oscairn.effects.reverb-model"
 DELAY_MODEL_ITEM_TYPE = "org.oscairn.effects.delay-model"
@@ -268,8 +286,8 @@ MODE_MODELS = {
     (AMP_CHAIN_PLUGIN, AMP_CHAIN_A_MODE): (0, "org.oscairn.amp.yamaha-multi-fx", AMP_MODEL_ITEM_TYPE, "model",
                                            "81bb696fd16ef47850e73a40683d998f0f331b53cab87cc0d6a5dc15ae7835c7"),
 }
-# The Types that never were Modes (effects >= 0.6.0), by effect type number: (plugin_id, then as MODE_MODELS). The two delays
-# share one Type and one parameter set.
+# The models that never were Modes (effects >= 0.6.0), by effect type number: (plugin_id, then as MODE_MODELS). The two delays
+# share one Type and one parameter set, as do R3 Room and SPX Room.
 TYPE_MODELS = {
     MULTI_BAND_COMP: (DYNAMICS, 1, "org.oscairn.dynamics.yamaha-multi-band-comp", DYNAMICS_MODEL_ITEM_TYPE, "model",
                       "f672a94d68b5e1e92c24260e6b93ac6869680d7b96d3626d52b22360f956e1d8"),
@@ -279,6 +297,22 @@ TYPE_MODELS = {
                          "0c87dba4eb3a56220c20fff64b470c1ecbb90b01c0401bc4405367b24dbb29dc"),
     ANALOG_DELAY_MODERN: (DELAY, 4, "org.oscairn.delay.yamaha-analog-delay-modern", DELAY_MODEL_ITEM_TYPE, "model",
                           "6e638306a1d2b759f600ec92b9b0c1f3cfa9359d26b596bc7edfad6a21aa75ae"),
+    REV_X_ROOM: (REVERB, 1, "org.oscairn.reverb.yamaha-rev-x-room", REVERB_MODEL_ITEM_TYPE, "model",
+                 "8f385a4720f7a8c643f7c7688b4c97c8f43ece4fa06d749a9a0ec0b7bf050bd9"),
+    R3_ROOM: (REVERB, 1, "org.oscairn.reverb.yamaha-r3-room", REVERB_MODEL_ITEM_TYPE, "model",
+              "d731e6dc7e3794bd1a194eab27811551a8b2468d06ba8cceba8d92b1ca8aca93"),
+    SPX_ROOM: (REVERB, 1, "org.oscairn.reverb.yamaha-spx-room", REVERB_MODEL_ITEM_TYPE, "model",
+               "c871ea568516f11d67ac7d5d9a1ab3a2baea9d3278f3e79672b8d538ec718537"),
+    R3_PLATE: (REVERB, 2, "org.oscairn.reverb.yamaha-r3-plate", REVERB_MODEL_ITEM_TYPE, "model",
+               "510ab8204bad4365f15919aaf50eda4839a395a55d1edccf3af26304587e0278"),
+    GATED_REVERB: (REVERB, 3, "org.oscairn.reverb.yamaha-gated-reverb", REVERB_MODEL_ITEM_TYPE, "model",
+                   "65d2ec522754af278bc8b66b2de808e67c576697c42b3819e3fe830588cd3fab"),
+    REVERSE_REVERB: (REVERB, 4, "org.oscairn.reverb.yamaha-reverse-reverb", REVERB_MODEL_ITEM_TYPE, "model",
+                     "c39fb86d12e039437ad3a458e1c00744fd173e50366e8dc8f978607965b9298d"),
+    SHIMMER_REVERB: (REVERB, 5, "org.oscairn.reverb.yamaha-shimmer-reverb", REVERB_MODEL_ITEM_TYPE, "model",
+                     "728a2a81fad2a9350607cbdba513c8b2b2e3ba4101e7d61ba47f3d939ddb4407"),
+    SPACE_SIMULATOR: (REVERB, 6, "org.oscairn.reverb.yamaha-space-simulator", REVERB_MODEL_ITEM_TYPE, "model",
+                      "39eb3173bcccc04e31950b0ec747076fe4a04e81cc2515a66fa01df65c90893d"),
 }
 _MODE_MODEL_INFO = {model_id: (plugin_id, effect_type, item_type, picker_id, sha256)
                     for plugin_id, effect_type, model_id, item_type, picker_id, sha256 in
@@ -319,7 +353,7 @@ def mode_models_enabled(effects_version=None):
 
 
 def type_models_enabled(effects_version=None):
-    """Whether the effects plugins have the Types that never were Modes (TYPE_MODELS, org.oscairn.effects >= 0.6.0)."""
+    """Whether the effects plugins have the models that never were Modes (TYPE_MODELS, org.oscairn.effects >= 0.6.0)."""
     return effects_version is not None and _version(effects_version) >= TYPE_MODELS_FROM
 
 
@@ -1129,6 +1163,99 @@ def hd_reverb(size_max):
     return law
 
 
+# The reverbs without a Mode (from effects 0.6.0)
+def table_ms(j):
+    """Table #5 as printed, to 0.1 ms: these models were fitted to its values."""
+    return round(initial_delay_ms(j), 1)
+
+
+def rev_x_room(p):
+    """Parameters 1-9 (raw) -> as rev_x_hall, with the reverb time of Table #24."""
+    c, i = Clamp(), min(69, max(0, p[0]))
+    return [round(0.3 + 0.1 * i, 1) if i <= 67 else (8, 10)[i - 68], c("Diffusion", p[1], 0, 10),
+            c("Initial Delay", table_ms(p[2]), 0.1, 200), c("HPF Cutoff", master_hz(p[3]), 20, 8000),
+            c("LPF Cutoff", master_hz(p[4]), 1000, 20000), c("Room Size", p[5], 0, 31),
+            c("High Ratio", p[6] / 10, 0.1, 1), c("Low Ratio", p[7] / 10, 0.1, 1.4), c("Decay", p[8], 0, 63)], c.out
+
+
+def comb_room(p):
+    """Parameters 1-5, 10 and 11-15 (raw) of R3 Room, SPX Room and R3 Plate -> reverb time, diffusion, initial delay, HPF,
+    LPF, reverb delay, density, ER/Rev balance, high damp, feedback, mix."""
+    c = Clamp()
+    return [TANK_SECONDS[min(69, max(0, p[0]))], c("Diffusion", p[1], 0, 10),
+            c("Initial Delay", table_ms(p[2]), 0.1, 200), c("HPF Cutoff", master_hz(p[3]), 20, 8000),
+            c("LPF Cutoff", master_hz(p[4]), 1000, 20000), c("Reverb Delay", table_ms(p[10]), 0.1, 200),
+            c("Density", p[11], 0, 4), c("ER/Rev Balance", p[12] - 64, -63, 63), c("High Damp", p[13] / 10, 0.1, 1),
+            c("Feedback", p[14] - 64, -63, 63), c("Mix", p[9] - 64, -63, 63)], c.out
+
+
+SPACE_METRES = (  # Table #11, indices 0-104
+    0.5, 0.8, 1.0, 1.3, 1.5, 1.8, 2.0, 2.3, 2.6, 2.8, 3.1, 3.3, 3.6, 3.9, 4.1, 4.4, 4.6, 4.9, 5.2, 5.4, 5.7, 5.9, 6.2, 6.5, 6.7, 7.0,
+    7.2, 7.5, 7.8, 8.0, 8.3, 8.6, 8.8, 9.1, 9.4, 9.6, 9.9, 10.2, 10.4, 10.7, 11.0, 11.2, 11.5, 11.8, 12.1, 12.3, 12.6, 12.9, 13.1, 13.4,
+    13.7, 14.0, 14.2, 14.5, 14.8, 15.1, 15.4, 15.6, 15.9, 16.2, 16.5, 16.8, 17.1, 17.3, 17.6, 17.9, 18.2, 18.5, 18.8, 19.1, 19.4, 19.7,
+    20.0, 20.2, 20.5, 20.8, 21.1, 21.4, 21.7, 22.0, 22.4, 22.7, 23.0, 23.3, 23.6, 23.9, 24.2, 24.5, 24.9, 25.2, 25.5, 25.8, 26.1, 26.5,
+    26.8, 27.1, 27.5, 27.8, 28.1, 28.5, 28.8, 29.2, 29.5, 29.9, 30.2)
+
+
+def space_simulator(p):
+    """As comb_room, then parameters 6-9 and 16 (raw) -> width, height, depth, wall vary, space type."""
+    values, out = comb_room(p)
+    c = Clamp()
+    return values + [SPACE_METRES[min(104, max(0, v))] for v in p[5:8]] + [c("Wall Vary", p[8], 0, 30), min(1, max(0, p[15]))], out + c.out
+
+
+def burst_reverb(p):
+    """Parameters 1-7 and 10-13 (raw) of Gated and Reverse Reverb -> pattern, room size, diffusion, initial delay, feedback,
+    HPF, LPF, liveness, density, high damp, mix."""
+    c = Clamp()
+    return [min(1, max(0, p[0])), c("Room Size", round(0.1 + 19.9 * p[1] / 127, 1), 0.1, 20), c("Diffusion", p[2], 0, 10),
+            c("Initial Delay", table_ms(p[3]), 0.1, 200), c("Feedback", p[4] - 64, -63, 63),
+            c("HPF Cutoff", master_hz(p[5]), 20, 8000), c("LPF Cutoff", master_hz(p[6]), 1000, 20000),
+            c("Liveness", p[10], 0, 10), c("Density", p[11], 0, 3), c("High Damp", p[12] / 10, 0.1, 1),
+            c("Mix", p[9] - 64, -63, 63)], c.out
+
+
+def shimmer_gain_db(i):
+    """Table #70: 0 is off (the plugin's -60.5 dB), then from -60 dB in steps of 0.5 to -55, 0.2 to -50 and 0.1 to 0 dB."""
+    i = min(536, max(0, i))
+    return -60.5 if i == 0 else round(-60 + 0.5 * (i - 1) if i <= 11 else -55 + 0.2 * (i - 11) if i <= 36 else 0.1 * (i - 536), 1)
+
+
+def shimmer_seconds(i):
+    """Table #71: 0.1 s steps to 20 s, 1 s steps to 100 s, then endless (the plugin's 101 s)."""
+    i = min(280, max(0, i))
+    return round(0.1 * (i + 1), 1) if i <= 199 else i - 179
+
+
+def shimmer_pre_delay_ms(i):
+    """Table #72: steps of 0.1 ms to 31.6, 0.2 to 100, 1 to 316 and 2 to 500 ms."""
+    i = min(965, max(0, i))
+    return round(0.1 * (i + 1) if i <= 315 else 31.6 + 0.2 * (i - 315), 1) if i <= 657 else i - 557 if i <= 873 else 2 * i - 1430
+
+
+def shimmer_hz(i):
+    """Table #39, 80 steps a decade: every other value is Table #28's, those between are 10^(1 / 80) steps to 3 digits."""
+    return float(f"{100 * 10 ** ((i - 64) / 80):.3g}") if i % 2 else divide_hz(i // 2)
+
+
+def shimmer_am_hz(i):
+    """Table #73: a phase step per sample that doubles its size every 64 values from 128 on, as the 44.1 kHz oscillator takes it."""
+    i = min(1023, max(4, i))
+    return (i if i < 128 else (64 + i % 64) << (i // 64 - 1)) * 44100 / 2 ** 24
+
+
+def shimmer(p):
+    """Parameters 1-24 (raw) -> the plugin's in the same order."""
+    c = Clamp()
+    share = lambda n, name, hi=1: c(name, p[n - 1] / 1000, 0, hi)  # noqa: E731
+    return [shimmer_gain_db(p[0]), share(2, "Shimmer Feedback", 0.99), c("Pitch 1", p[2] - 24, -24, 24), c("Fine 1", p[3] - 100, -100, 100),
+            c("Pitch 2", p[4] - 24, -24, 24), c("Fine 2", p[5] - 100, -100, 100), share(7, "Pitch Balance"), share(8, "Pitch Panning"),
+            share(9, "Cross-Feedback"), c("Mix", p[9] - 64, -63, 63), c("Shimmer LPF", shimmer_hz(p[10]), 500, 20000),
+            c("Shimmer HPF", shimmer_hz(p[11]), 20, 2000), c("Delay Offset", p[12] / 2, 0, 500), shimmer_seconds(p[13]),
+            shimmer_pre_delay_ms(p[14]), share(16, "Diffusion"), c("Size", p[16], 0, 10), share(18, "Color"), share(19, "Mod Depth"),
+            share(20, "Mod Speed"), share(21, "AM Depth"), shimmer_am_hz(p[21]), min(6, max(0, p[22])), min(1, max(0, p[23]))], c.out
+
+
 # Amp Chain A (plan section 15): the option values the plugin builds, by raw parameter number: stored value -> plugin option
 AMP_OPTIONS = {2: ("wah mode", {0: 0}), 4: ("distortion type", {0: 0, 4: 1, 5: 2}), 6: ("pre-EQ type", {0: 0, 5: 1}),
                11: ("speaker type", {0: 0, 2: 1, 1: 2}), 13: ("phaser mode", {0: 0}), 14: ("delay mode", {0: 0, 10: 1, 1: 2})}
@@ -1171,6 +1298,8 @@ def unbuilt(t, b, prefix):
         return "classic compressor: the type has no Master Effect use"
     if t in (JAZZ_COMBO, *ANALOG_DELAYS) and prefix == "Master Effect":
         return f"{display_name(t)}: the type has no Master Effect use"
+    if t in REVERB_USES and not prefix.startswith(REVERB_USES[t]):
+        return f"{display_name(t)}: the type has no {prefix} use"
     return amp_chain_unbuilt(prefix, b.peek) if t == AMP_CHAIN else None
 
 
@@ -1220,11 +1349,24 @@ BUILT = {VCM_EQ_501: (EQ, FIVE_BAND, range(1, 15), lambda p: five_band(p[:14])),
          REVERB_01_01: (REVERB, HALL_C, (1, 2, 3, 4, 5, 10, 11, 12, 13, 14), tank_reverb),
          REVERB_01_03: (REVERB, HD_HALL, (1, 2, 3, 4, 6, 13, 14, 15, 16), hd_reverb(4)),
          REVERB_01_13: (REVERB, HD_ROOM, (1, 2, 3, 4, 6, 13, 14, 15, 16), hd_reverb(4)),
-         REVERB_01_21: (REVERB, HD_PLATE, (1, 2, 3, 4, 6, 13, 14, 15, 16), hd_reverb(2))}
+         REVERB_01_21: (REVERB, HD_PLATE, (1, 2, 3, 4, 6, 13, 14, 15, 16), hd_reverb(2)),
+         # from effects 0.6.0 as well; parameter 10 is read where the block has a Dry/Wet
+         REV_X_ROOM: (REVERB, REV_X_ROOM_SET, range(1, 10), rev_x_room),
+         R3_ROOM: (REVERB, ROOM_SET, (*range(1, 6), *range(11, 16)), comb_room),
+         SPX_ROOM: (REVERB, ROOM_SET, (*range(1, 6), *range(10, 16)), comb_room),
+         R3_PLATE: (REVERB, R3_PLATE_SET, (*range(1, 6), *range(11, 16)), comb_room),
+         SPACE_SIMULATOR: (REVERB, SPACE_SET, (*range(1, 10), *range(11, 17)), space_simulator),
+         GATED_REVERB: (REVERB, GATED_SET, (*range(1, 8), *range(10, 14)), burst_reverb),
+         REVERSE_REVERB: (REVERB, REVERSE_SET, (*range(1, 8), *range(10, 14)), burst_reverb),
+         SHIMMER_REVERB: (REVERB, SHIMMER_SET, (*range(1, 10), *range(11, 25)), shimmer)}
 
 TANK_REVERBS = (REVERB_01_02, REVERB_01_30, REVERB_01_01)
 DELAYS = (CROSS_DELAY, TEMPO_CROSS_DELAY, TEMPO_DELAY_STEREO, TEMPO_DELAY_MONO, DELAY_LR, DELAY_LCR)
 ANALOG_DELAYS = (ANALOG_DELAY_RETRO, ANALOG_DELAY_MODERN)
+# The blocks each reverb without a Mode can be in on the instrument, the one it was measured in first
+REVERB_USES = {REV_X_ROOM: ("Reverb",), R3_ROOM: ("Reverb",), SPX_ROOM: ("Reverb", "Variation", "Insertion"), R3_PLATE: ("Reverb",),
+               SPACE_SIMULATOR: ("Reverb",), GATED_REVERB: ("Insertion", "Variation"), REVERSE_REVERB: ("Insertion", "Variation"),
+               SHIMMER_REVERB: ("Reverb",)}
 
 
 def build(sec, b, prefix, t, rotary_ab=False, mode_models=False):
@@ -1252,13 +1394,13 @@ def build(sec, b, prefix, t, rotary_ab=False, mode_models=False):
     plugin, mode, read, fn = BUILT[t]
     for n in read:
         b[f"{prefix} Parameter {n}"]
-    raw = [b.peek(f"{prefix} Parameter {n}") for n in range(1, 17)]
+    raw = [b.peek(f"{prefix} Parameter {n}") for n in range(1, max(16, *read) + 1)]
     if prefix == "Variation" and t in DELAYS + ANALOG_DELAYS and raw[9] == 0:
         # measured on DELAYS: a stored Dry/Wet of 0 plays as wet only, like 127 (the printed range starts at 1)
         raw[9] = 127
     if prefix == "Variation" and t in CHORUS_FAMILY:
         raw[9] = 127  # measured: the family plays wet only on the Variation bus, whatever is stored
-    if prefix in ("Reverb", "Variation") and t in TANK_REVERBS:
+    if prefix in ("Reverb", "Variation") and t in (*TANK_REVERBS, *REVERB_USES):
         raw[9] = 127  # a bus is fully wet; on the system Reverb block parameter 10 is not a dry/wet
     values, out = fn(raw)
     _clamped(sec, b.label, out)
@@ -1268,7 +1410,11 @@ def build(sec, b, prefix, t, rotary_ab=False, mode_models=False):
     if t == CLASSIC_COMPRESSOR and prefix == "Variation":
         add(sec, APPROXIMATED, b.label, "Variation Type", "Compressor A on the Variation bus is not measured (the effects "
             "fork's known difference 77)", t)
-    if t in TYPE_MODELS and not prefix.startswith("Insertion"):
+    if t == SPX_ROOM and prefix != "Reverb":
+        add(sec, APPROXIMATED, b.label, f"{prefix} Type", "SPX Room as it sounds on the Reverb bus: " + (
+            "as an insertion the reference's is another version, with one summed input and the same signal on both outputs"
+            if prefix != "Variation" else "it is not measured as the Variation"), t)
+    elif t in TYPE_MODELS and not prefix.startswith(REVERB_USES.get(t, ("Insertion",))[0]):
         add(sec, APPROXIMATED, b.label, f"{prefix} Type", f"{display_name(t)} is measured as an insertion only, not as the {prefix}", t)
     if t == JAZZ_COMBO and raw[2] > 25:
         add(sec, APPROXIMATED, b.label, f"{prefix} Parameter 3", "above 2.5 the distortion is a likeness: the third harmonic is "
@@ -1276,6 +1422,14 @@ def build(sec, b, prefix, t, rotary_ab=False, mode_models=False):
     if t in ANALOG_DELAYS:
         add(sec, APPROXIMATED, b.label, f"{prefix} Type", "the repeats are a fit: their level depends on the signal's in the "
             "reference, which the model does not have", t)
+    if t == REV_X_ROOM and (raw[0] >= 47 or raw[5] in (4, 13)):
+        add(sec, APPROXIMATED, b.label, f"{prefix} Type", "REV-X Room is further from the reference at reverb times from 5 s and at "
+            "room sizes 4 and 13", t)
+    if t == REVERSE_REVERB and raw[0]:
+        add(sec, APPROXIMATED, b.label, f"{prefix} Parameter 1", "in Type B some echoes are a sample off at some room sizes", raw[0])
+    if t == SHIMMER_REVERB:
+        add(sec, APPROXIMATED, b.label, f"{prefix} Type", "Shimmer Reverb is matched by levels, decay and pitch only: its late tail is "
+            "a network of the plugin's own", t)
     if t == AMP_CHAIN:
         add(sec, APPROXIMATED, b.label, f"{prefix} Parameter 9", "the insertion level is a fit: the chain runs 7.915 dB "
             "below the rendered level and raises its output again (the effects fork's known difference 66)", raw[8])
@@ -1419,11 +1573,17 @@ with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "effect_param
 # effect_params.json is from an older build (drop this once it is imported from 0.6.0)
 _BAND = ((1.0, 200.0, False), (-54.0, -6.0, False), (1.0, 20.0, False), (-90.0, 18.0, False))
 _KNOB = (0.0, 10.0, False)
+_MS, _BAL, _TEN, _HPF, _LPF = (0.1, 200.0, False), (-63.0, 63.0, True), (0.0, 10.0, True), (20.0, 8000.0, False), (1000.0, 20000.0, False)
+_DAMP = (0.1, 1.0, False)
+_BURST = ((0.0, 1.0, True), (0.1, 20.0, False), _TEN, _MS, _BAL, _HPF, _LPF, _TEN, (0.0, 3.0, True), _DAMP, _BAL)
 for _plugin, _set, _ranges in (
         (DYNAMICS, MULTIBAND_SET, _BAND * 3 + ((16.0, 20000.0, False),) * 2 + ((10.0, 3000.0, False),)),
         (AMP_CHAIN_PLUGIN, CLEAN_COMBO_SET, (_KNOB,) * 7 + ((0.0, 10.0, True), (0.0, 2.0, True), (0.0, 1.0, True), (0.0, 2.0, True),
                                                             _KNOB, _KNOB, (0.0, 127.0, True))),
-        (DELAY, ANALOG_DELAY_SET, ((25.0, 1000.0, False), (0.0, 127.0, True), (0.0, 127.0, True), (0.0, 4.0, True), (-63.0, 63.0, True)))):
+        (DELAY, ANALOG_DELAY_SET, ((25.0, 1000.0, False), (0.0, 127.0, True), (0.0, 127.0, True), (0.0, 4.0, True), (-63.0, 63.0, True))),
+        # of the reverbs, those with an insertion use: only insertion parameters take boxes
+        (REVERB, ROOM_SET, ((0.3, 30.0, False), _TEN, _MS, _HPF, _LPF, _MS, (0.0, 4.0, True), _BAL, _DAMP, _BAL, _BAL)),
+        (REVERB, GATED_SET, _BURST), (REVERB, REVERSE_SET, _BURST)):
     PARAMS[_plugin].update({_set << 8 | _i: _r for _i, _r in enumerate(_ranges)})
 _PROBES = (*range(128), 1000, 16383)  # every 7-bit value (the option values too) and the delay times
 
@@ -1468,6 +1628,7 @@ _TANK = {1: (0, 69), 2: (0, 10), 3: (0, 63), 4: (0, 52), 5: (34, 60), 10: _WET, 
 _TEMPO_DELAY = {1: (0, 19), 2: _WET, 3: (1, 10), 4: _WET, 5: _WET, 10: _WET, **_EQ_OUT}
 _BANDS = {4 * b + n: span for b in range(3) for n, span in ((1, (0, 29)), (2, (73, 121)), (3, (0, 7)), (4, (0, 55)))}
 _ANALOG_DELAY = {1: _FULL, 2: _FULL, 3: _FULL, 4: (0, 4), 10: _WET}
+_BURST_RAW = {1: (0, 1), 2: _FULL, 3: (0, 10), 4: _FULL, 5: _WET, 6: (0, 52), 7: (34, 60), 10: _WET, 11: (0, 10), 12: (0, 3), 13: (1, 10)}
 RAW_RANGES = {
     VCM_EQ_501: {1: (12, 84), 2: (60, 300), 3: (0, 60), 4: (20, 124), 5: (0, 360), 6: (0, 60), 7: (20, 124), 8: (0, 360), 9: (0, 60),
                  10: (20, 124), 11: (0, 360), 12: (60, 124), 13: (60, 300), 14: (60, 300)},
@@ -1493,7 +1654,7 @@ RAW_RANGES = {
     MULTI_BAND_COMP: {**_BANDS, 13: (0, 124), 14: (0, 124), 15: (0, 23), 16: _FULL},
     JAZZ_COMBO: {**{n: (0, 100) for n in (*range(1, 8), 15, 16)}, 9: _FULL, 11: (0, 10), 12: (0, 2), 13: (0, 1), 14: (0, 2)},
     ANALOG_DELAY_RETRO: _ANALOG_DELAY, ANALOG_DELAY_MODERN: _ANALOG_DELAY,
-    REVERB_01_02: _TANK, REVERB_01_30: _TANK}
+    REVERB_01_02: _TANK, REVERB_01_30: _TANK, SPX_ROOM: {**_TANK, 15: _WET}, GATED_REVERB: _BURST_RAW, REVERSE_REVERB: _BURST_RAW}
 
 
 def box_params(p, p1, vcm=False, rotary_ab=False, type_models=False):
