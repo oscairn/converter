@@ -112,6 +112,42 @@ class Table(unittest.TestCase):
                                                        "coarse", "fine", "receive_note_off", "alternate_group", "key_output", "key_assign"})
 
 
+class Portamento(Base):
+    def written(self, part, common=None, offset=0):
+        """The portamento values in the converted Part's sound blob, and the report's items about them."""
+        perf = fx.performance(part)
+        fx.set_values(perf, ("common", "c1"), "common.c1", Portamento_Switch=1 if common is None else common)
+        fx.set_values(perf, ("common", "c2"), "common.c2", Portamento_Time=64 + offset)
+        rep, (doc, states), _, _ = performance.convert(pfm.write(perf), "t.pfm", self.waves, performance.Plugins(contexts={pcm.PLUGIN_ID: False}), None, None,
+                                                       pack_samples="test", sample_engine="pcm", pcm_coverage=COVERED, pcm_packs=self.packs)
+        node = next(n for n in doc["nodes"] if n["plugin"]["id"] == pcm.PLUGIN_ID)
+        blob = base64.b64decode(states[node["key"]].state.decode().split("\n")[1].split(" ")[67])
+        ids = [r[0] for r in pcm.TABLE["part"]]
+        items = [i for i in [*rep.items, *rep.parts[0]["items"]] if "Portamento" in i["param"]]
+        return [struct.unpack_from("<h", blob, 24 + 2 * ids.index(k))[0] for k in
+                ("portamento", "portamento_mode", "portamento_time_mode")], items
+
+    def glider(self, **p3):
+        p = self.part()
+        fx.set_values(p, ("p1",), "part.p1", Portamento_Switch=1)
+        return fx.set_values(p, ("p3",), "part.p3", **p3)
+
+    def test_the_modes_are_carried_as_stored(self):
+        for mode in (0, 1):
+            for time_mode in range(4):
+                p = self.glider(Portamento_Time=50, Portamento_Mode=mode, Portamento_Time_Mode=time_mode)
+                self.assertEqual(self.written(p), ([50, mode, time_mode], []))
+
+    def test_off_leaves_the_engines_defaults(self):
+        p = self.glider(Portamento_Time=50, Portamento_Mode=0, Portamento_Time_Mode=2)
+        self.assertEqual(self.written(p, common=0), ([0, 1, 0], []))
+
+    def test_the_performances_time_adds_to_the_parts(self):
+        self.assertEqual(self.written(self.glider(Portamento_Time=64), offset=-32)[0][0], 32)  # measured: plays as 32
+        self.assertEqual(self.written(self.glider(Portamento_Time=20), offset=-32)[0][0], 0)
+        self.assertEqual(self.written(self.glider(Portamento_Time=120), offset=32), ([127, 1, 0], []))
+
+
 class Mapping(Base):
     def test_elements_and_regions(self):
         p = self.part(pitch={"Coarse Tune": 64 - 12, "Fine Tune": 63},  # fine -1: -1.5625 cents, truncated toward zero to -1
