@@ -5,48 +5,62 @@ the kinds converted:
 
 * Mixing: each Part's level, pan and mute (scope `mix` and `mutes`), its level from the scene's
   Part Volume, Dry Level and Pan by the same laws as the Part's own (perfconv/levels.py), with the
-  Part's controller boxes at rest; its sends into built buses.
+  Part's controller boxes at rest; its sends into built buses; the Reverb and Variation Return as their buses' levels; and a
+  sample Part's cutoff, resonance and filter envelope depth offsets, which the reference recalls with the mix.
+* AEG: a sample Part's attack, decay, sustain and release offsets.
 * Arpeggio: the arpeggiator's Slot (the scene's Arpeggio Select) and Switch (the Part's switch), as
   parameters, and the scene's Arpeggio Master Switch as the value of the Performance's arpeggio switch control.
 * Arp/MS FX: the arpeggiator's Swing, Unit Multiply, Gate Rate and Velocity Rate, the Part's and
   the Performance's scene values summed as the Part's own are.
 * Super Knob: the Super Knob control's value.
+* Super Knob links: the links that are off, on the Super Knob's targets (controls.common); here only the scope `mappings`.
 * Keyboard Control: each Part's switch as its input note wire on or off (scope `enabled`, the
   wires off in `offWires`); a Part with it off takes no new notes from the keyboard.
 
 * Note Range: each Part's input zones (scope `zones`) from the scene's Zone and Part note limits
   and shifts, built as the Part's own are (performance._part_zones).
 
-Motion sequences, AEG and filter values and Super Knob links are reported. A
+The offsets of a scene are the Part's and the Performance's added, in place of the ones outside it, whatever the Scene Mixing / AEG
+Value Mode (measured on a sample Part: both modes recall the same). A scene that does not memorize them leaves them as they are.
+Motion sequences, and the offsets of a Part whose engine has no parameters for them, are reported. A
 Performance with no memorize switch on gets no scenes: selecting one changes nothing.
 """
-from . import arp, effects, levels, oscairn, pfm
+from . import arp, effects, levels, oscairn, pcm, pfm
 from .report import APPROXIMATED, DROPPED, Block, add
 
 KINDS = {"mix": "Scene Mixing Memorize Switch", "arp": "Scene Arpeggio Memorize Switch",
          "fx": "Scene Arp/MS FX Memorize Switch", "sk": "Scene Super Knob Memorize Switch",
+         "aeg": "Scene AEG Memorize Switch", "links": "Scene Super Knob Link Memorize Switch",
          "kc": "Scene Keyboard Control Switch Memorize Switch", "nr": "Scene Note Range Memorize Switch"}
-NOT_CONVERTED = {"Scene Motion Seq Memorize Switch": "motion sequences", "Scene AEG Memorize Switch": "AEG and filter values",
-                 "Scene Super Knob Link Memorize Switch": "Super Knob links"}
-PART_KEYS = {"mix": ("Part Mute", "Volume", "Pan", "Reverb Send", "Variation Send", "Dry Level"),
+NOT_CONVERTED = {"Scene Motion Seq Memorize Switch": "motion sequences"}
+COMMON_OFFSET = {"Filter Resonance/ Width": "Filter Resonance/Width"}  # the common block's name where it differs from the Part's
+PART_KEYS = {"mix": ("Part Mute", "Volume", "Pan", "Reverb Send", "Variation Send", "Dry Level", *pcm.SCENE_OFFSETS["mix"]),
+             "aeg": tuple(pcm.SCENE_OFFSETS["aeg"]),
              "fx": ("Swing", "Arp Unit Multiply", "Arp Gate Time Rate", "Arp Velocity Rate"),
              "kc": ("Keyboard Control Switch",),
              "nr": ("Note Limit Low", "Note Limit High", "Note Shift", "Zone Note Limit Low", "Zone Note Limit High", "Zone Note Shift")}
 COMMON_KEYS = {"arp": ("Scene Arpeggio Select",), "sk": ("Scene Super Knob Value",),
+               **{kind: tuple(COMMON_OFFSET.get(k, k) for k in keys) for kind, keys in pcm.SCENE_OFFSETS.items()},
                "fx": ("Swing", "Unit Multiply", "Arpeggio Gate Time Rate Offset", "Arpeggio Velocity Rate Offset")}
 
 
-def convert(sec, c, master, parts, buses, super_knob, arp_control=None):
+def convert(sec, c, master, parts, buses, super_knob, arp_control=None, docs=None):
     """`parts`: per Part {"id", "sec", "scenes" (its 8 raw scene blocks), "offset" (its controller boxes' Part Volume offset at rest), "arp" (the arpeggiator's node key
-    or None), "arp_switch", "inputs" (its note wires from the input)}. `buses`: {"reverb"/"variation": bus part ID}
+    or None), "arp_switch", "inputs" (its note wires from the input), "own" (its offsets outside scenes: Part offset key -> value), "sampler"
+    (its node key and its sound's Part values, when it plays on the sample engine, else None)}. `buses`: {"reverb"/"variation": bus part ID}
     for built buses.
     `super_knob`: the Super Knob control's ID or None. `arp_control`: the ID of the Performance's arpeggio switch control or None. `master`: the Performance's (level, pan).
-    Returns the scenes."""
+    `docs`: the Performance's parts by ID, for the buses' own pan, mute and sends. Returns the scenes."""
     s1 = [Block(sec, "common.scene1", s["s1"], f"common.scene[{i + 1}]") for i, s in enumerate(c["scenes"])]
     s2 = [Block(sec, "common.scene2", s["s2"], f"common.scene[{i + 1}]") for i, s in enumerate(c["scenes"])]
     pblocks = [[Block(p["sec"], "part.scene", b, f"part.scene[{i + 1}]") for i, b in enumerate(p["scenes"])] for p in parts]
-    volume = pfm.decode(c["c2"], "common.c2")["Performance Volume"]
     any_on = any(b.peek(k) for b in s1 for k in b.values if "Memorize" in k)
+    c2 = pfm.decode(c["c2"], "common.c2")
+    offset = lambda i, p, pb, k: pb[i].peek(k) + s2[i].peek(COMMON_OFFSET.get(k, k)) - 128  # noqa: E731
+    memorized = {kind: [i for i in range(8) if s1[i].peek(KINDS[kind])] for kind in pcm.SCENE_OFFSETS}
+    # (Part, key) a scene moves from the Part's own value; the rest is left out of every scene
+    moved = {(p["id"], k) for kind, keys in pcm.SCENE_OFFSETS.items() for k in keys for p, pb in zip(parts, pblocks)
+             if any(offset(i, p, pb, k) != p["own"][k] for i in memorized[kind])}
     out = []
     for i in range(8):
         a, b = s1[i], s2[i]
@@ -61,7 +75,7 @@ def convert(sec, c, master, parts, buses, super_knob, arp_control=None):
             scene["scope"] += ["mix", "mutes"]
             for p, pb in zip(parts, pblocks):
                 v = pb[i]
-                level = levels.part_level(min(127, max(0, v["Volume"] + p["offset"])), v["Dry Level"], v["Pan"], volume)[0]
+                level = levels.part_level(min(127, max(0, v["Volume"] + p["offset"])), v["Dry Level"], v["Pan"], c2["Performance Volume"])[0]
                 pan = levels.part_level(127, 127, v["Pan"])[1]
                 dry_pan = levels.part_level(127, v["Dry Level"], v["Pan"])[0]
                 sends = []
@@ -75,10 +89,37 @@ def convert(sec, c, master, parts, buses, super_knob, arp_control=None):
             scene["master"]["pan"] = levels.master(127, b["Pan"])[1]
             if b.peek("Pan") != 64:
                 add(sec, APPROXIMATED, b.label, "Pan", "the Performance pan is not measured: taken as a balance", b.peek("Pan"))
-            for key in ("Reverb Return", "Variation Return"):
-                b.drop(key, "returns in scenes are not converted yet")
+            for kind, name in (("reverb", "Reverb"), ("variation", "Variation")):
+                value = b[f"{name} Return"]
+                if kind in buses:
+                    bus = docs[buses[kind]]
+                    scene["parts"].append({"part": bus["id"], "level": effects.return_gain(value) * levels.pan(c2[f"{name} Pan"])[0],
+                                           "pan": bus["pan"], "mute": bus["mute"], "solo": False, "sends": bus["sends"], "lanes": []})
+        for kind, keys in pcm.SCENE_OFFSETS.items():
+            if not on[kind]:
+                continue
+            for p, pb in zip(parts, pblocks):
+                for k, (param, own, steps, lo, hi) in keys.items():
+                    pb[i][k], b[COMMON_OFFSET.get(k, k)]
+                    if (p["id"], k) not in moved:
+                        continue
+                    value = offset(i, p, pb, k)
+                    if not p["sampler"]:
+                        if value != p["own"][k]:
+                            add(p["sec"], DROPPED, pb[i].label, k, "a scene's AEG and filter offsets are converted for Parts on Oscairn Sampler only", value)
+                        continue
+                    node, sound = p["sampler"]
+                    x = steps * (value - (sound[own] if own else 0))
+                    if not lo <= x <= hi:
+                        add(p["sec"], APPROXIMATED, pb[i].label, k, f"the engine's parameter takes {lo}..{hi}; limited", x)
+                    if "parameters" not in scene["scope"]:
+                        scene["scope"].append("parameters")
+                    scene["values"].append({"node": node, "param": param, "value": max(lo, min(hi, x))})
+        if on["links"] and super_knob:
+            scene["scope"].append("mappings")
         if on["arp"]:
-            scene["scope"].append("parameters")
+            if "parameters" not in scene["scope"]:
+                scene["scope"].append("parameters")
             for p in parts:
                 if p["arp"]:
                     scene["values"] += [{"node": p["arp"], "param": arp.PARAMS["Slot"], "value": max(0, min(7, b["Scene Arpeggio Select"]))},

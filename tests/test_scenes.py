@@ -2,7 +2,7 @@ import os
 import tempfile
 import unittest
 
-from perfconv import arp, levels, performance, pfm
+from perfconv import arp, effects, levels, performance, pfm
 from perfconv.waves import Waves
 from tests import fixtures as fx
 from tests.test_arp import SIMPLE
@@ -53,7 +53,7 @@ class Scenes(unittest.TestCase):
         one, two = doc["scenes"][:2]
         self.assertEqual((one["scope"], one["parts"]), ([], []))
         self.assertEqual(two["scope"], ["mix", "mutes"])
-        pa, pb = two["parts"]
+        pa, pb = two["parts"][:2]
         self.assertEqual((pa["part"], pa["mute"]), (1, False))
         self.assertAlmostEqual(pa["level"], levels.part_level(100, 127, 64)[0])  # the scene's defaults
         self.assertEqual((pb["part"], pb["mute"], pb["pan"]), (2, True, -1.0))
@@ -130,7 +130,76 @@ class Scenes(unittest.TestCase):
         rep, doc = self.convert(perf)
         sk = next(x["id"] for x in doc["controls"] if x["name"] == "Super Knob")
         self.assertEqual(doc["scenes"][2]["controls"], [{"control": sk, "value": 1.0}])
-        self.assertIn(("common.scene[3]", "Scene AEG Memorize Switch"), [(i["block"], i["param"]) for i in rep.items])
+
+    def linked(self, own, memorized, selected=0):
+        """The Super Knob's targets by knob for Assignable Knobs 1-2, `own` the links outside scenes, `memorized` {scene: links}."""
+        q = fx.part(2)
+        for n in range(2):
+            box(q, n, 8 + n, 106, 10)
+        perf = fx.performance(q)
+        for n in range(2):
+            fx.set_values(perf, ("common", "ctrlbox", n), "common.ctrlbox", _={
+                "Controller Set Switch": 1, "Controller Set Source": 8 + n, "Controller Set Destination": 226 + n,
+                "Controller Set Ratio": 128 + 64})
+        fx.set_values(perf, ("common", "c1"), "common.c1", _={f"Assignable Knob{n} Link Switch": int(n in own) for n in (1, 2)})
+        fx.set_values(perf, ("common", "c2"), "common.c2", _={"Scene Select": selected})
+        for i, on in memorized.items():
+            scene(perf, i - 1, s1={"Scene Super Knob Link Memorize Switch": 1, **{f"Scene Super Knob Link Switch{n}": int(n in on) for n in (1, 2)}})
+        rep, doc = self.convert(perf)
+        names = {x["id"]: x["name"] for x in doc["controls"]}
+        targets = [t for x in doc["controls"] if x["name"] == "Super Knob" for t in x["targets"]]
+        items = [(i["status"], i["param"]) for i in rep.items if "Link" in i["param"]]
+        return {names[t["control"]]: t["offIn"] for t in targets}, [s["scope"] for s in doc["scenes"]], items
+
+    def test_super_knob_links_in_scenes(self):
+        links, scopes, items = self.linked({1, 2}, {1: {1, 2}, 3: {2}, 4: set()})
+        self.assertEqual(links, {"Assign 1": [3, 4], "Assign 2": [4]})
+        self.assertEqual(scopes, [["mappings"], [], ["mappings"], ["mappings"], [], [], [], []])  # a scene without them keeps the last ones
+        self.assertEqual(items, [])
+
+    def test_a_link_in_scenes_only(self):
+        # stored on a scene that memorizes it off, as outside scenes: off until scene 2
+        self.assertEqual(self.linked({1}, {1: {1}, 2: {1, 2}})[::2], ({"Assign 1": [], "Assign 2": [1]}, []))
+        # stored on a scene that does not memorize the links: Oscairn would start with it on
+        self.assertEqual(self.linked({1}, {2: {1, 2}})[::2], ({"Assign 1": []}, [("dropped", "Scene Super Knob Link Switch2")]))
+        # stored on a scene whose links differ from the Performance's own
+        self.assertEqual(self.linked({1}, {1: {1, 2}})[::2], ({"Assign 1": [], "Assign 2": []}, [("approximated", "Scene Super Knob Link Switch2")]))
+
+    def test_returns(self):
+        perf = fx.performance(fx.part(2))
+        fx.set_values(perf["common"], ("c2",), "common.c2", _={"Reverb Return": 64, "Variation Return": 100, "Variation Pan": 1})
+        for i, (reverb, variation) in enumerate(((64, 100), (127, 0))):
+            scene(perf, i, s1={"Scene Mixing Memorize Switch": 1}, s2={"Reverb Return": reverb, "Variation Return": variation})
+        rep, doc = self.convert(perf)
+        buses = {p["name"]: p for p in doc["parts"] if p["name"] in ("Reverb", "Variation")}
+        self.assertEqual(len(buses), 2)
+        rows = [{e["part"]: e for e in s["parts"]} for s in doc["scenes"]]
+        for name, bus in buses.items():
+            same = rows[0][bus["id"]]
+            self.assertAlmostEqual(same["level"], bus["level"])  # the Performance's own return: the bus as it is
+            self.assertEqual({k: same[k] for k in ("pan", "mute", "sends")}, {k: bus[k] for k in ("pan", "mute", "sends")})
+        self.assertAlmostEqual(rows[1][buses["Reverb"]["id"]]["level"], effects.return_gain(127))
+        self.assertEqual(rows[1][buses["Variation"]["id"]]["level"], 0.0)
+        self.assertEqual(rows[2], {})
+        self.assertFalse([i for i in rep.items if "Return" in i["param"]])
+
+    def test_the_value_mode_is_not_reported(self):  # measured: both modes recall the same values
+        perf = fx.performance(fx.part(2))
+        fx.set_values(perf, ("common", "c1"), "common.c1", _={"Scene Mixing / AEG Value Mode": 1})
+        rep, _ = self.convert(perf)
+        self.assertFalse([i for i in rep.items if "Value Mode" in i["param"]])
+
+    def test_offsets_of_a_part_not_on_the_sampler_are_reported_when_they_differ(self):
+        for own, scened, dropped in ((64, 64, 0), (80, 80, 0), (64, 80, 2)):
+            p = fx.part(2)
+            keys = ("AEG Attack Time", "Filter Cutoff Frequency")
+            fx.set_values(p, ("p2",), "part.p2", _=dict.fromkeys(keys, own))
+            fx.set_values(p, ("scenes", 0), "part.scene", _=dict.fromkeys(keys, scened))
+            perf = fx.performance(p)
+            scene(perf, 0, s1={"Scene Mixing Memorize Switch": 1, "Scene AEG Memorize Switch": 1})
+            rep, doc = self.convert(perf)
+            self.assertEqual(doc["scenes"][0]["values"], [])
+            self.assertEqual(len([i for i in rep.parts[0]["items"] if i["block"] == "part.scene[1]" and i["param"] in keys]), dropped, (own, scened))
 
     def test_super_knob_driving_nothing_is_reported(self):
         perf = fx.performance(fx.part(2))

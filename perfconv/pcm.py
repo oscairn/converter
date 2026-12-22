@@ -137,6 +137,13 @@ PART_LFO = [("lfo", "LFO Wave", "plfo_wave", 0), ("lfo", "LFO Speed", "plfo_spee
     [("lfo", f"User LFO Step Value {n}", f"plfo_user_step{n}", 64) for n in range(1, 17)]
 # The Part offsets the engine applies itself (part.p2 and the Performance's, -64..+63): Part offset key -> id.
 PART_OFFSET_IDS = {"Filter Cutoff Frequency": "part_cutoff", "Filter Resonance/ Width": "part_resonance", "FEG Depth": "part_feg_depth"}
+# The plugin parameters a scene's Part offsets move, by the memorize switch that recalls them (measured: cutoff, resonance and filter
+# envelope depth come with the mix): Part offset key -> (parameter, the sound's value it adds to or None: it is the offset itself, steps a
+# unit, the parameter's range).
+SCENE_OFFSETS = {"mix": {"Filter Cutoff Frequency": (66, "part_cutoff", 1, -64, 63), "Filter Resonance/ Width": (15, "part_resonance", 2, -128, 128),
+                         "FEG Depth": (20, "part_feg_depth", 2, -64, 64)},
+                 "aeg": {"AEG Attack Time": (67, None, 1, -64, 63), "AEG Decay Time": (68, None, 1, -64, 63),
+                         "AEG Sustain Level": (69, None, 1, -64, 63), "AEG Release Time": (70, None, 1, -64, 63)}}
 # Element values the format has no place for, at the value that changes nothing (the engine's docs/coverage.md: "no").
 BLOCKED_ELEMENT = {("osc", "Scaling Pan Depth"): 64, ("pitch", "Fine Tune Key Follow Scaling Sensitivity"): 64}
 # Part values likewise: block, key, the neutral value.
