@@ -2176,6 +2176,128 @@ class FiveAmplifiers(unittest.TestCase):
                 self.assertEqual([(i["param"], i["status"]) for i in items], [(f"Insertion-A Parameter {param}", "approximated")] if param else [])
 
 
+class ControlFilterTechModulationAndDistortionDelay(unittest.TestCase):
+    """Control Filter, Tech Modulation and Comp Distortion Delay: effects >= 0.6.0 (oscairn/effects#80)."""
+
+    convert, insertion, bus = TypesWithoutAMode.convert, TypesWithoutAMode.insertion, TypesWithoutAMode.bus
+    # type: (raw, plugin, parameter set, Type, item type, model, model hash, values, node name)
+    CASES = {
+        effects.CONTROL_FILTER: ([2, 81, 58, 61, 0, 0, 0, 0, 0, 66, 0, 0, 0, 0, 0, 0], effects.EQ, 6, 1, "org.oscairn.effects.eq-model",
+                                 "org.oscairn.eq.yamaha-control-filter", "543bf524531840df28f8beaeee21ed2ca68b6dcb30b88f177660a6bf1cd13f64",
+                                 [2, 81, 58, -3, 2], "Control Filter"),
+        effects.TECH_MODULATION: ([110, 68, 68, 47, 10, 53, 88, 1401, 334, 60, 100, 73, 1, 12, 0, 0], effects.CHORUS, 12, 6,
+                                  "org.oscairn.effects.chorus-model", "org.oscairn.chorus.yamaha-tech-modulation",
+                                  "ac15d1c019ffdbf18a2babe465fb8c3a9c2d0015e9934a56258b1b8f477efb8d",
+                                  [110, 68, 4, -17, 63, 9000, 8.8, 140.1, 334, 36, 9, 0.1, 0.2, -4], "Tech Modulation"),
+        effects.COMP_DISTORTION_DELAY: ([9, 1, 3, 17, 35, 684, 1025, 1030, 79, 100, 40, 8, 115, 0, 0, 0], effects.AMP_CHAIN_PLUGIN, 10, 9,
+                                        "org.oscairn.effects.amp-model", "org.oscairn.amp.yamaha-comp-distortion-delay",
+                                        "bbce9bbe58e741654e2bb82f389f059d2fc7fb2de5a9c5db1c97aafd3128252a",
+                                        [9, 1, 3, 7, 35, -12, 68.4, 102.5, 103, 15, 0.8, 40, 36], "Comp Distortion Delay"),
+    }
+
+    def node(self, doc, role="insertion-a"):
+        return next((n for n in doc["nodes"] if n.get("role") == role), None)
+
+    def said(self, t, change={}):
+        """The parameters reported on an insertion of type `t`, its raw values changed by {number: value}."""
+        raw = [change.get(n, v) for n, v in enumerate(self.CASES[t][0], 1)]
+        items = [i for i in self.convert(self.insertion(t, raw))[0].parts[0]["items"] if i["block"].startswith("part.ins")]
+        self.assertEqual({i["status"] for i in items}, {"approximated"} if items else set())
+        return [i["param"] for i in items]
+
+    def test_type_numbers(self):
+        self.assertEqual([effects.type_name(t) for t in self.CASES], ["0C 28", "0C 60", "07 30"])
+
+    def test_each_insertion_is_its_type_and_model_at_060(self):
+        for t, (raw, plugin, pset, type_, item_type, model, sha, values, name) in self.CASES.items():
+            for version in ("0.6.0", "0.6.1", "0.10.0"):
+                with self.subTest(name, version=version):
+                    _, doc, states, sounds = self.convert(self.insertion(t, raw), version)
+                    node = self.node(doc)
+                    self.assertEqual((node["plugin"]["id"], node["name"]), (plugin, name))
+                    state = states[node["key"]].state
+                    # the Type, no legacy Mode (1), and the parameter set
+                    self.assertEqual(oscs(state), (2, {2: type_, **{pset << 8 | i: v for i, v in enumerate(values)}}))
+                    self.assertEqual(effects.decode_mode_model_body(effects.decode_oscs_body(state)), (type_, model, sha))
+                    item = {"type": item_type, "id": model, "sha256": sha}
+                    self.assertEqual(node["itemChoices"], [{"picker": "model", "value": type_, **item}])
+                    self.assertEqual(node["assets"], [oscairn.model_asset(item_type, model, sha)])
+                    self.assertIn(item, doc["dependencies"]["items"])
+                    self.assertEqual(sounds[0][0]["dependencies"]["items"], [item])
+
+    def test_before_060_they_stay_not_built(self):
+        for t, (raw, *_, model, _, _, name) in self.CASES.items():
+            for version in (None, "0.4.5", "0.5.0", "0.5.1", "0.5.9"):
+                for perf in (self.insertion(t, raw, box=1), self.bus("Variation", t, raw), self.bus("Master Effect", t, raw)):
+                    with self.subTest(name, version=version):
+                        rep, doc, _, _ = self.convert(perf, version)
+                        self.assertNotIn(name, [n["name"] for n in doc["nodes"]])
+                        self.assertNotIn(model, [i["id"] for i in doc["dependencies"].get("items", [])])
+                        self.assertFalse([c for c in doc["controls"] if c["targets"]])
+                        self.assertTrue(any(i["note"].startswith(f"type {effects.type_name(t)} is not built in the effects plugins yet")
+                                            for i in rep.items + rep.parts[0]["items"]))
+
+    def test_a_060_package_beside_an_older_plugin_does_not_open_them(self):
+        for t, (raw, plugin, *_) in self.CASES.items():
+            class Mixed(performance.Plugins):
+                def package_version(self, plugin_id, old=plugin):
+                    return "0.5.2" if plugin_id == old else "0.6.0"
+            _, (doc, _), _, _ = performance.convert(pfm.write(self.insertion(t, raw)), "x.pfm", Waves(None, None, []), Mixed(), None, None)
+            self.assertIsNone(self.node(doc))
+
+    def test_law_ends(self):
+        for t, (_, plugin, pset, *_, values, _) in self.CASES.items():
+            ranges = [effects.PARAMS[plugin][pset << 8 | i] for i in range(len(values))]
+            for end in (0, 1):  # the printed ends are the plugin's, and none is clamped
+                raw = [effects.RAW_RANGES[t].get(n, (0, 0))[end] for n in range(1, 17)]
+                self.assertEqual(effects.BUILT[t][3](raw), ([r[end] for r in ranges], []))
+        self.assertEqual(effects.BUILT[effects.CONTROL_FILTER][3]([5, 128, 128, 77] + [0] * 12),
+                         ([4, 127, 127, 12, -63], [("Filter Type", 5), ("Cutoff", 128), ("Resonance", 128), ("Output Level", 13), ("Mix", -64)]))
+
+    def test_boxes_move_the_insertions(self):
+        # Assignable Knob 1 at the top, +32: half the parameter's values
+        for t, n, pid, want in ((effects.CONTROL_FILTER, 2, 1537, 127), (effects.CONTROL_FILTER, 10, 1540, 63), (effects.TECH_MODULATION, 11, 3081, 63),
+                                (effects.TECH_MODULATION, 10, 3085, 59), (effects.COMP_DISTORTION_DELAY, 1, 2560, 59),
+                                (effects.COMP_DISTORTION_DELAY, 11, 2571, 104)):
+            with self.subTest(t=effects.type_name(t), n=n):
+                _, doc, states, _ = self.convert(self.insertion(t, self.CASES[t][0], box=n, knob=1023))
+                (target,) = [c for c in doc["controls"] if c["name"] == "Assign 1"][0]["targets"]
+                self.assertEqual(target["param"], pid)
+                self.assertAlmostEqual(oscs(states[target["node"]].state)[1][pid], want)
+        for t, (raw, *_, values, _) in self.CASES.items():
+            moved = [effects.plugin_param(t, n, raw)[0] for n in effects.RAW_RANGES[t]]
+            self.assertEqual(sorted(moved), list(range(len(values))))  # each parameter moves its own
+            self.assertEqual(set(effects.RAW_RANGES[t]), set(effects.BUILT[t][2]))
+
+    def test_variation_and_master_effect(self):
+        for t, (raw, _, pset, _, _, model, _, values, name) in self.CASES.items():
+            with self.subTest(name):
+                rep, doc, states, _ = self.convert(self.bus("Variation", t, raw[:9] + [0] + raw[10:]))  # as every factory one is stored
+                state = states[self.node(doc, "variation")["key"]].state
+                self.assertEqual(effects.decode_mode_model_body(effects.decode_oscs_body(state))[1], model)
+                self.assertEqual([oscs(state)[1][pset << 8 | i] for i in range(len(values))], values[:-1] + [63])
+                self.assertTrue(any(f"{name} is measured as an insertion only, not as the Variation" in i["note"] for i in rep.items))
+                rep, doc, states, _ = self.convert(self.bus("Master Effect", t, raw))
+                node = self.node(doc, "master-effect")
+                self.assertEqual(node is not None, t == effects.COMP_DISTORTION_DELAY)
+                if node:  # it keeps its Dry/Wet
+                    self.assertEqual(oscs(states[node["key"]].state)[1][2572], 36)
+                    self.assertTrue(any(f"{name} is measured as an insertion only, not as the Master Effect" in i["note"] for i in rep.items))
+                else:
+                    self.assertTrue(any(f"{name}: the type has no Master Effect use" in i["note"] for i in rep.items))
+
+    def test_likenesses_are_reported(self):
+        for t, change, param in (
+                (effects.CONTROL_FILTER, {}, None), (effects.CONTROL_FILTER, {2: 71, 3: 112}, None), (effects.CONTROL_FILTER, {2: 71, 3: 113}, 3),
+                (effects.CONTROL_FILTER, {2: 72, 3: 127}, None), (effects.CONTROL_FILTER, {1: 3, 2: 72, 3: 127}, 3),
+                (effects.TECH_MODULATION, {}, 2), (effects.TECH_MODULATION, {2: 0}, None), (effects.TECH_MODULATION, {4: 1}, None),
+                (effects.COMP_DISTORTION_DELAY, {}, None), (effects.COMP_DISTORTION_DELAY, {1: 100}, None),
+                (effects.COMP_DISTORTION_DELAY, {1: 70, 2: 4}, None), (effects.COMP_DISTORTION_DELAY, {1: 71, 2: 4}, 1),
+                (effects.COMP_DISTORTION_DELAY, {13: 90}, None), (effects.COMP_DISTORTION_DELAY, {13: 89}, 13)):
+            with self.subTest(effects.display_name(t), change=change):
+                self.assertEqual(self.said(t, change), [f"Insertion-A Parameter {param}"] if param else [])
+
+
 class UnusedSlots(unittest.TestCase):
     """Boxes on the slots SPX Hall and VCM EQ 501 do not use (oscairn/effects#24): dropped, and nothing is lost."""
 
