@@ -17,14 +17,28 @@ class Levels(unittest.TestCase):
         self.assertAlmostEqual(levels.part_volume_db(118), -1.125)
         for v, want in {16: -36.0, 32: -24.0, 64: -12.0, 80: -7.875, 90: -6.0, 112: -2.25, 120: -1.125, 127: 0.0}.items():
             self.assertAlmostEqual(levels.part_volume_db(v), want, delta=0.01)
-        self.assertAlmostEqual(levels.performance_volume_db(100), -4.50)
         self.assertAlmostEqual(levels.performance_volume_db(127), 0.0)
         self.assertIsNone(levels.part_volume_db(0))
-        self.assertIsNone(levels.performance_volume_db(1))
-        # between measured points: the law, moved by the neighbours' departures
-        law = 40 * math.log10(106 / 127)
-        self.assertAlmostEqual(levels.performance_volume_db(106), law + (-4.50 - 40 * math.log10(100 / 127)) * 0.5
-                               + (-2.62 - 40 * math.log10(112 / 127)) * 0.5)
+        self.assertIsNone(levels.performance_volume_db(0))
+
+    def test_part_volume_under_a_performance_volume(self):
+        # measured with the Part at 100, against Performance Volume 127
+        for v, want in {8: -48.80, 16: -36.76, 32: -24.01, 48: -17.25, 64: -12.00, 80: -8.25, 96: -4.87, 100: -4.50,
+                        112: -2.62, 120: -1.13, 127: 0.0}.items():
+            self.assertAlmostEqual(levels.part_volume_db(100, v) - levels.part_volume_db(100), want, delta=0.06)
+        self.assertIsNone(levels.part_volume_db(100, 1))  # silent on the reference
+        # measured under Performance Volume 118, against the Part at 127
+        for v, want in {71: -10.50, 50: -16.50, 33: -24.00}.items():
+            self.assertAlmostEqual(levels.part_volume_db(v, 118) - levels.part_volume_db(127, 118), want)
+        self.assertAlmostEqual(levels.performance_volume_db(118), -1.125)  # -1.11 to -1.13 measured
+
+    def test_the_part_level_and_the_master_multiply_to_the_joint_volume(self):
+        for part, performance_volume in ((71, 118), (100, 100), (33, 64), (127, 90)):
+            total = db(levels.part_level(part, 127, 64, performance_volume)[0]) + db(levels.master(performance_volume, 64)[0])
+            self.assertAlmostEqual(total, levels.part_volume_db(part, performance_volume))
+        self.assertEqual(levels.part_level(100, 127, 64, 1)[0], 0.0)
+        self.assertEqual(levels.master(0, 64)[0], 0.0)
+        self.assertAlmostEqual(db(levels.part_level(100, 127, 64, 0)[0]), -4.125)  # the master alone is silent
 
     def test_send_and_return_laws_at_the_measured_points(self):
         # data/measurements/send-law-2026-11-28: dB against 127, the same on the Reverb and the Variation
@@ -73,7 +87,7 @@ class Levels(unittest.TestCase):
         self.assertAlmostEqual(db(level), -12.00)
         self.assertEqual(pan, 0.0)
         self.assertEqual(levels.master(127, 1), (1.0, -1.0))
-        self.assertEqual(levels.master(1, 127), (0.0, 1.0))
+        self.assertEqual(levels.master(0, 127), (0.0, 1.0))
 
 
 class InThePerformance(unittest.TestCase):
@@ -101,6 +115,18 @@ class InThePerformance(unittest.TestCase):
         self.assertEqual(fader[b["id"]]["level"], 0.0)
         for sec in rep.parts:
             self.assertFalse(any(it["param"] in ("Volume", "Pan") for it in sec["items"]), sec["items"])
+
+    def test_the_performance_volume_reaches_the_part_and_its_scenes(self):
+        p = fx.part(2)
+        fx.set_values(p, ("p2",), "part.p2", Volume=71)
+        fx.set_values(p, ("scenes", 0), "part.scene", Volume=50)
+        perf = fx.performance(p)
+        fx.set_values(perf, ("common", "c2"), "common.c2", Performance_Volume=118)
+        fx.set_values(perf, ("common", "scenes", 0, "s1"), "common.scene1", Scene_Mixing_Memorize_Switch=1)
+        _, doc = self.convert(perf)
+        self.assertAlmostEqual(db(doc["master"]["level"]), -1.125)
+        self.assertAlmostEqual(db(doc["parts"][0]["level"]), -10.50)
+        self.assertAlmostEqual(db(doc["scenes"][0]["parts"][0]["level"]), -16.50)
 
     def test_default_part_at_volume_100_centred(self):
         _, doc = self.convert(fx.performance(fx.part(2)))

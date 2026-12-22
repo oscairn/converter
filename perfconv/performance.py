@@ -228,8 +228,8 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
         velocities = [v for a in ranges(zb["Zone Velocity Limit Low"], zb["Zone Velocity Limit High"])
                       for b in ranges(p2["Velocity Limit Low"], p2["Velocity Limit High"]) if (v := _meet(a, b))]
         dry, pan_value = p2["Dry Level"], p2["Pan"]
-        level_of = lambda v: levels.part_level(v, dry, pan_value)[0]  # noqa: E731
-        level, pan = levels.part_level(p2["Volume"], dry, pan_value)
+        level_of = lambda v: levels.part_level(v, dry, pan_value, c2.peek("Performance Volume"))[0]  # noqa: E731
+        level, pan = levels.part_level(p2["Volume"], dry, pan_value, c2.peek("Performance Volume"))
         sends, send_raw = [], {}
         if fx:  # Oscairn's sends are after the part's fader, which holds its Dry Level and pan
             dry_pan = levels.part_level(127, dry, pan_value)[0]
