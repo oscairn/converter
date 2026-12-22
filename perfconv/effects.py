@@ -150,6 +150,7 @@ HD_HALL, HD_ROOM, HD_PLATE = 7, 8, 9  # Hall D, Room A and Plate A, from Reverb 
 ROTARY_A, AUTO_PAN_MODE, TREMOLO_MODE = 1, 2, 3  # the tremolo & rotary plugin's modes
 MULTIBAND_SET, CLEAN_COMBO_SET, ANALOG_DELAY_SET = 3, 2, 7  # parameter sets (the ID's high byte) of Types without a Mode
 VCM_FLANGER_SET, CLASSIC_FLANGER_SET, TEMPO_FLANGER_SET, PHASER_STEREO_SET, PHASER_MONO_SET = 6, 7, 8, 9, 10  # the chorus plugin's
+LO_FI_SET, ENHANCER_SET, PITCH_SHIFTER_SET = 3, 4, 11  # the amp chain plugin's two, the chorus plugin's
 REV_X_ROOM_SET, ROOM_SET, R3_PLATE_SET, SPACE_SET, GATED_SET, REVERSE_SET, SHIMMER_SET, DAMPER_SET = 10, 11, 12, 13, 14, 15, 16, 17  # the reverb plugin's
 DAMPER_PARAM = DAMPER_SET << 8  # Damper Resonance's Damper, 0-127
 CHORUS_A_MODE, CHORUS_B_MODE, DUAL_MODULATOR_MODE, CHORUS_C_MODE, ENSEMBLE_DETUNE_MODE = 1, 2, 3, 4, 5  # the chorus plugin's
@@ -199,6 +200,9 @@ GATED_REVERB = 0x01 * 128 + 0x50
 REVERSE_REVERB = 0x01 * 128 + 0x58
 SHIMMER_REVERB = 0x01 * 128 + 0x60
 DAMPER_RESONANCE = 0x0D * 128 + 0x30
+LO_FI = 0x0B * 128 + 0x00
+HARMONIC_ENHANCER = 0x0D * 128 + 0x10
+PITCH_CHANGE = 0x0D * 128 + 0x40
 ROTARY = "org.oscairn.rotary"  # Oscairn Rotary (oscairn/effects): its own plugin, the SDK's binary state
 ROTARY_SERIES = "0.3"
 ROTARY_STATE_VERSION = 4
@@ -341,6 +345,12 @@ TYPE_MODELS = {
                       "e8e96cc2abc5a0f9a0b0f22f885aeb606b8453d0aad972167a1f1af0dbca072f"),
     VCM_PHASER_STEREO: (CHORUS, 4, "org.oscairn.chorus.yamaha-vcm-phaser-stereo", CHORUS_MODEL_ITEM_TYPE, "model",
                         "12273b8cd2a283fcb73974a17b9c03aebab1066c85b5a6a3eb03f3afbdbcab03"),
+    PITCH_CHANGE: (CHORUS, 5, "org.oscairn.chorus.yamaha-pitch-change", CHORUS_MODEL_ITEM_TYPE, "model",
+                   "c5884ab493557acb5ce7d0a6b283b181279d9744a5566ce32cf1f813bd549dcb"),
+    LO_FI: (AMP_CHAIN_PLUGIN, 2, "org.oscairn.amp.yamaha-lo-fi", AMP_MODEL_ITEM_TYPE, "model",
+            "58363d53c007470982ea88a9cfd781fe09f95cc2e34308f5b8b8e5a59f03a652"),
+    HARMONIC_ENHANCER: (AMP_CHAIN_PLUGIN, 3, "org.oscairn.amp.yamaha-harmonic-enhancer", AMP_MODEL_ITEM_TYPE, "model",
+                        "2a6d06e93ec98382d4ca2365d37b2938c282af661d58fbfc084acfb736057068"),
 }
 _MODE_MODEL_INFO = {model_id: (plugin_id, effect_type, item_type, picker_id, sha256)
                     for plugin_id, effect_type, model_id, item_type, picker_id, sha256 in
@@ -1403,6 +1413,35 @@ def jazz_combo(p):
         knob("Vib Speed", p[14]), knob("Depth", p[15]), c("Output Level", p[8], 0, 127)], c.out
 
 
+# Lo-Fi, Harmonic Enhancer and Pitch Change (from effects 0.6.0)
+def lo_fi(p):
+    """Parameters 1-8, 10 and 15 (raw) -> sample rate (Table #12: 44.1 kHz over a whole number), word length, output level,
+    low-pass cutoff, filter type, resonance, bit assign, emphasis, mix, input mode."""
+    c = Clamp()
+    return [44100 / (min(127, max(0, p[0])) + 1), c("Word Length", p[1], 1, 127), c("Output Level", p[2] - 6, -6, 36),
+            c("Low-pass Cutoff", master_hz(p[3]), 63, 20000), min(5, max(0, p[4])), c("Resonance", p[5] / 10, 1, 12),
+            c("Bit Assign", p[6], 0, 6), min(1, max(0, p[7])), _signed(c, "Mix", p[9]), min(1, max(0, p[14]))], c.out
+
+
+def harmonic_enhancer(p):
+    """Parameters 1-3 (raw) -> high-pass frequency, drive, mix level."""
+    c = Clamp()
+    return [c("High-pass Frequency", master_hz(p[0]), 500, 16000), c("Drive", p[1], 0, 127), c("Mix Level", p[2], 0, 127)], c.out
+
+
+def pitch_change(p):
+    """Parameters 1-8 and 10-14 (raw) -> each voice's pitch, fine, delay (Table #7, to 0.1 ms) and feedback, each voice's pan
+    and level, mix."""
+    c, v = Clamp(), []
+    for n in (1, 2):
+        pitch, fine, delay, feedback = p[4 * n - 4: 4 * n]
+        v += [c(f"Pitch {n}", pitch - 64, -24, 24), c(f"Fine {n}", fine - 64, -50, 50),
+              round(0.1 + 399.9 * min(127, max(0, delay)) / 127, 1), _signed(c, f"Feedback {n}", feedback)]
+    for n in (1, 2):
+        v += [_signed(c, f"Pan {n}", p[8 + 2 * n]), c(f"Level {n}", p[9 + 2 * n], 0, 127)]
+    return v + [_signed(c, "Mix", p[9])], c.out
+
+
 def amp_chain_unbuilt(prefix, peek):
     """Why a type 07 44 block cannot convert, or None: an option value the plugin does not build, or a use outside an
     insertion (the plan's register 72: the bus use is not verified)."""
@@ -1417,7 +1456,7 @@ def unbuilt(t, b, prefix):
     """The reason a built type's block still cannot convert (an option value the plugin lacks), or None."""
     if t == CLASSIC_COMPRESSOR and prefix == "Master Effect":
         return "classic compressor: the type has no Master Effect use"
-    if t in (JAZZ_COMBO, *ANALOG_DELAYS, *FLANGERS_PHASERS) and prefix == "Master Effect":
+    if t in (JAZZ_COMBO, *ANALOG_DELAYS, *FLANGERS_PHASERS, HARMONIC_ENHANCER, PITCH_CHANGE) and prefix == "Master Effect":
         return f"{display_name(t)}: the type has no Master Effect use"
     if t in REVERB_USES and not prefix.startswith(REVERB_USES[t]):
         return f"{display_name(t)}: the type has no {prefix} use"
@@ -1469,6 +1508,9 @@ BUILT = {VCM_EQ_501: (EQ, FIVE_BAND, range(1, 15), lambda p: five_band(p[:14])),
          TEMPO_FLANGER: (CHORUS, TEMPO_FLANGER_SET, range(1, 15), tempo_flanger),
          VCM_PHASER_MONO: (CHORUS, PHASER_MONO_SET, range(1, 8), vcm_phaser(6, 3, False)),
          VCM_PHASER_STEREO: (CHORUS, PHASER_STEREO_SET, range(1, 9), vcm_phaser(4, 2, True)),
+         PITCH_CHANGE: (CHORUS, PITCH_SHIFTER_SET, (*range(1, 9), *range(10, 15)), pitch_change),
+         LO_FI: (AMP_CHAIN_PLUGIN, LO_FI_SET, (*range(1, 9), 10, 15), lo_fi),
+         HARMONIC_ENHANCER: (AMP_CHAIN_PLUGIN, ENHANCER_SET, (1, 2, 3), harmonic_enhancer),
          REV_X_HALL: (REVERB, HALL_A, range(1, 10), rev_x_hall),
          REVERB_01_02: (REVERB, HALL_B, (1, 2, 3, 4, 5, 10, 11, 12, 13, 14), tank_reverb),
          REVERB_01_30: (REVERB, STAGE_A, (1, 2, 3, 4, 5, 10, 11, 12, 13, 14), tank_reverb),
@@ -1535,7 +1577,7 @@ def build(sec, b, prefix, t, rotary_ab=False, mode_models=False, type_models=Fal
         raw[9] = 127
     if prefix == "Variation" and t in CHORUS_FAMILY:
         raw[9] = 127  # measured: the family plays wet only on the Variation bus, whatever is stored
-    if prefix == "Variation" and t in (VCM_FLANGER, CLASSIC_FLANGER, TEMPO_FLANGER):
+    if prefix == "Variation" and t in (VCM_FLANGER, CLASSIC_FLANGER, TEMPO_FLANGER, LO_FI, PITCH_CHANGE):
         raw[6 if t == VCM_FLANGER else 9] = 127  # taken as the chorus family's, not measured: nearly every factory one stores 0
     if prefix in ("Reverb", "Variation") and t in (*TANK_REVERBS, *REVERB_USES):
         raw[9] = 127  # a bus is fully wet; on the system Reverb block parameter 10 is not a dry/wet
@@ -1567,6 +1609,12 @@ def build(sec, b, prefix, t, rotary_ab=False, mode_models=False, type_models=Fal
             "distribution", raw[2])
     if t == TEMPO_FLANGER and raw[4]:
         add(sec, APPROXIMATED, b.label, f"{prefix} Parameter 5", "the LFO Phase Reset has no target: the plugin's LFO runs free", raw[4])
+    if t == LO_FI and raw[3] <= 22:
+        add(sec, APPROXIMATED, b.label, f"{prefix} Parameter 4", "the reference's low-pass strays from its printed frequency at 250 Hz "
+            "and below; the model keeps it", raw[3])
+    if t == LO_FI and raw[2] >= 24:
+        add(sec, APPROXIMATED, b.label, f"{prefix} Parameter 3", "from +18 dB a loud signal clips a little differently from the "
+            "reference", raw[2])
     if t == REV_X_ROOM and (raw[0] >= 47 or raw[5] in (4, 13)):
         add(sec, APPROXIMATED, b.label, f"{prefix} Type", "REV-X Room is further from the reference at reverb times from 5 s and at "
             "room sizes 4 and 13", t)
@@ -1742,6 +1790,10 @@ for _plugin, _set, _ranges in (
         (CHORUS, TEMPO_FLANGER_SET, ((5.0, 29.0, True), _RAW, (-180.0, 180.0, True), (0.0, 50.0, False), _BAL, *_EQ3, _BAL)),
         (CHORUS, PHASER_STEREO_SET, _PHASER + ((0.0, 3.0, True), (1.0, 2.0, True), _RAW, _RAW)),
         (CHORUS, PHASER_MONO_SET, _PHASER + ((0.0, 5.0, True), (1.0, 3.0, True), _RAW)),
+        (CHORUS, PITCH_SHIFTER_SET, ((-24.0, 24.0, True), (-50.0, 50.0, True), (0.1, 400.0, False), _BAL) * 2 + (_BAL, _RAW) * 2 + (_BAL,)),
+        (AMP_CHAIN_PLUGIN, LO_FI_SET, ((344.53125, 44100.0, False), (1.0, 127.0, True), (-6.0, 36.0, False), (63.0, 20000.0, False),
+                                       (0.0, 5.0, True), (1.0, 12.0, False), (0.0, 6.0, True), (0.0, 1.0, True), _BAL, (0.0, 1.0, True))),
+        (AMP_CHAIN_PLUGIN, ENHANCER_SET, ((500.0, 16000.0, False), _RAW, _RAW)),
         # of the reverbs, those with an insertion use: only insertion parameters take boxes
         (REVERB, ROOM_SET, ((0.3, 30.0, False), _TEN, _MS, _HPF, _LPF, _MS, (0.0, 4.0, True), _BAL, _DAMP, _BAL, _BAL)),
         (REVERB, GATED_SET, _BURST), (REVERB, REVERSE_SET, _BURST), (REVERB, DAMPER_SET, ((0.0, 127.0, False), _BAL))):
@@ -1822,6 +1874,10 @@ RAW_RANGES = {
     TEMPO_FLANGER: {1: (5, 29), 2: _FULL, 3: _WET, 4: _FULL, 5: (0, 2), 10: _WET, 14: (4, 124), **_EQ_LOW_HIGH, **_EQ_MID},
     VCM_PHASER_MONO: {1: (0, 252), 2: _FULL, 3: _FULL, 4: _FULL, 5: (0, 5), 6: (0, 2), 7: _FULL},
     VCM_PHASER_STEREO: {1: (0, 252), 2: _FULL, 3: _FULL, 4: _FULL, 5: (0, 3), 6: (0, 1), 7: _FULL, 8: _FULL},
+    PITCH_CHANGE: {**{n + v: span for v in (0, 4) for n, span in ((1, (40, 88)), (2, (14, 114)), (3, _FULL), (4, _WET))},
+                   10: _WET, 11: _WET, 12: _FULL, 13: _WET, 14: _FULL},
+    LO_FI: {1: _FULL, 2: _WET, 3: (0, 42), 4: (10, 60), 5: (0, 5), 6: (10, 120), 7: (0, 6), 8: (0, 1), 10: _WET, 15: (0, 1)},
+    HARMONIC_ENHANCER: {1: (28, 58), 2: _FULL, 3: _FULL},
     REVERB_01_02: {**_TANK, 15: _WET}, REVERB_01_30: _TANK, SPX_ROOM: {**_TANK, 15: _WET}, GATED_REVERB: _BURST_RAW,
     REVERSE_REVERB: _BURST_RAW, DAMPER_RESONANCE: {10: _WET, 16: _FULL}}
 # Slots the Data List prints as "-": a box on one moves nothing on the reference either (measured on SPX Hall 7 and 8 and VCM EQ 501 16,

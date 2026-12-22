@@ -1933,6 +1933,123 @@ class FlangersAndPhasers(unittest.TestCase):
             self.assertEqual("just below ringing" in notes(effects.VCM_FLANGER, change), reported, change)
 
 
+class LoFiEnhancerAndPitchChange(unittest.TestCase):
+    """Lo-Fi, Harmonic Enhancer and Pitch Change: effects >= 0.6.0 (oscairn/effects#77)."""
+
+    convert, insertion, bus = TypesWithoutAMode.convert, TypesWithoutAMode.insertion, TypesWithoutAMode.bus
+    AMP, CHO = "org.oscairn.effects.amp-model", "org.oscairn.effects.chorus-model"
+    # type: (raw, plugin, parameter set, Type, item type, model, model hash, values, node name)
+    CASES = {
+        effects.LO_FI: ([2, 100, 5, 57, 1, 115, 3, 1, 0, 40, 0, 0, 0, 0, 1, 0], effects.AMP_CHAIN_PLUGIN, 3, 2, AMP, "org.oscairn.amp.yamaha-lo-fi",
+                        "58363d53c007470982ea88a9cfd781fe09f95cc2e34308f5b8b8e5a59f03a652",
+                        [14700, 100, -1, 14000, 1, 11.5, 3, 1, -24, 1], "Lo-Fi"),
+        effects.HARMONIC_ENHANCER: ([44, 10, 65] + [0] * 13, effects.AMP_CHAIN_PLUGIN, 4, 3, AMP, "org.oscairn.amp.yamaha-harmonic-enhancer",
+                                    "2a6d06e93ec98382d4ca2365d37b2938c282af661d58fbfc084acfb736057068", [3200, 10, 65], "Harmonic Enhancer"),
+        effects.PITCH_CHANGE: ([76, 67, 50, 87, 59, 60, 1, 34, 0, 70, 25, 120, 103, 90, 0, 0], effects.CHORUS, 11, 5, CHO,
+                               "org.oscairn.chorus.yamaha-pitch-change", "c5884ab493557acb5ce7d0a6b283b181279d9744a5566ce32cf1f813bd549dcb",
+                               [12, 3, 157.5, 23, -5, -4, 3.2, -30, -39, 120, 39, 90, 6], "Pitch Change"),
+    }
+
+    def node(self, doc, role="insertion-a"):
+        return next((n for n in doc["nodes"] if n.get("role") == role), None)
+
+    def test_each_insertion_is_its_type_and_model_at_060(self):
+        for t, (raw, plugin, pset, type_, item_type, model, sha, values, name) in self.CASES.items():
+            for version in ("0.6.0", "0.6.1", "0.10.0"):
+                with self.subTest(name, version=version):
+                    rep, doc, states, sounds = self.convert(self.insertion(t, raw), version)
+                    node = self.node(doc)
+                    self.assertEqual((node["plugin"]["id"], node["name"]), (plugin, name))
+                    state = states[node["key"]].state
+                    # the Type, no legacy Mode (1), and the parameter set
+                    self.assertEqual(oscs(state), (2, {2: type_, **{pset << 8 | i: v for i, v in enumerate(values)}}))
+                    self.assertEqual(effects.decode_mode_model_body(effects.decode_oscs_body(state)), (type_, model, sha))
+                    item = {"type": item_type, "id": model, "sha256": sha}
+                    self.assertEqual(node["itemChoices"], [{"picker": "model", "value": type_, **item}])
+                    self.assertEqual(node["assets"], [oscairn.model_asset(item_type, model, sha)])
+                    self.assertIn(item, doc["dependencies"]["items"])
+                    self.assertEqual(sounds[0][0]["dependencies"]["items"], [item])
+                    self.assertFalse([i for i in rep.parts[0]["items"] if i["block"].startswith("part.ins")])
+
+    def test_before_060_they_stay_not_built(self):
+        for t, (raw, *_, model, _, _, name) in self.CASES.items():
+            for version in (None, "0.4.5", "0.5.0", "0.5.1", "0.5.9"):
+                for perf, role in ((self.insertion(t, raw, box=1), "insertion-a"), (self.bus("Variation", t, raw), "variation"),
+                                   (self.bus("Master Effect", t, raw), "master-effect")):
+                    with self.subTest(name, version=version, role=role):
+                        rep, doc, _, _ = self.convert(perf, version)
+                        self.assertNotIn(name, [n["name"] for n in doc["nodes"]])
+                        self.assertNotIn(model, [i["id"] for i in doc["dependencies"].get("items", [])])
+                        self.assertFalse([c for c in doc["controls"] if c["targets"]])
+                        self.assertTrue(any(i["note"].startswith(f"type {effects.type_name(t)} is not built in the effects plugins yet")
+                                            for i in rep.items + rep.parts[0]["items"]))
+
+    def test_a_060_package_beside_an_older_plugin_does_not_open_them(self):
+        for t, (raw, plugin, *_) in self.CASES.items():
+            class Mixed(performance.Plugins):
+                def package_version(self, plugin_id, old=plugin):
+                    return "0.5.2" if plugin_id == old else "0.6.0"
+            _, (doc, _), _, _ = performance.convert(pfm.write(self.insertion(t, raw)), "x.pfm", Waves(None, None, []), Mixed(), None, None)
+            self.assertIsNone(self.node(doc))
+
+    def test_law_ends(self):
+        def law(t, raw):
+            return effects.BUILT[t][3](raw + [0] * (16 - len(raw)))
+        self.assertEqual(law(effects.LO_FI, [0, 1, 0, 10, 0, 10, 0, 0, 0, 1]), ([44100, 1, -6, 63, 0, 1, 0, 0, -63, 0], []))
+        self.assertEqual(law(effects.LO_FI, [127, 127, 42, 60, 5, 120, 6, 1, 0, 127, 0, 0, 0, 0, 1]),
+                         ([344.53125, 127, 36, 20000, 5, 12, 6, 1, 63, 1], []))
+        self.assertEqual(law(effects.LO_FI, [0, 0, 43, 9, 0, 9, 7, 0, 0, 0])[1],
+                         [("Word Length", 0), ("Output Level", 37), ("Low-pass Cutoff", 56), ("Resonance", 0.9), ("Bit Assign", 7), ("Mix", -64)])
+        self.assertEqual(law(effects.HARMONIC_ENHANCER, [28, 0, 0]), ([500, 0, 0], []))
+        self.assertEqual(law(effects.HARMONIC_ENHANCER, [58, 127, 127]), ([16000, 127, 127], []))
+        self.assertEqual(law(effects.PITCH_CHANGE, [40, 14, 0, 1] * 2 + [0, 1, 1, 0, 1, 0]), ([-24, -50, 0.1, -63] * 2 + [-63, 0, -63, 0, -63], []))
+        self.assertEqual(law(effects.PITCH_CHANGE, [88, 114, 127, 127] * 2 + [0] + [127] * 5), ([24, 50, 400, 63] * 2 + [63, 127, 63, 127, 63], []))
+        # Table #7 as printed, where its steps of 3.1 and 3.2 ms change
+        self.assertEqual([law(effects.PITCH_CHANGE, [64, 64, i, 64] * 2 + [0] + [64] * 5)[0][2] for i in (1, 2, 3, 31, 32, 64, 84, 85, 126)],
+                         [3.2, 6.4, 9.5, 97.7, 100.9, 201.6, 264.6, 267.7, 396.9])
+
+    def test_boxes_move_the_insertions(self):
+        # Assignable Knob 1 at the top, +32: half the parameter's values
+        for t, n, pid, want in ((effects.LO_FI, 1, 768, 44100 / 67), (effects.LO_FI, 10, 776, 39), (effects.HARMONIC_ENHANCER, 2, 1025, 74),
+                                (effects.PITCH_CHANGE, 5, 2820, 19), (effects.PITCH_CHANGE, 10, 2828, 63)):
+            with self.subTest(t=effects.type_name(t), n=n):
+                _, doc, states, _ = self.convert(self.insertion(t, self.CASES[t][0], box=n, knob=1023))
+                (target,) = [c for c in doc["controls"] if c["name"] == "Assign 1"][0]["targets"]
+                self.assertEqual(target["param"], pid)
+                self.assertAlmostEqual(oscs(states[target["node"]].state)[1][pid], want)
+        for t, (raw, plugin, pset, *_, values, _) in self.CASES.items():
+            moved = [effects.plugin_param(t, n, raw)[0] for n in effects.RAW_RANGES[t]]
+            self.assertEqual(sorted(moved), list(range(len(values))))  # each parameter moves its own, whose range is known
+            self.assertLessEqual({pset << 8 | i for i in moved}, set(effects.PARAMS[plugin]))
+            self.assertEqual(set(effects.RAW_RANGES[t]), set(effects.BUILT[t][2]))
+
+    def test_variation_and_master_effect(self):
+        for t, (raw, plugin, pset, _, _, model, _, values, name) in self.CASES.items():
+            with self.subTest(name):
+                wet = {effects.LO_FI: 8, effects.PITCH_CHANGE: 12}.get(t)
+                rep, doc, states, _ = self.convert(self.bus("Variation", t, raw[:9] + [0] + raw[10:]))  # as every factory one is stored
+                state = states[self.node(doc, "variation")["key"]].state
+                self.assertEqual(effects.decode_mode_model_body(effects.decode_oscs_body(state))[1], model)
+                self.assertEqual([oscs(state)[1][pset << 8 | i] for i in range(len(values))], [63 if i == wet else v for i, v in enumerate(values)])
+                self.assertTrue(any(f"{name} is measured as an insertion only, not as the Variation" in i["note"] for i in rep.items))
+                rep, doc, states, _ = self.convert(self.bus("Master Effect", t, raw))
+                node = self.node(doc, "master-effect")
+                self.assertEqual(node is not None, t == effects.LO_FI)
+                if node:  # it keeps its Dry/Wet
+                    self.assertEqual(oscs(states[node["key"]].state)[1][776], -24)
+                    self.assertTrue(any("Lo-Fi is measured as an insertion only, not as the Master Effect" in i["note"] for i in rep.items))
+                else:
+                    self.assertTrue(any(f"{name}: the type has no Master Effect use" in i["note"] for i in rep.items))
+
+    def test_what_the_lo_fi_model_lacks_is_reported(self):
+        for n, value, note in ((4, 22, "250 Hz"), (4, 23, None), (3, 24, "+18 dB"), (3, 23, None)):
+            raw = list(self.CASES[effects.LO_FI][0])
+            raw[n - 1] = value
+            items = [i for i in self.convert(self.insertion(effects.LO_FI, raw))[0].parts[0]["items"] if i["block"].startswith("part.ins")]
+            self.assertEqual([(i["param"], i["status"]) for i in items], [(f"Insertion-A Parameter {n}", "approximated")] if note else [])
+            self.assertTrue(all(note in i["note"] for i in items))
+
+
 class UnusedSlots(unittest.TestCase):
     """Boxes on the slots SPX Hall and VCM EQ 501 do not use (oscairn/effects#24): dropped, and nothing is lost."""
 
