@@ -324,7 +324,7 @@ class InThePart(unittest.TestCase):
         sdoc, _ = sounds[0]
         self.assertEqual(sdoc["controls"][0]["targets"][0]["node"], sdoc["nodes"][1]["key"])
         items = [(i["status"], i["param"]) for i in rep.parts[0]["items"] if i["block"] == "part.ctrlbox[1]"]
-        self.assertEqual(items, [("approximated", "Controller Set Destination")])  # the span: not measured
+        self.assertEqual(items, [])
 
     def test_rotary_speed_other_ratios_and_stored_speeds(self):
         # measured on the reference: +60 from slow turns at wheel 68-69, +127 from slow at wheel 32, -60 from fast runs down
@@ -342,10 +342,38 @@ class InThePart(unittest.TestCase):
         rep, doc, states, _ = self.organ(boxes=((8, 8, 32, True),), knob=512)
         key = doc["parts"][0]["chain"][1]
         (t,) = [c for c in doc["controls"] if c["name"] == "Assign 1"][0]["targets"]
-        self.assertEqual((t["param"], t["start"], t["end"], t["relative"]), (264, 0.25, 0.75, True))
-        self.assertAlmostEqual(t["base"], 39 / 127)
-        at_rest = 100 * 39 / 127 + 100 * (-0.25 + 0.5 * controls.table_at(controls.LINEAR_POINTS, 512 / 1023))
+        self.assertEqual((t["param"], t["start"], t["end"], t["relative"]), (264, 0.0, 1.0, False))
+        # 128 values x 32 / 64, half of it either way of the stored 39: whole steps, limited to 0
+        for v, raw in ((0, 7), (32, 23), (64, 39), (127, 39 + 32)):
+            self.assertAlmostEqual(t["curve"]["points"][v], raw / 127)
+        at_rest = 100 * (39 + 0) / 127  # 512 is the middle: no offset
         self.assertAlmostEqual(float(dict(ln.split("=") for ln in states[key].state.splitlines()[1:])["264"]), at_rest)
+
+    def test_every_documented_range_is_what_the_type_takes(self):
+        for t, ranges in effects.RAW_RANGES.items():
+            if t == effects.ROTARY_SPEAKER_2:
+                fn, read = effects.rotary_speaker_2, set(effects.RS2_ROTARY_BOX) | {4, 6, 7, 8}
+            else:
+                _, _, read, fn = effects.BUILT[t]
+            self.assertEqual(set(ranges), set(read) - (set(effects.AMP_OPTIONS) if t == effects.AMP_CHAIN else set()), hex(t))
+            for n in ranges:
+                for v in ranges[n]:
+                    fn([ranges.get(i, (0, 0))[0] if i != n else v for i in range(1, 19)][:18 if t == effects.ROTARY_SPEAKER_2 else 16])
+
+    def test_a_box_on_the_eqs_output_level_is_the_measured_one(self):
+        # measured, the level of the same Output Level: stored 180 (0 dB) under a knob box at the top, and at the middle
+        for ratio, bipolar, knob, want in ((16, False, 1023, 240), (-16, False, 1023, 120), (16, False, 512, 210), (16, True, 0, 150)):
+            p = fx.part(2, "Lead")
+            ins(p, 0, effects.VCM_EQ_501, **{"1": 40, "2": 180, "3": 0, "4": 49, "5": 180, "6": 30, "7": 84, "8": 180, "9": 30, "10": 100, "11": 180,
+                                             "12": 100, "13": 180, "14": 180})
+            fx.set_values(p, ("ctrlbox", 0), "part.ctrlbox", _={"Controller Set Switch": 1, "Controller Set Source": 8, "Controller Set Destination": 14,
+                                                                "Controller Set Polarity": int(bipolar), "Controller Set Ratio": 128 + ratio})
+            fx.set_values(p, ("p2",), "part.p2", _={"Assignable Knob 1 Value": knob})
+            rep, doc, states, _ = self.convert(fx.performance(p))
+            (t,) = doc["controls"][0]["targets"]
+            state = dict(ln.split("=") for ln in states[t["node"]].state.splitlines()[1:])
+            self.assertAlmostEqual(float(state[str(t["param"])]), (want - 180) / 10)
+            self.assertFalse([i for i in rep.parts[0]["items"] if i["block"] == "part.ctrlbox[1]"])
 
     def test_two_boxes_on_one_parameter_are_two_targets_on_it(self):
         # the wheel +64 and Assignable Knob 1 (at 0) -32, both unipolar, on Parameter 7 (Rotor Depth): one base, the offsets
@@ -773,7 +801,7 @@ class InThePerformance(unittest.TestCase):
         self.assertAlmostEqual(send["level"], g(100) * g(64))
         _, doc, _ = self.drum({0: (0, 64, 0)}, boxed=True, reverb=0)
         (target,) = [t for c in doc["controls"] for t in c["targets"] if t["kind"] == "sendLevel"]
-        self.assertAlmostEqual(target["end"], g(63.5) * g(64))  # half the send's range at the top of the box, under the key's 64
+        self.assertAlmostEqual(target["end"], g(64) * g(64))  # 128 values x 32 / 64 at the top of the box, under the key's 64
 
     def test_other_parts_do_not_take_the_insertion_send(self):
         p = fx.part(2, "Lead")

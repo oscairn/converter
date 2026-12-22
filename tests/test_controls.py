@@ -595,25 +595,39 @@ class SendBoxes(unittest.TestCase):
         self.assertEqual((tr["kind"], tr["part"], tr["bus"]), ("sendLevel", 1, buses["Reverb"]))
         self.assertEqual((tv["kind"], tv["part"], tv["bus"]), ("sendLevel", 1, buses["Variation"]))
         self.assertEqual(knob["part"], 1)
-        # the box moves the stored send over the send's range (a swing of ratio / 64, unipolar from the base, bipolar around it), and the
+        # the box adds 128 x ratio / 64 whole steps to the stored send (measured; bipolar half of it either way), and the
         # send law gives the level: an absolute target whose table is the level at each controller value
         def at(t, x):
             return t["start"] + (t["end"] - t["start"]) * controls.table_at(t["curve"]["points"], x)
         self.assertFalse(tr["relative"])
         self.assertAlmostEqual(tr["base"], effects.send_gain(100))
         self.assertAlmostEqual(at(tr, 0), effects.send_gain(100))  # no offset with the knob at 0
-        self.assertAlmostEqual(at(tr, 1), effects.send_gain(min(127, 100 + 127 * 20 / 64)))  # unipolar: the full swing, ratio / 64 of the range
-        self.assertAlmostEqual(at(tr, knob["value"]), sends[buses["Reverb"]], places=3)  # the send at rest holds the box at the knob
-        self.assertAlmostEqual(at(tr, 64 / 127), effects.send_gain(100 + 127 * 10 / 64), places=3)  # controller value 64: half on the linear curve
+        self.assertAlmostEqual(at(tr, 1), effects.send_gain(127))  # 100 + 40 is past the top
+        self.assertAlmostEqual(at(tr, knob["value"]), sends[buses["Reverb"]], delta=0.005)  # within a step: the send at rest holds the box at the knob
+        self.assertAlmostEqual(at(tr, 64 / 127), effects.send_gain(120))  # controller value 64: half on the linear curve
         self.assertEqual(tv["base"], 0.0)  # no send without the box
         self.assertIn(buses["Variation"], sends)  # a target needs one of the part's sends
-        self.assertAlmostEqual(sends[buses["Variation"]], effects.send_gain(127 * 15 / 64))  # the wheel rests at 0: a bipolar box of -30 there adds 30 / 128
+        self.assertAlmostEqual(sends[buses["Variation"]], effects.send_gain(30))  # the wheel rests at 0: a bipolar box of -30 there adds 30
         self.assertAlmostEqual(at(tv, 0), sends[buses["Variation"]])
         self.assertFalse(sounds[0][0]["controls"][0]["targets"])  # a Sound has no sends
         items = [(i["status"], i["block"], i["note"]) for i in rep.parts[0]["items"] if "ctrlbox" in i["block"]]
-        self.assertEqual([s for s, _, _ in items], ["approximated", "approximated"])
-        self.assertIn("step on the send is not measured", items[0][2])
-        self.assertIn("step on the send is not measured", items[1][2])
+        self.assertEqual(items, [])
+
+    def test_the_boxed_send_is_the_measured_one(self):
+        # measured, the send of the same level: stored send, ratio, bipolar, knob (0-1023) -> Reverb Send
+        for stored, ratio, bipolar, knob, want in ((64, 16, False, 1023, 96), (64, -16, False, 1023, 32), (64, 8, False, 1023, 80), (0, 32, False, 1023, 64),
+                                                   (0, 64, False, 512, 64), (64, 16, True, 0, 48), (0, 16, False, 1023, 32), (20, 40, False, 700, 74)):
+            perf = self.perf((8, ratio, bipolar), None)
+            fx.set_values(perf["parts"][0], ("p2",), "part.p2", _={"Reverb Send": stored, "Assignable Knob 1 Value": knob})
+            _, doc, _, _ = convert(perf)
+            self.assertAlmostEqual(doc["parts"][0]["sends"][0]["level"], effects.send_gain(want), msg=(stored, ratio, bipolar, knob))
+
+    def test_two_boxes_on_a_send_are_reported(self):
+        perf = self.perf((8, 20, False), None)
+        box(perf["parts"][0], 1, 1, 50, 10)
+        rep, _, _, _ = convert(perf)
+        items = [(i["status"], i["note"].split(":")[0]) for i in rep.parts[0]["items"] if "ctrlbox" in i["block"]]
+        self.assertEqual(items, [("approximated", "several boxes move the send")] * 2)
 
     def test_a_box_on_an_unbuilt_effect_has_no_send_no_target_and_no_bus(self):
         perf = self.perf()

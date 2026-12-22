@@ -221,13 +221,17 @@ starts where the knob stands. The Performance's Assignable Knobs that drive Part
 the default box, and the Super Knob with its left and right values, become Performance controls
 driving them. Boxes on an insertion effect's parameter (Insertion A or B Parameter 1-16 of a built type: the plugin
 parameter the type's mapping in `perfconv/effects.py` moves, its range from `perfconv/effect_params.json`, read from the
-published effects build by `tools/import_effect_params.py`) become targets of their source's control on that parameter in
-the host's controller box form (Oscairn's `docs/performance-format.md`, "Controller boxes"): relative around the stored
-value, the box's curve as a 128-point table (the box law's linear curve too), start 0.5 and end 0.5 + ratio / 64 unipolar,
-0.5 ∓ ratio / 128 bipolar; the span at a full box is not measured, so it is taken as the plugin parameter's whole range and
-reported. The host rounds a stepped parameter, such as Rotary A's Speed (Rotary Speaker 1's Speed Control, Parameter 16,
-as Jacob's organs drive it from the mod wheel): +60 from the mod wheel turns at wheel value 69 and +127 at 32, as on the
-reference. Boxes on a Part's Reverb or Variation Send are send level targets of the part's control: the box moves the stored send over its whole range (the box's step is not measured, reported) and the send law gives the level, as an absolute target with a table curve. A parameter the plugin does not have, an insertion that is off or of a type not built, a system effect's
+published effects build by `tools/import_effect_params.py`) become targets of their source's control on that parameter. The
+reference adds whole steps to the stored raw value: N × ratio / 64 of the source (half of it either way for a bipolar box),
+truncated toward zero, N the number of values the parameter has (`effects.RAW_RANGES`, the documented ranges), limited to those
+values. So the target is an absolute one with a 128-point table: the plugin's value, by the type's own law, at each source value
+under the box's curve. The law is measured on VCM EQ 501's Output Level, the VCM Rotary and Reverb and Variation Send, and taken for
+the other parameters. A box on a switch keeps the host's controller box form (Oscairn's `docs/performance-format.md`,
+"Controller boxes"): relative around the stored value, start 0.5 and end 0.5 + ratio / 64 unipolar, 0.5 ∓ ratio / 128 bipolar.
+Rotary Speaker 1's Speed Control, as Jacob's organs drive it from the mod wheel, turns at wheel value 69 at +60 and at 32 at
++127, as on the reference. Several boxes on one parameter are relative targets too, so that they add before the range limits
+them, and are reported. Boxes on a Part's Reverb or Variation Send move the stored send by the same law (N = 128) and the send law
+gives the level, as an absolute target with a table curve; several on one send are reported. A parameter the plugin does not have, an insertion that is off or of a type not built, a system effect's
 parameter, other sources (motion sequences, envelope followers) and other common boxes are reported. A Part Volume
 box with a curve other than the linear preset (bank 0, type 0, parameter 1 at 5) takes the curve measured on the reference
 in place of the source's position (`perfconv/box_curves.json`, copied by `tools/import_box_curves.py` from the sample
