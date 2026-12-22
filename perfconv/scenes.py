@@ -83,6 +83,8 @@ def convert(sec, c, master, parts, buses, super_knob, arp_control=None, docs=Non
                     if kind in buses and dry_pan:
                         if gain := effects.send_gain(v[key]) * p["shares"][kind]:
                             sends.append({"bus": buses[kind], "level": gain / dry_pan})
+                    elif kind in buses:
+                        v.drop(key, "at Dry Level 0 Oscairn's send after the fader is silent")
                     elif v.changed(key) and kind not in buses:
                         v.skip(key)  # the bus is not built: nothing to send to
                 scene["parts"].append({"part": p["id"], "level": level, "pan": pan, "mute": bool(v["Part Mute"]),
