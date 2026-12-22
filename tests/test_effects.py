@@ -3,7 +3,7 @@ import os
 import tempfile
 import unittest
 
-from perfconv import controls, effects, oscairn, performance, pfm, published
+from perfconv import controls, effects, levels, oscairn, performance, pfm, published
 from perfconv.waves import Waves
 from tests import fixtures as fx
 
@@ -718,6 +718,49 @@ class InThePerformance(unittest.TestCase):
         sw = [w for w in doc["wires"] if w["send"] == var["id"]]
         self.assertEqual(len(sw), 1)
         self.assertAlmostEqual(sw[0]["level"], send["level"] * doc["parts"][0]["level"])
+
+    def variation_to_reverb(self, send, returned=127, pan=64, scenes=(), **types):
+        """(the Variation bus, the Reverb bus, the document, the report's items on the send) at a Send Variation To Reverb."""
+        perf = fx.performance(fx.part(2, "Lead"))
+        for kind, t in {"reverb": effects.REVERB_01_21, "variation": effects.CROSS_DELAY, **types}.items():
+            fx.set_values(perf["common"], (kind,), "common." + kind, _={f"{kind.capitalize()} Type": t})
+        fx.set_values(perf["common"], ("c2",), "common.c2", _={"Send Variation To Reverb": send, "Variation Return": returned, "Variation Pan": pan})
+        for i, value in enumerate(scenes):
+            fx.set_values(perf, ("common", "scenes", i, "s1"), "common.scene1", _={"Scene Mixing Memorize Switch": 1})
+            fx.set_values(perf, ("common", "scenes", i, "s2"), "common.scene2", _={"Variation Return": value})
+        rep, doc, _, _ = self.convert(perf)
+        buses = self.buses(doc)
+        return buses.get("Variation"), buses.get("Reverb"), doc, [i for i in rep.items if i["param"] in ("Send Variation To Reverb", "Variation Return")]
+
+    def test_the_variation_sends_to_the_reverb_whatever_its_return(self):
+        # measured: the Reverb's tail is the same at Variation Return 127 and 64, and follows the send law
+        for send, returned, pan in ((127, 127, 64), (127, 64, 64), (64, 127, 64), (16, 20, 1)):  # hard panned: the louder side stays louder
+            loud = levels.pan(pan)[0]
+            var, rev, doc, items = self.variation_to_reverb(send, returned, pan)
+            (s,) = var["sends"]
+            self.assertEqual((s["bus"], items), (rev["id"], []))
+            self.assertAlmostEqual(s["level"] * var["level"], effects.send_gain(send) * loud)
+            (wire,) = [w for w in doc["wires"] if w["send"] == rev["id"]]
+            self.assertAlmostEqual(wire["level"], effects.send_gain(send) * loud)
+            self.assertEqual(wire["from"], var["chain"][-1])
+
+    def test_no_send_from_the_variation(self):
+        self.assertEqual([x["sends"] for x in self.variation_to_reverb(0)[:2]], [[], []])
+        var, _, _, items = self.variation_to_reverb(100, returned=0)
+        self.assertEqual((var["sends"], [i["status"] for i in items]), ([], ["dropped"]))
+        for kind in ("reverb", "variation"):  # off
+            self.assertEqual(self.variation_to_reverb(100, **{kind: 0})[3], [])
+
+    def test_the_variation_keeps_its_send_when_a_scene_moves_its_return(self):
+        var, rev, doc, items = self.variation_to_reverb(100, returned=64, scenes=(64, 127, 0))
+        rows = [{e["part"]: e for e in s["parts"]} for s in doc["scenes"]]
+        self.assertAlmostEqual(rows[0][var["id"]]["sends"][0]["level"], var["sends"][0]["level"])
+        for i in (0, 1):
+            (s,) = rows[i][var["id"]]["sends"]
+            self.assertEqual(s["bus"], rev["id"])
+            self.assertAlmostEqual(s["level"] * rows[i][var["id"]]["level"], effects.send_gain(100))
+        self.assertEqual(rows[2][var["id"]]["sends"], [])
+        self.assertEqual([(i["block"], i["param"]) for i in items], [("common.scene[3]", "Variation Return")])
 
 
 if __name__ == "__main__":
