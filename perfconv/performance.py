@@ -166,11 +166,17 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
             rotary_ab = effects.rotary_ab_enabled(plugins.available(effects.ROTARY), ev)
         mode_models = effects.mode_models_enabled(ev)
     fx = effects.common(common, c, c1, c2, rotary_ab=rotary_ab, mode_models=mode_models) if with_effects else None
-    if fx and not fx["reverb"]:
-        c2.skip("Send Variation To Reverb")
-    elif fx:
-        c2.drop("Send Variation To Reverb", "the Variation's send to the Reverb is not converted yet" if fx["reverb"][1]
-                else "the Reverb type is not built yet")
+    if fx:
+        off = next((kind for kind in ("reverb", "variation") if fx[kind] and not fx[kind][1]), None)
+        if not (fx["reverb"] and fx["variation"]):
+            c2.skip("Send Variation To Reverb")
+        elif off:
+            c2.drop("Send Variation To Reverb", f"the {off.capitalize()} type is not built yet")
+        elif fx["variation"][2]:
+            fx["variation_to_reverb"] = effects.send_gain(c2["Send Variation To Reverb"])
+        elif effects.send_gain(c2["Send Variation To Reverb"]):
+            add(common, DROPPED, "common.c2", "Send Variation To Reverb", "at Variation Return 0 Oscairn's send after the fader is silent",
+                c2.peek("Send Variation To Reverb"))
     scene_select = c2["Scene Select"]
     c1.skip("Scene Mixing / AEG Value Mode")  # measured: a scene recalls the same values in both modes
     # Assignable Switch 1-2 Mode (0 Momentary, 1 Latch, the host's default)
@@ -634,6 +640,9 @@ def _buses(fx, parts, part_sends, nodes, states, plugins):
             ids[kind] = bus(name, [(name, effects.display_name(fx[kind][0]), state)], gain * loud, pan)
     for p in players:
         p["sends"] = [{"bus": ids[k], "level": g} for k, g in part_sends.get(p["id"], []) if k in ids]
+    if fx.get("variation_to_reverb"):  # the reference takes it after the Variation Pan and before its Return (measured), Oscairn after both
+        p = next(p for p in parts if p["id"] == ids["variation"])
+        p["sends"] = [{"bus": ids["reverb"], "level": fx["variation_to_reverb"] / fx["variation"][2]}]
     built = {k: v for k, v in ids.items() if fx[k][1]}
     on_master = [(label, ename, fx[k]) for label, ename, k in (("Master Effect", fx.get("mfx_name"), "mfx"),
                                                               ("Master EQ", "Master EQ", "master")) if fx[k]]

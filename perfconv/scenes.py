@@ -90,11 +90,14 @@ def convert(sec, c, master, parts, buses, super_knob, arp_control=None, docs=Non
             if b.peek("Pan") != 64:
                 add(sec, APPROXIMATED, b.label, "Pan", "the Performance pan is not measured: taken as a balance", b.peek("Pan"))
             for kind, name in (("reverb", "Reverb"), ("variation", "Variation")):
-                value = b[f"{name} Return"]
+                level = effects.return_gain(b[f"{name} Return"]) * levels.pan(c2[f"{name} Pan"])[0]
                 if kind in buses:
                     bus = docs[buses[kind]]
-                    scene["parts"].append({"part": bus["id"], "level": effects.return_gain(value) * levels.pan(c2[f"{name} Pan"])[0],
-                                           "pan": bus["pan"], "mute": bus["mute"], "solo": False, "sends": bus["sends"], "lanes": []})
+                    if bus["sends"] and not level:
+                        add(sec, DROPPED, b.label, f"{name} Return", "at 0 Oscairn's send of the Variation to the Reverb is silent too", 0)
+                    # the Variation's send to the Reverb does not follow its return: the fader's change is taken out of it
+                    scene["parts"].append({"part": bus["id"], "level": level, "pan": bus["pan"], "mute": bus["mute"], "solo": False, "lanes": [],
+                                           "sends": [{**s, "level": s["level"] * bus["level"] / level} for s in bus["sends"]] if level else []})
         for kind, keys in pcm.SCENE_OFFSETS.items():
             if not on[kind]:
                 continue
