@@ -2,11 +2,13 @@
 Pan -> the Performance's master level and pan.
 
 Measured on the reference (Octet's plan, decision 69; the Surge fork's plan, tenth session; the
-sfizz fork's plan for sample Parts): Part Volume is (v / 127)^2 in dB, 40 log10(v / 127), rounded to
-the reference's 0.375 dB grid (every measured point within 0.01 dB, 16 to 120); Performance Volume
-is close to the same law and adds; it departs from it near the top. Between the
-measured values the law is used, moved by the measured departure interpolated between its
-neighbours. Part Pan is equal-power, theta = (pi / 2)(P - 1) / 126, left cos, right sin: centred,
+sfizz fork's plan for sample Parts): Part Volume and Performance Volume make one volume, their product
+(part x performance / 128, each 127 read as 128) cut to a whole step, and that volume plays at
+40 log10(v / 127) dB rounded to the reference's 0.375 dB grid. So a Part under a lowered Performance
+Volume is not the sum of two laws: Part Volume 71 / 50 / 33 at Performance Volume 118 play 10.5 / 16.5 /
+24 dB under 127, against 10.125 / 16.125 / 23.25 at 127. Performance Volume is the master (as for a Part at
+127); what the product differs by is in the Part's level. Dry Level is measured at a few values; between
+them its law is used, moved by the measured departure interpolated between its neighbours. Part Pan is equal-power, theta = (pi / 2)(P - 1) / 126, left cos, right sin: centred,
 each side is 3.01 dB below a hard-panned side. Every engine's level was fitted against reference
 probes at centre pan (the Surge fork's amp level table, the sfizz fork's K28), so centre is the
 engines' own level and the pan law is taken relative to it: unity at centre, +3.01 dB hard left.
@@ -20,8 +22,6 @@ taken as a balance, (P - 64) / 63, so centred it changes nothing.
 import math
 
 # dB against 127, measured.
-PERFORMANCE_VOLUME = {8: -48.80, 16: -36.76, 32: -24.01, 48: -17.25, 64: -12.00, 80: -8.25, 96: -4.87,
-                      100: -4.50, 112: -2.62, 120: -1.13, 127: 0.0}
 DRY_LEVEL = {64: -6.02, 100: -2.26, 127: 0.0}
 # Part Reverb/Variation Send and the Reverb/Variation Return, dB against 127: energy of a steady saw's wet signal (data/measurements/
 # send-law-2026-11-28), the same on Reverb (HD Plate, HD Hall) and Variation (Delay LR) within 0.05 dB. A send of 0 or 1 is silent, a
@@ -66,13 +66,15 @@ def return_db(v):
     return _knots(v, RETURN)
 
 
-def part_volume_db(v):
-    """None: silent."""
+def part_volume_db(v, performance=127):
+    """Part Volume v under a Performance Volume, both in it; None: silent."""
+    a, b = (128 if x >= 127 else x for x in (v, performance))
+    v = a * b // 128
     return None if v <= 0 else -0.375 * round(-40 * math.log10(v / 127) / 0.375)
 
 
 def performance_volume_db(v):
-    return None if v <= 1 else _law(v, PERFORMANCE_VOLUME, lambda x: 40 * math.log10(x / 127))
+    return part_volume_db(127, v)
 
 
 def dry_level_db(v):
@@ -99,9 +101,12 @@ def master(performance_volume, performance_pan):
     return 0.0 if db is None else 10 ** (db / 20), max(-1.0, min(1.0, (performance_pan - 64) / 63))
 
 
-def part_level(volume, dry, pan_value):
-    """(level, pan) for an Oscairn part."""
-    dbs = (part_volume_db(volume), dry_level_db(dry))
+def part_level(volume, dry, pan_value, performance_volume=127):
+    """(level, pan) for an Oscairn part whose master plays the Performance Volume (`master`)."""
+    under = performance_volume_db(performance_volume)
+    if under is None:  # the master is silent whatever the part's level
+        performance_volume, under = 127, 0.0
+    dbs = (part_volume_db(volume, performance_volume), -under, dry_level_db(dry))
     gain, p = pan(pan_value)
     if any(d is None for d in dbs):
         return 0.0, p

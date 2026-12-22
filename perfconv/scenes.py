@@ -20,7 +20,7 @@ the kinds converted:
 Motion sequences, AEG and filter values and Super Knob links are reported. A
 Performance with no memorize switch on gets no scenes: selecting one changes nothing.
 """
-from . import arp, effects, levels, oscairn
+from . import arp, effects, levels, oscairn, pfm
 from .report import APPROXIMATED, DROPPED, Block, add
 
 KINDS = {"mix": "Scene Mixing Memorize Switch", "arp": "Scene Arpeggio Memorize Switch",
@@ -45,6 +45,7 @@ def convert(sec, c, master, parts, buses, super_knob, arp_control=None):
     s1 = [Block(sec, "common.scene1", s["s1"], f"common.scene[{i + 1}]") for i, s in enumerate(c["scenes"])]
     s2 = [Block(sec, "common.scene2", s["s2"], f"common.scene[{i + 1}]") for i, s in enumerate(c["scenes"])]
     pblocks = [[Block(p["sec"], "part.scene", b, f"part.scene[{i + 1}]") for i, b in enumerate(p["scenes"])] for p in parts]
+    volume = pfm.decode(c["c2"], "common.c2")["Performance Volume"]
     any_on = any(b.peek(k) for b in s1 for k in b.values if "Memorize" in k)
     out = []
     for i in range(8):
@@ -60,7 +61,7 @@ def convert(sec, c, master, parts, buses, super_knob, arp_control=None):
             scene["scope"] += ["mix", "mutes"]
             for p, pb in zip(parts, pblocks):
                 v = pb[i]
-                level = levels.part_level(min(127, max(0, v["Volume"] + p["offset"])), v["Dry Level"], v["Pan"])[0]
+                level = levels.part_level(min(127, max(0, v["Volume"] + p["offset"])), v["Dry Level"], v["Pan"], volume)[0]
                 pan = levels.part_level(127, 127, v["Pan"])[1]
                 dry_pan = levels.part_level(127, v["Dry Level"], v["Pan"])[0]
                 sends = []
