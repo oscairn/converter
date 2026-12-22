@@ -810,15 +810,20 @@ VCM_PARAM_SPAN = {1: (0, 127), 2: (0, 127), 3: (0, 2), 4: (0, 127), 5: (0, 127),
                   9: (0, 127), 11: (14, 127), 12: (14, 127), 13: (14, 127), 14: (14, 127), 15: (0, 60), 16: (0, 127)}
 
 
-def vcm_boxed(n, stored, ratio, bipolar, points):
-    """The reference's raw value of VCM Rotary parameter n under a box at each of its source points (fractions of the
-    source): the stored value plus N x ratio / 64 of the source (less a half when bipolar), truncated toward zero and
-    limited to the parameter's range of N values (measured at ratios +127, +64, +63, +60, +32, -48 and -64, and bipolar
-    +64; oscairn/effects data/measurements/vcm-rotary-gaps)."""
-    lo, hi = VCM_PARAM_SPAN[n]
-    swing = (hi - lo + 1) * (128 if ratio == 127 else ratio) / 64
+def box_offsets(span, ratio, bipolar, points):
+    """What a box adds to an effect parameter's or a send's raw value at each of its source points (fractions of the source): N x ratio / 64
+    of the source (less a half when bipolar), truncated toward zero, N the number of values in `span` (least, greatest). Measured on the
+    VCM Rotary at ratios +127, +64, +63, +60, +32, -48 and -64, and bipolar +64 (oscairn/effects data/measurements/vcm-rotary-gaps), and on
+    a Part's Reverb Send at +8, +16, +32, +64, -16 and bipolar +16."""
+    swing = (span[1] - span[0] + 1) * (128 if ratio == 127 else ratio) / 64
     offsets = [swing * ((q - 0.5) if bipolar else q) for q in points]
-    return [min(hi, max(lo, stored + math.trunc(y + math.copysign(1e-9, y)))) for y in offsets]
+    return [math.trunc(y + math.copysign(1e-9, y)) for y in offsets]
+
+
+def vcm_boxed(n, stored, ratio, bipolar, points):
+    """The reference's raw value of VCM Rotary parameter n under a box at each of its source points (box_offsets)."""
+    lo, hi = VCM_PARAM_SPAN[n]
+    return [min(hi, max(lo, stored + d)) for d in box_offsets((lo, hi), ratio, bipolar, points)]
 
 
 def vcm_speed_states(stored, ratio, bipolar, points):
@@ -1343,10 +1348,42 @@ RS1_ROTARY_BOX = {1: 9, 2: 5, 3: 10, 4: 6, 15: 17, 16: 24}
 RS2_ROTARY_BOX = {1: 24, 2: 21, 3: 18, 5: 20, 6: 17, 11: 7, 12: 8, 13: 9, 14: 5, 15: 10, 16: 6, 17: 11, 18: 12}
 
 
+# The insertion types' parameters: number -> (least, greatest) raw value, as documented (the Effect Parameter List). A box's reach is their count.
+_EQ_OUT = {13: (4, 40), 14: (52, 76), 15: (28, 58), 16: (52, 76)}
+_EQ_LOW_HIGH = {6: (4, 40), 7: (52, 76), 8: (28, 58), 9: (52, 76)}
+_EQ_MID = {11: (14, 54), 12: (52, 76), 13: (1, 120)}
+_TIME, _FULL, _WET = (1, 16383), (0, 127), (1, 127)
+_TANK = {1: (0, 69), 2: (0, 10), 3: (0, 63), 4: (0, 52), 5: (34, 60), 10: _WET, 11: (0, 63), 12: (0, 4), 13: _WET, 14: (1, 10)}
+_TEMPO_DELAY = {1: (0, 19), 2: _WET, 3: (1, 10), 4: _WET, 5: _WET, 10: _WET, **_EQ_OUT}
+RAW_RANGES = {
+    VCM_EQ_501: {1: (12, 84), 2: (60, 300), 3: (0, 60), 4: (20, 124), 5: (0, 360), 6: (0, 60), 7: (20, 124), 8: (0, 360), 9: (0, 60),
+                 10: (20, 124), 11: (0, 360), 12: (60, 124), 13: (60, 300), 14: (60, 300)},
+    CROSS_DELAY: {1: _TIME, 2: _TIME, 3: _WET, 4: (0, 4), 5: (1, 10), 10: _WET, **_EQ_OUT},
+    TEMPO_CROSS_DELAY: {1: (0, 19), 2: (0, 19), 3: _WET, 4: (0, 4), 5: (1, 10), 6: _WET, 10: _WET, **_EQ_OUT},
+    TEMPO_DELAY_STEREO: _TEMPO_DELAY, TEMPO_DELAY_MONO: _TEMPO_DELAY,
+    DELAY_LR: {1: _TIME, 2: _TIME, 3: _TIME, 4: _TIME, 5: _WET, 6: (1, 10), 10: _WET, **_EQ_OUT},
+    DELAY_LCR: {1: _TIME, 2: _TIME, 3: _TIME, 4: _TIME, 5: _WET, 6: _FULL, 7: (1, 10), 10: _WET, **_EQ_OUT},
+    ROTARY_SPEAKER_1: {1: (0, 63), 2: (0, 63), 3: (64, 127), 4: (64, 127), 5: _FULL, 6: _FULL, 7: _FULL, 8: _FULL, 9: _WET, 11: (4, 40),
+                       12: (52, 76), 13: (28, 58), 14: (52, 76), 15: (0, 60), 16: (0, 1)},
+    ROTARY_SPEAKER_2: {1: (0, 1), 2: (0, 100), 3: (0, 100), 4: _WET, 5: _FULL, 6: (0, 3), 7: (52, 76), 8: (0, 63), 11: (14, 127), 12: (14, 127),
+                       13: _FULL, 14: _FULL, 15: _WET, 16: _WET, 17: (14, 127), 18: (14, 127)},
+    AUTO_PAN: {1: _FULL, 2: _FULL, 3: _FULL, 4: (0, 5), 5: (0, 28), 15: (0, 1), **_EQ_LOW_HIGH, **_EQ_MID},
+    TREMOLO: {1: _FULL, 2: _FULL, 3: _FULL, 14: (4, 124), 15: (0, 1), **_EQ_LOW_HIGH, **_EQ_MID},
+    CHORUS_A: {1: _FULL, 3: _FULL, 4: _WET, 5: _FULL, 10: _WET, 15: (0, 1), **_EQ_LOW_HIGH, **_EQ_MID},
+    CHORUS_B: {1: _FULL, 2: _FULL, 3: _WET, 4: _FULL, 10: _WET, 15: (0, 1), **_EQ_LOW_HIGH, **_EQ_MID},
+    DUAL_MODULATOR: {1: _FULL, 2: _FULL, 3: _FULL, 4: _WET, 5: _FULL, 10: _WET, 15: (0, 1), **_EQ_LOW_HIGH, **_EQ_MID},
+    CHORUS_C: {1: _FULL, 2: _FULL, 3: _FULL, 10: _WET, **_EQ_LOW_HIGH, **_EQ_MID},
+    ENSEMBLE_DETUNE: {1: (14, 114), 2: _FULL, 3: _FULL, 4: (0, 63), 10: _WET, 11: (4, 40), 12: (52, 76), 13: (28, 58), 14: (52, 76)},
+    AMP_CHAIN: {1: (0, 100), 5: (0, 100), 7: (0, 100), 8: (0, 100), 9: _FULL, 15: _FULL, 16: _FULL},  # its options take no box (AMP_OPTIONS)
+    VCM_COMPRESSOR_376: {1: (0, 200), 2: (0, 200), 3: (0, 4), 4: (0, 200), 5: (0, 200), 11: _FULL},
+    CLASSIC_COMPRESSOR: {1: (0, 19), 2: (0, 15), 3: (79, 121), 4: (0, 7), 5: _FULL, 11: _FULL},
+    REVERB_01_02: _TANK, REVERB_01_30: _TANK}
+
+
 def box_params(p, p1, vcm=False, rotary_ab=False):
     """{controller box destination 1-48 (Insertion A and B Parameter 1-24): (effect name, parameter ID, min, max, stepped,
-    stored value) or the reason a box on it is not converted}: the plugin parameter each insertion parameter maps to,
-    the stored value as the insertion's state holds it; only the destinations the Part's active boxes have."""
+    raw value -> the parameter's, stored raw value, its raw range) or the reason a box on it is not converted}: the plugin parameter each
+    insertion parameter maps to; only the destinations the Part's active boxes have."""
     boxed = {b["Controller Set Destination"] for b in (pfm.decode(raw, "part.ctrlbox") for raw in p["ctrlbox"])
              if b["Controller Set Switch"]}
     out = {}
@@ -1359,29 +1396,33 @@ def box_params(p, p1, vcm=False, rotary_ab=False):
                amp_chain_unbuilt(prefix, v.__getitem__) if t == AMP_CHAIN else None)
         nmax = 18 if (rotary_ab and t == ROTARY_SPEAKER_2) else 16
         raw = None if why else [v[f"{prefix} Parameter {n}"] for n in range(1, nmax + 1)]
-        rotary_values = (rotary_speaker_1(raw)[0] if t == ROTARY_SPEAKER_1 else rotary_speaker_2(raw)[0]) \
-            if not why and rotary_ab and t in (ROTARY_SPEAKER_1, ROTARY_SPEAKER_2) else None
+        rotary_fn = {ROTARY_SPEAKER_1: rotary_speaker_1, ROTARY_SPEAKER_2: rotary_speaker_2}.get(t) if not why and rotary_ab else None
+
+        def law(fn, n, index, raw=raw):  # Parameter n's raw value -> the plugin parameter's
+            return lambda x: fn(raw[:n - 1] + [x] + raw[n:])[0][index]
         for n in range(1, 25):
             if INS_PARAM_FIRST[i] + n - 1 not in boxed:
                 continue
             if not why and t == AMP_CHAIN and n in AMP_OPTIONS:
                 out[INS_PARAM_FIRST[i] + n - 1] = f"amp chain: the plugin builds only some {AMP_OPTIONS[n][0]} values"
                 continue
-            if rotary_values is not None:
+            if rotary_fn:
                 pid = (RS1_ROTARY_BOX if t == ROTARY_SPEAKER_1 else RS2_ROTARY_BOX).get(n)
                 if pid is None:
                     out[INS_PARAM_FIRST[i] + n - 1] = f"the {display_name(t)} plugin has no parameter for it"
                 else:
-                    out[INS_PARAM_FIRST[i] + n - 1] = (f"Insertion {letter}", pid, *ROTARY_PARAM_RANGES[pid], rotary_values[pid])
+                    out[INS_PARAM_FIRST[i] + n - 1] = (f"Insertion {letter}", pid, *ROTARY_PARAM_RANGES[pid], law(rotary_fn, n, pid),
+                                                    raw[n - 1], RAW_RANGES[t][n])
                 continue
-            found = None if why or n > 16 else plugin_param(t, n, raw)
+            found = None if why or n not in RAW_RANGES.get(t, {}) else plugin_param(t, n, raw)
             if found is None:
                 out[INS_PARAM_FIRST[i] + n - 1] = why or f"the {display_name(t)} plugin has no parameter for it"
                 continue
-            index, values = found
-            plugin, mode = BUILT[t][:2]
+            index, _ = found
+            plugin, mode, _, fn = BUILT[t]
             pid = mode << 8 | index
-            out[INS_PARAM_FIRST[i] + n - 1] = (f"Insertion {letter}", pid, *PARAMS[plugin][pid], values[index])
+            out[INS_PARAM_FIRST[i] + n - 1] = (f"Insertion {letter}", pid, *PARAMS[plugin][pid], law(fn, n, index), raw[n - 1],
+                                                RAW_RANGES[t][n])
     return out
 
 

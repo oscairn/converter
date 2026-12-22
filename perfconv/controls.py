@@ -38,9 +38,11 @@ target on it adds an offset, and the sum is clamped. What a converted Performanc
   values all stay as stored. The Super Knob is the Performance's first control (devices lay those out in order);
   a common box into a Part knob that moves nothing converted is reported;
 - each box on an insertion effect's parameter (effects.box_params: the plugin parameter the type's mapping moves) and on a send
-  as the host's controller box (docs/performance-format.md, "Controller boxes"): a relative target with the box's curve as a
-  128-point table, start 0.5 and end 0.5 + ratio / 64 unipolar, 0.5 -+ ratio / 128 bipolar, the stored value as the base, the
-  parameter's or send's whole range as the span (neither is measured: reported); a stepped parameter the host rounds;
+  as an absolute target whose 128-point table is the parameter's value or the send's level at each source value: the reference adds
+  whole raw steps, the number of the parameter's values x ratio / 64 at the top (effects.box_offsets), and the type's own law then
+  gives the plugin's value. A box on a switch, and several boxes on one insertion parameter (reported), are relative targets instead
+  (docs/performance-format.md, "Controller boxes": start 0.5 and end 0.5 + ratio / 64 unipolar, 0.5 -+ ratio / 128 bipolar, the
+  stored value as the base);
 - an AN-X Part's boxes on Filter1-2 Cutoff, Cutoff EG Depth and Oscillator1-3 Pitch LFO Depth (anxcontrols.py: the same law with
   its own s and its own curves; the plugin's parameter, the filter's fitted table and the cents law make the
   target's curve a fitted one).
@@ -51,7 +53,7 @@ import os
 import re
 
 from . import pfm
-from .effects import send_gain as effects_send_gain
+from .effects import box_offsets, send_gain as effects_send_gain
 from .report import APPROXIMATED, CONVERTED, DROPPED, Block, add
 
 # Destination number -> s (destination units per ratio unit at c = 1).
@@ -216,12 +218,12 @@ class Part:
         become send targets on the part's own control (the bus is named by its kind until the buses exist)."""
         self.section, self.p2, self.values, self.ranges, self.level_of = section, p2, values, ranges, level_of
         fx_params = fx_params or {}
-        self.fx_rest = {}  # (effect, parameter ID) -> (min, max, stepped, stored value, the boxes' summed offset at rest)
+        self.fx_rest = {}  # (effect, parameter ID) -> (min, max, stepped, raw value -> its value, stored raw value, raw range, the boxes' summed raw offset at rest)
         self.fx_rest_values = {}  # binary-state effect -> {parameter ID: its value with its boxes at rest}
         self.volume = p2.peek("Volume")
         self.controls = {}  # source -> control
         self.send_kinds = set()  # the buses its boxes reach
-        self.send_rest = {}  # bus kind -> the boxes' summed offset at rest, as a fraction of the send's range
+        self.send_rest = {}  # bus kind -> the boxes' summed offset at rest on the send's stored value
         sends = sends or {}
         self.assignments = []  # (physical, source)
         # the source's mod wheel also reaches something the engine plays itself (a box it takes, or one dropped for an engine
@@ -231,6 +233,7 @@ class Part:
         self.level = level_of(self.volume)  # with the boxes at rest
         rest = {}  # param -> summed rest offset
         volume_boxes = []
+        active = [b["Controller Set Destination"] for b in (pfm.decode(raw, "part.ctrlbox") for raw in boxes) if b["Controller Set Switch"]]
         for k, raw in enumerate(boxes):
             b = Block(section, "part.ctrlbox", raw, f"part.ctrlbox[{k + 1}]")
             if not b["Controller Set Switch"]:
@@ -297,17 +300,22 @@ class Part:
                     if x is not None:
                         self._rest_state(effect, {pid: min(hi, max(lo, law(vcm_boxed(n, raw[n - 1], ratio, bipolar, [table_at(points, x)])[0])))})
                     continue
-                effect, param, lo, hi, stepped, value = fx_params[dst]
-                start, end = box_ends(ratio, bipolar)
+                effect, param, lo, hi, _, law, stored, span = fx_params[dst]
                 points = self._points(curve, b)
                 add(section, CONVERTED, b.label, "box")
-                add(section, APPROXIMATED, b.label, "Controller Set Destination", f"{pcm.host_name(dst)}: the span of an effect "
-                    "parameter at a full box is not measured: taken as the plugin parameter's whole range", dst)
-                control["targets"].append(("effect", effect, param, (value - lo) / (hi - lo), start, end, points))
-                rested = self.fx_rest.get((effect, param), (lo, hi, stepped, value, 0.0))
+                raws = [min(span[1], max(span[0], stored + d)) for d in box_offsets(span, ratio, bipolar, points)]
+                norm = {v: min(1.0, max(0.0, (law(v) - lo) / (hi - lo))) for v in {stored, *raws}}
+                if active.count(dst) == 1 and span[1] - span[0] > 1:
+                    control["targets"].append(("effect-table", effect, param, [norm[v] for v in raws]))
+                else:  # relative: a switch turns at the same point, and several boxes add before they are limited to the range, as on the reference
+                    control["targets"].append(("effect", effect, param, norm[stored], *box_ends(ratio, bipolar), points))
+                if active.count(dst) > 1:
+                    add(section, APPROXIMATED, b.label, "Controller Set Destination", f"{pcm.host_name(dst)}: several boxes move it: "
+                        "Oscairn adds them on the plugin parameter's scale, the reference on its own", dst)
+                off = self.fx_rest.get((effect, param), (0,))[-1]
                 if x is not None:
-                    rested = rested[:4] + (rested[4] + start - 0.5 + (end - start) * table_at(points, x),)
-                self.fx_rest[(effect, param)] = rested
+                    off += box_offsets(span, ratio, bipolar, [(box_curve(curve) or float)(x)])[0]  # 512 of 1023 is the middle (measured)
+                self.fx_rest[(effect, param)] = (*fx_params[dst][2:], off)
                 continue
             if 151 <= dst <= 222:
                 add(section, DROPPED, b.label, "Controller Set Destination", f"{pcm.host_name(dst)}: a system effect's parameter "
@@ -336,14 +344,14 @@ class Part:
             add(section, CONVERTED, b.label, "box")
             if dst in sends:
                 kind = sends[dst][0]
-                add(section, APPROXIMATED, b.label, "Controller Set Destination", "the box's step on the send is not measured: the generic box law "
-                    "over the send's whole range, through the send law", dst)
                 self.send_kinds.add(kind)
-                start, end = box_ends(ratio, bipolar)
                 points = self._points(curve, b)
-                control["targets"].append(("send", kind, start, end, points))
+                control["targets"].append(("send", kind, box_offsets((0, 127), ratio, bipolar, points)))
+                if active.count(dst) > 1:
+                    add(section, APPROXIMATED, b.label, "Controller Set Destination", "several boxes move the send: Oscairn adds their levels, "
+                        "the reference their values", dst)
                 if x is not None:
-                    self.send_rest[kind] = self.send_rest.get(kind, 0) + start - 0.5 + (end - start) * table_at(points, x)
+                    self.send_rest[kind] = self.send_rest.get(kind, 0) + box_offsets((0, 127), ratio, bipolar, [(box_curve(curve) or float)(x)])[0]
                 continue
             if dst == PART_VOLUME:
                 volume_boxes.append((control, x, ratio, bipolar, box_curve(curve) or (lambda t: t)))
@@ -377,10 +385,10 @@ class Part:
             self.send_base.setdefault(kind, 0.0)
         return [(k, self._send_level(k, self.send_rest.get(k, 0)) if k in self.send_kinds else g) for k, g in self.send_base.items()]
 
-    def _send_level(self, kind, fraction):
-        """The send's level (gain after the fader) with a box offset of `fraction` of the range on its stored value."""
+    def _send_level(self, kind, offset):
+        """The send's level (gain after the fader) with a box offset on its stored value."""
         v, dry_pan, share = self.send_raw.get(kind, (0, 1.0, 1.0))
-        return _clamp01(effects_send_gain(min(127.0, max(0.0, v + 127 * fraction))) * share / dry_pan)
+        return _clamp01(effects_send_gain(min(127, max(0, v + offset))) * share / dry_pan)
 
     def _points(self, curve, b):
         """The table points of a box's curve; the linear curve's, reported, when it is not measured."""
@@ -401,16 +409,19 @@ class Part:
         if isinstance(text, bytes):
             from .effects import oscs_patch
             patch = dict(self.fx_rest_values.get(effect, {}))
-            for (name, param), (lo, hi, stepped, value, off) in self.fx_rest.items():
-                if name == effect and off:
-                    v = min(hi, max(lo, value + off * (hi - lo)))
-                    patch[param] = float(math.floor(v + 0.5) if stepped else v)
-            return oscs_patch(text, patch)
-        for (name, param), (lo, hi, stepped, value, off) in self.fx_rest.items():
-            if name == effect and off:
-                v = min(hi, max(lo, value + off * (hi - lo)))
-                text = re.sub(rf"^{param}=.*$", f"{param}={float(math.floor(v + 0.5) if stepped else v)!r}", text, flags=re.M)
+            return oscs_patch(text, {**patch, **self._rested(effect)})
+        for param, v in self._rested(effect).items():
+            text = re.sub(rf"^{param}=.*$", f"{param}={v!r}", text, flags=re.M)
         return text
+
+    def _rested(self, effect):
+        """{parameter ID: value} of the effect's parameters whose boxes move them at rest."""
+        out = {}
+        for (name, param), (lo, hi, stepped, law, stored, span, off) in self.fx_rest.items():
+            if name == effect and off:
+                v = min(hi, max(lo, law(min(span[1], max(span[0], stored + off)))))
+                out[param] = float(math.floor(v + 0.5) if stepped else v)
+        return out
 
     def _params(self, dst, box, opsw):
         """[(engine parameter, lo, hi)] a destination moves, or None."""
@@ -523,9 +534,9 @@ class Part:
                                      node=effects[effect][0], param=param))
                     st.append({**pt[-1], "node": effects[effect][1]})
                 elif t[0] == "send":
-                    _, kind, start, end, points = t
+                    _, kind, offsets = t
                     # an absolute target: its curve is the send law over the box's travel (a table of the level at each controller value)
-                    gains = [self._send_level(kind, start - 0.5 + (end - start) * q) for q in points]
+                    gains = [self._send_level(kind, d) for d in offsets]
                     lo, hi = min(gains), max(gains)
                     pt.append(target("sendLevel", lo, hi, base=self.send_base[kind], part=part_id, bus=kind,
                                      curve={"kind": "table", "points": [(g - lo) / (hi - lo) if hi > lo else 0.0 for g in gains]}))
