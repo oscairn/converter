@@ -719,6 +719,72 @@ class InThePerformance(unittest.TestCase):
         self.assertEqual(len(sw), 1)
         self.assertAlmostEqual(sw[0]["level"], send["level"] * doc["parts"][0]["level"])
 
+    def drum(self, keys, scene=None, boxed=False, **p):
+        """(levels of a Drum Part's sends by bus name, the document, the report's items on the sends). `keys`: {key: (connection, reverb, variation)};
+        the other keys are off."""
+        part = fx.part(1, "Kit")
+        for i in range(73):
+            connection, reverb, variation = keys.get(i, (0, 90, 0))
+            fx.set_values(part, ("keys", i), "drum.key", _={"Drum Key Switch": int(i in keys), "Drum Key Connection Switch": connection,
+                                                            "Drum Key Reverb Send Level": reverb, "Drum Key Variation Send Level": variation})
+        fx.set_values(part, ("p2",), "part.p2", _={"Reverb Send": p.get("reverb", 127), "Variation Send": p.get("variation", 127)})
+        fx.set_values(part, ("p3",), "part.p3", _={"Insertion to Reverb Send Level": p.get("ins_reverb", 0),
+                                                   "Insertion to Variation Send Level": p.get("ins_variation", 0)})
+        if boxed:
+            fx.set_values(part, ("ctrlbox", 0), "part.ctrlbox", _={"Controller Set Switch": 1, "Controller Set Source": 8,
+                                                                   "Controller Set Destination": 50, "Controller Set Ratio": 128 + 32})
+        perf = fx.performance(part)
+        fx.set_values(perf["common"], ("reverb",), "common.reverb", _={"Reverb Type": effects.REVERB_01_21})
+        fx.set_values(perf["common"], ("variation",), "common.variation", _={"Variation Type": effects.CROSS_DELAY})
+        if scene is not None:
+            fx.set_values(part, ("scenes", 0), "part.scene", _={"Reverb Send": scene, "Variation Send": 0})
+            fx.set_values(perf, ("common", "scenes", 0, "s1"), "common.scene1", _={"Scene Mixing Memorize Switch": 1})
+        rep, doc, _, _ = self.convert(perf)
+        names = {b["id"]: n for n, b in self.buses(doc).items()}
+        return {names[s["bus"]]: s["level"] for s in doc["parts"][0]["sends"]}, doc, [i for i in rep.parts[0]["items"] if "Send" in i["param"]]
+
+    def test_a_drum_keys_send_multiplies_the_parts(self):
+        # measured: Part 127 with the key at 64 plays as Part 64 with the key at 127, whatever the insertion's send is; a key at 0 sends nothing
+        g = effects.send_gain
+        for part, key in ((127, 64), (64, 127), (100, 90)):
+            sends, _, items = self.drum({0: (0, key, 0), 5: (0, key, 0)}, reverb=part, ins_reverb=127)
+            self.assertEqual((set(sends), items), ({"Reverb"}, []))  # the keys' Variation sends are 0
+            self.assertAlmostEqual(sends["Reverb"], g(part) * g(key))
+
+    def test_a_key_through_an_insertion_takes_the_insertions_send(self):
+        # measured: the key's own send does nothing there, for insertion A and B and with the insertion switched off
+        g = effects.send_gain
+        for connection in (1, 2):
+            sends, _, _ = self.drum({0: (connection, 0, 127)}, reverb=64, ins_reverb=64)
+            self.assertEqual(set(sends), {"Reverb"})
+            self.assertAlmostEqual(sends["Reverb"], g(64) * g(64))
+        self.assertAlmostEqual(self.drum({0: (1, 0, 0)}, ins_variation=64)[0]["Variation"], g(64))
+
+    def test_keys_that_differ_send_their_mean_and_are_reported(self):
+        g = effects.send_gain
+        sends, _, items = self.drum({0: (0, 0, 0), 1: (0, 127, 0), 2: (1, 127, 0)}, ins_reverb=64)
+        self.assertAlmostEqual(sends["Reverb"], (0 + 1 + g(64)) / 3)
+        self.assertEqual([(i["status"], i["param"]) for i in items], [("approximated", "Drum Key Reverb Send Level")])
+
+    def test_drum_sends_in_scenes_and_under_a_box(self):
+        g = effects.send_gain
+        _, doc, _ = self.drum({0: (0, 64, 0)}, scene=100)
+        (send,) = doc["scenes"][0]["parts"][0]["sends"]
+        self.assertAlmostEqual(send["level"], g(100) * g(64))
+        _, doc, _ = self.drum({0: (0, 64, 0)}, boxed=True, reverb=0)
+        (target,) = [t for c in doc["controls"] for t in c["targets"] if t["kind"] == "sendLevel"]
+        self.assertAlmostEqual(target["end"], g(63.5) * g(64))  # half the send's range at the top of the box, under the key's 64
+
+    def test_other_parts_do_not_take_the_insertion_send(self):
+        p = fx.part(2, "Lead")
+        fx.set_values(p, ("p2",), "part.p2", _={"Reverb Send": 100})
+        fx.set_values(p, ("p3",), "part.p3", _={"Insertion to Reverb Send Level": 50})
+        perf = fx.performance(p)
+        fx.set_values(perf["common"], ("reverb",), "common.reverb", _={"Reverb Type": effects.REVERB_01_21})
+        rep, doc, _, _ = self.convert(perf)
+        self.assertAlmostEqual(doc["parts"][0]["sends"][0]["level"], effects.send_gain(100))
+        self.assertFalse([i for i in rep.parts[0]["items"] if "Insertion to" in i["param"]])
+
     def variation_to_reverb(self, send, returned=127, pan=64, scenes=(), **types):
         """(the Variation bus, the Reverb bus, the document, the report's items on the send) at a Send Variation To Reverb."""
         perf = fx.performance(fx.part(2, "Lead"))

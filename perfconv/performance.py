@@ -241,20 +241,31 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
         dry, pan_value = p2["Dry Level"], p2["Pan"]
         level_of = lambda v: levels.part_level(v, dry, pan_value, c2.peek("Performance Volume"))[0]  # noqa: E731
         level, pan = levels.part_level(p2["Volume"], dry, pan_value, c2.peek("Performance Volume"))
-        sends, send_raw = [], {}
+        sends, send_raw, shares = [], {}, {}
         if fx:  # Oscairn's sends are after the part's fader, which holds its Dry Level and pan
             dry_pan = levels.part_level(127, dry, pan_value)[0]
             for kind, key in (("reverb", "Reverb Send"), ("variation", "Variation Send")):
-                send_raw[kind] = (0, dry_pan or 1.0)
+                insertion = f"Insertion to {kind.capitalize()} Send Level"
+                shares[kind], mean = effects.key_share(p, kind)
+                send_raw[kind] = (0, dry_pan or 1.0, shares[kind])
+                if p["engine"] != 1 or not fx[kind]:
+                    p3.skip(insertion)  # a Drum Part's only
                 if not fx[kind] or not fx[kind][1]:
                     p2.drop(key, f"the {kind.capitalize()} is off" if not fx[kind] else
                             f"the {kind.capitalize()} type is not built yet")
-                elif p2[key] and not dry_pan:
+                    p3.drop(insertion, f"the {kind.capitalize()} type is not built yet")
+                    continue
+                p3.skip(insertion)
+                gain = effects.send_gain(p2[key]) * shares[kind]
+                if p2.peek(key) and not dry_pan:
                     add(sec, DROPPED, "part.p2", key, "at Dry Level 0 Oscairn's send after the fader is silent", p2.peek(key))
-                elif p2.peek(key):
-                    send_raw[kind] = (p2.peek(key), dry_pan)  # the boxes on the send move the raw value, then the law applies
-                    if effects.send_gain(p2.peek(key)):
-                        sends.append((kind, effects.send_gain(p2.peek(key)) / dry_pan))
+                elif dry_pan:
+                    send_raw[kind] = (p2.peek(key), dry_pan, shares[kind])  # the boxes on the send move the raw value, then the law applies
+                    if gain:
+                        sends.append((kind, gain / dry_pan))
+                    if gain and mean:
+                        add(sec, APPROXIMATED, "drum.key", f"Drum Key {kind.capitalize()} Send Level", "Oscairn has one send a Part: "
+                            "the mean of its keys' sends", round(gain, 3))
         if not levels.measured_dry_level(p2.peek("Dry Level")):
             add(sec, APPROXIMATED, "part.p2", "Dry Level", "between its measured values (0, 64, 100, 127)", p2.peek("Dry Level"))
         shift = p3["Note Shift"] - 64 + perf_shift if p["engine"] != 2 else 0  # Octet holds Note Shift itself
@@ -530,7 +541,7 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
         part_sends[part_id] = sends
         scene_parts.append({"id": part_id, "sec": sec, "scenes": p["scenes"], "offset": boxes.volume - p2.peek("Volume"),
                             "arp": chain[0] if arp_part else None, "arp_switch": p1.peek("Part Arp Switch"),
-                            "own": own_offsets, "sampler": (key, pcm_sound["part"]) if plugin_id == pcm.PLUGIN_ID and pcm._v0_11(pcm_version) else None,
+                            "shares": shares, "own": own_offsets, "sampler": (key, pcm_sound["part"]) if plugin_id == pcm.PLUGIN_ID and pcm._v0_11(pcm_version) else None,
                             "keyboard": keyboard,
                             "zones": functools.partial(_scene_zones, velocities, bool(arp_part and plugin_id),
                                                        p["engine"] != 2, perf_shift)})

@@ -353,7 +353,8 @@ def convert_drum(keys, section, waves):
             g["group_volume"] = grid_db(level)  # adds to a key bank's own volume
         # the element velocity law, measured on elements (the fork's plan: drum keys "as for elements")
         g["amp_veltrack"], g["oscairn_amp_velsens"] = 0, b["Level Velocity Sensitivity"] - 64
-        b.drop("Drum Key Reverb Send Level", "per-key sends are not converted yet")
+        for key in ("Drum Key Reverb Send Level", "Drum Key Variation Send Level"):
+            b.skip(key)  # in the Part's send (effects.key_share)
         b.drop("Key Assign Mode", "per-key single/multi assign is not converted yet")
         b.finish(ELEMENT_TODO)
         rs = []
