@@ -1799,3 +1799,158 @@ class ReverbsWithoutAMode(unittest.TestCase):
         self.assertIn("matched by levels, decay and pitch only", notes("Reverb", effects.SHIMMER_REVERB))
         self.assertIn("a sample off", notes("Insertion", effects.REVERSE_REVERB))
         self.assertNotIn("a sample off", notes("Insertion", effects.REVERSE_REVERB, [(1, 0)]))
+
+
+class FlangersAndPhasers(unittest.TestCase):
+    """The flangers and phasers from effects >= 0.6.0 (oscairn/effects#72)."""
+
+    convert, insertion, bus = TypesWithoutAMode.convert, TypesWithoutAMode.insertion, TypesWithoutAMode.bus
+    EQ = [22, 64, 48, 70]  # parameters 6-9: 250 Hz, 0 dB, 5 kHz, +6 dB
+    # type: (raw, parameter set, Type, model, values, node name)
+    CASES = {
+        effects.VCM_FLANGER: ([86, 65, 74, 50, 1, 90, 64], 6, 3, "vcm-flanger", [0.4, 65, 74, 50, 2, 90, 64], "VCM Flanger"),
+        effects.CLASSIC_FLANGER: ([26, 34, 1, 24, 151, *EQ, 40, 38, 60, 7, 15, 9, 3], 7, 3, "classic-flanger",
+                                  [26 * 16 * 44100 / 2 ** 24, 34, 1, 157.5, 0.65, 51, 0.9, 3, 250, 0, 5000, 6, 1600, -4, 0.7, -24], "Classic Flanger"),
+        effects.TEMPO_FLANGER: ([17, 77, 60, 47, 0, *EQ, 40, 38, 60, 7, 107], 8, 3, "tempo-flanger",
+                                [17, 77, 129, 4.7, -4, 250, 0, 5000, 6, 1600, -4, 0.7, -24], "Tempo Flanger"),
+        effects.VCM_PHASER_STEREO: ([25, 55, 89, 106, 3, 0, 52, 127], 9, 4, "vcm-phaser-stereo", [0.166, 55, 89, 106, 3, 1, 52, 127],
+                                    "VCM Phaser Stereo"),
+        effects.VCM_PHASER_MONO: ([45, 40, 45, 79, 5, 2, 38], 10, 4, "vcm-phaser-mono", [0.237, 40, 45, 79, 5, 3, 38], "VCM Phaser Mono"),
+    }
+
+    def node(self, doc, role):
+        return next((n for n in doc["nodes"] if n.get("role") == role), None)
+
+    def test_each_insertion_is_its_type_and_model_at_060(self):
+        item_type = "org.oscairn.effects.chorus-model"
+        for t, (raw, pset, type_, model, values, name) in self.CASES.items():
+            with self.subTest(name):
+                rep, doc, states, sounds = self.convert(self.insertion(t, raw))
+                node = self.node(doc, "insertion-a")
+                self.assertEqual((node["plugin"]["id"], node["name"]), (effects.CHORUS, name))
+                state = states[node["key"]].state
+                version, params = oscs(state)
+                self.assertEqual((version, set(params)), (2, {2, *(pset << 8 | i for i in range(len(values)))}))  # no legacy Mode (1)
+                self.assertEqual(params[2], type_)
+                for i, v in enumerate(values):
+                    self.assertAlmostEqual(params[pset << 8 | i], v, msg=f"parameter {pset << 8 | i}")
+                model, sha = f"org.oscairn.chorus.yamaha-{model}", effects.TYPE_MODELS[t][-1]
+                self.assertRegex(sha, r"^[0-9a-f]{64}$")
+                self.assertEqual(effects.decode_mode_model_body(effects.decode_oscs_body(state)), (type_, model, sha))
+                self.assertEqual(node["itemChoices"], [{"picker": "model", "value": type_, "type": item_type, "id": model, "sha256": sha}])
+                self.assertEqual(node["assets"], [oscairn.model_asset(item_type, model, sha)])
+                self.assertEqual(sounds[0][0]["dependencies"]["items"], [{"type": item_type, "id": model, "sha256": sha}])
+                self.assertFalse([i for i in rep.parts[0]["items"] if i["block"].startswith("part.ins")])
+
+    def test_before_060_they_stay_not_built(self):
+        for t, (raw, _, _, model, _, name) in self.CASES.items():
+            for version in (None, "0.4.5", "0.5.1", "0.5.9"):
+                for perf, role in ((self.insertion(t, raw, box=1), "insertion-a"), (self.bus("Variation", t, raw), "variation")):
+                    with self.subTest(name, version=version, role=role):
+                        rep, doc, _, _ = self.convert(perf, version)
+                        self.assertIsNone(self.node(doc, role))
+                        self.assertNotIn(f"org.oscairn.chorus.yamaha-{model}", [i["id"] for i in doc["dependencies"].get("items", [])])
+                        self.assertFalse([c for c in doc["controls"] if c["targets"]])
+                        self.assertTrue(any(i["note"].startswith(f"type {effects.type_name(t)} is not built in the effects plugins yet")
+                                            for i in rep.items + rep.parts[0]["items"]))
+
+    def test_a_060_package_beside_an_older_chorus_does_not_open_them(self):
+        class Mixed(performance.Plugins):
+            def package_version(self, plugin_id):
+                return "0.5.2" if plugin_id == effects.CHORUS else "0.6.0"
+        for t, (raw, *_) in self.CASES.items():
+            _, (doc, _), _, _ = performance.convert(pfm.write(self.insertion(t, raw)), "x.pfm", Waves(None, None, []), Mixed(), None, None)
+            self.assertIsNone(self.node(doc, "insertion-a"))
+
+    def test_the_other_flangers_and_phasers_stay_not_built_at_060(self):
+        for t in (0x04 * 128 + 0x08, 0x04 * 128 + 0x30, 0x05 * 128 + 0x18, 0x05 * 128 + 0x20, 0x05 * 128 + 0x30):  # Tempo Phaser is 05 20
+            rep, doc, _, _ = self.convert(self.insertion(t, [5, 0, 0, 64]))
+            self.assertIsNone(self.node(doc, "insertion-a"))
+            self.assertTrue(any(f"type {effects.type_name(t)} is not built" in i["note"] for i in rep.parts[0]["items"]))
+
+    def test_law_ends(self):
+        def law(t, raw):
+            return effects.BUILT[t][3](raw + [0] * (16 - len(raw)))
+        self.assertEqual([len(x) for x in (effects.CLASSIC_FLANGER_MS, effects.VCM_FLANGER_HZ, effects.VCM_PHASER_HZ)], [140, 236, 253])
+        for x in (effects.CLASSIC_FLANGER_MS, effects.VCM_FLANGER_HZ, effects.VCM_PHASER_HZ):
+            self.assertEqual(list(x), sorted(set(x)))
+        self.assertEqual(law(effects.VCM_FLANGER, [0] * 7), ([0.04, 0, 0, 0, 1, 0, 0], []))
+        self.assertEqual(law(effects.VCM_FLANGER, [235, 127, 127, 127, 2, 127, 127]), ([10, 127, 127, 127, 3, 127, 127], []))
+        self.assertEqual(law(effects.VCM_PHASER_STEREO, [0] * 8), ([0.1, 0, 0, 0, 0, 1, 0, 0], []))
+        self.assertEqual(law(effects.VCM_PHASER_STEREO, [252, 127, 127, 127, 3, 1, 127, 127]), ([10, 127, 127, 127, 3, 2, 127, 127], []))
+        self.assertEqual(law(effects.VCM_PHASER_MONO, [252, 127, 127, 127, 5, 2, 127]), ([10, 127, 127, 127, 5, 3, 127], []))
+        lo, hi = [4, 52, 28, 52, 1, 14, 52, 1], [40, 76, 58, 76, 127, 54, 76, 120]
+        eq = ([32, -12, 500, -12, 100, -12, 0.1, -63], [2000, 12, 16000, 12, 10000, 12, 12, 63])
+        self.assertEqual(law(effects.CLASSIC_FLANGER, [0, 0, 0, 0, 0, *lo, 0, 1, 0]), ([0, 0, 0, -180, 0.09, -100, 0.1, 0, *eq[0]], []))
+        top = law(effects.CLASSIC_FLANGER, [127, 127, 2, 139, 200, *hi, 16, 10, 10])
+        self.assertEqual(top, ([top[0][0], 127, 2, 180, 36.21, 100, 1, 10, *eq[1]], []))
+        self.assertAlmostEqual(top[0][0], 39.70, places=2)
+        self.assertEqual(law(effects.TEMPO_FLANGER, [5, 0, 1, 0, 0, *lo, 4]), ([5, 0, -180, 0, -63, *eq[0]], []))
+        self.assertEqual(law(effects.TEMPO_FLANGER, [29, 127, 127, 127, 0, *hi, 124]), ([29, 127, 180, 50, 63, *eq[1]], []))
+
+    def test_boxes_move_the_insertions(self):
+        # Assignable Knob 1 at the top, +32: half the parameter's values
+        for t, n, pid, want in ((effects.VCM_FLANGER, 1, 1536, effects.VCM_FLANGER_HZ[86 + 118]), (effects.VCM_FLANGER, 7, 1542, 127),
+                                (effects.CLASSIC_FLANGER, 4, 1796, effects.CLASSIC_FLANGER_MS[24 + 70]), (effects.TEMPO_FLANGER, 3, 2052, 59),
+                                (effects.VCM_PHASER_STEREO, 2, 2305, 119), (effects.VCM_PHASER_MONO, 1, 2560, effects.VCM_PHASER_HZ[45 + 126])):
+            with self.subTest(t=effects.type_name(t), n=n):
+                _, doc, states, _ = self.convert(self.insertion(t, self.CASES[t][0], box=n, knob=1023))
+                (target,) = [c for c in doc["controls"] if c["name"] == "Assign 1"][0]["targets"]
+                self.assertEqual(target["param"], pid)
+                self.assertAlmostEqual(oscs(states[target["node"]].state)[1][pid], want)
+        for t, (raw, pset, _, _, values, _) in self.CASES.items():
+            raw = raw + [0] * (16 - len(raw))
+            moved = {effects.plugin_param(t, n, raw)[0] for n in effects.RAW_RANGES[t] if (t, n) != (effects.TEMPO_FLANGER, 5)}
+            self.assertEqual(moved, set(range(len(values))))  # each parameter moves its own, whose range is known
+            self.assertLessEqual({pset << 8 | i for i in moved}, set(effects.PARAMS[effects.CHORUS]))
+        rep, _, _, _ = self.convert(self.insertion(effects.TEMPO_FLANGER, self.CASES[effects.TEMPO_FLANGER][0], box=5))
+        self.assertIn("Insertion Effect A Parameter 5: the Tempo Flanger plugin has no parameter for it", [i["note"] for i in rep.parts[0]["items"]])
+
+    def test_variation_and_master_effect(self):
+        for t, (raw, pset, _, model, values, name) in self.CASES.items():
+            with self.subTest(name):
+                mix = {effects.VCM_FLANGER: 7, effects.CLASSIC_FLANGER: 10, effects.TEMPO_FLANGER: 10}.get(t)
+                stored = [0 if n == mix else v for n, v in enumerate(raw, 1)]  # as nearly every factory one is stored
+                rep, doc, states, _ = self.convert(self.bus("Variation", t, stored))
+                state = states[self.node(doc, "variation")["key"]].state
+                self.assertEqual(effects.decode_mode_model_body(effects.decode_oscs_body(state))[1], f"org.oscairn.chorus.yamaha-{model}")
+                if mix:  # wet only
+                    self.assertEqual(oscs(state)[1][pset << 8 | len(values) - 1], 127 if t == effects.VCM_FLANGER else 63)
+                self.assertTrue(any(f"{name} is measured as an insertion only, not as the Variation" in i["note"] for i in rep.items))
+                rep, doc, _, _ = self.convert(self.bus("Master Effect", t, raw))
+                self.assertIsNone(self.node(doc, "master-effect"))
+                self.assertTrue(any(f"{name}: the type has no Master Effect use" in i["note"] for i in rep.items))
+
+    def test_what_the_models_lack_is_reported(self):
+        def notes(t, change=()):
+            raw = list(self.CASES[t][0])
+            for n, v in change:
+                raw[n - 1] = v
+            return " | ".join(i["note"] for i in self.convert(self.insertion(t, raw))[0].parts[0]["items"] if i["status"] == "approximated")
+        self.assertIn("random wave", notes(effects.CLASSIC_FLANGER, [(3, 2)]))
+        self.assertIn("LFO runs free", notes(effects.TEMPO_FLANGER, [(5, 1)]))
+        for change, reported in ((((4, 114),), True), (((4, 113),), False), (((4, 127), (2, 0), (3, 80)), False), (((4, 127), (2, 0), (3, 81)), True)):
+            self.assertEqual("just below ringing" in notes(effects.VCM_FLANGER, change), reported, change)
+
+
+class UnusedSlots(unittest.TestCase):
+    """Boxes on the slots SPX Hall and VCM EQ 501 do not use (oscairn/effects#24): dropped, and nothing is lost."""
+
+    def test_a_box_on_an_unused_slot_is_not_an_audible_loss(self):
+        import importlib.util
+        path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools", "coverage_report.py")
+        spec = importlib.util.spec_from_file_location("coverage_report", path)
+        report = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(report)
+        hall, eq = effects.REVERB_01_02, effects.VCM_EQ_501
+        raw = {hall: [20, 10, 5, 4, 49, 0, 0, 0, 0, 64, 5, 3, 64, 8, 70, 0], eq: [40, 180, 0, 49, 180, 30, 84, 180, 30, 100, 180, 100, 180, 180, 0, 0]}
+        unused = {(hall, n) for n in range(6, 10)} | {(eq, 15), (eq, 16)}
+        for version in (None, "0.5.1", "0.6.0"):
+            for t, n in sorted(unused | {(hall, 15)}):  # SPX Hall 15, Feedback Level, is a real one the plugin lacks
+                with self.subTest(t=effects.type_name(t), n=n, version=version):
+                    rep, doc, _, _ = TypesWithoutAMode().convert(TypesWithoutAMode().insertion(t, raw[t], box=n), version)
+                    self.assertFalse([c for c in doc["controls"] if c["targets"]])
+                    (item,) = [i for i in rep.parts[0]["items"] if i["block"].startswith("part.ctrlbox") and i["status"] == "dropped"]
+                    ((kind, label, _),) = report.gaps({"items": [], "parts": [{"engine": "AWM2", "items": [item]}]})
+                    self.assertEqual("unused by this type" in item["note"], (t, n) in unused)
+                    self.assertEqual((kind, report.audible(kind, label)[0]), ("controller", "no" if (t, n) in unused else "yes"))
