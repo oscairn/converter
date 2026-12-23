@@ -379,7 +379,7 @@ class Choice(Base):
         self.assertEqual(doc["dependencies"], {"items": [{"type": pcm.MODEL_ITEM_TYPE, "id": pcm.MODEL_AWM2, "sha256": pcm.MODEL_AWM2_SHA256}]})
         self.assertEqual([re.fullmatch(r"(Items/org\.oscairn\.sample-types\.sample/[0-9a-f]{64}\.osp|Items/org\.oscairn\.sample-types\.waveform/[0-9a-f]{64}\.owf)", a) is not None for a in assets], [True] * 3)
         self.assertEqual([a.rsplit("/", 1)[0] for a in assets], ["Items/org.oscairn.sample-types.sample", "Items/org.oscairn.sample-types.sample", "Items/org.oscairn.sample-types.waveform"])
-        self.assertEqual(node["plugin"]["version"], "0.12.1")
+        self.assertEqual(node["plugin"]["version"], "0.13.0")
 
     def test_too_many_layers_on_a_note_drop_elements_until_the_engine_takes_the_sound(self):
         p = fx.part(0, "Keys", elements=12)
