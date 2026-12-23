@@ -3010,6 +3010,198 @@ class AmplifiersAndDistortionsFrom070(unittest.TestCase):
                 self.assertEqual(list(self.said(t, change)), [f"Insertion-A Parameter {n}" for n in params])
 
 
+class RingModulatorsAndSpiralsFrom070(unittest.TestCase):
+    """The ring modulators, Auto Synth, the Spiralizers, Control Flanger and Control Phaser: effects >= 0.7.0 (oscairn/effects#90)."""
+
+    insertion, bus = TypesWithoutAMode.insertion, TypesWithoutAMode.bus
+    node, said, assertValues = TypesFrom061.node, TypesFrom061.said, TypesFrom061.assertValues
+    TREM, CHOR = (effects.TREMOLO_ROTARY, "org.oscairn.effects.tremolo-model", "tremolo"), (effects.CHORUS, "org.oscairn.effects.chorus-model", "model")
+    # type: (raw, (plugin, item type, picker), parameter set, Type, model, model hash, values, node name)
+    CASES = {
+        effects.RING_MODULATOR: ([64, 0, 1, 40, 24, 21, 52, 0, 0, 100, 0, 79, 28, 70, 46, 60], TREM, 4, 3, "org.oscairn.tremolo.yamaha-ring-modulator",
+                                 "cb80b92385024430f8dd4fe8b2d821df9bd8bb72c0b55c0e3f754e8f91e49863",
+                                 [-18.46905, 1, 40, 1.00937, 225, 8000, 500, 6, 4000, -4, 36], "Ring Modulator"),
+        effects.DYNAMIC_RING_MODULATOR: ([0, 21, 52, 13, 60, 24, 1, 34, 10, 100, 0, 0, 28, 70, 46, 60], TREM, 5, 4,
+                                         "org.oscairn.tremolo.yamaha-dynamic-ring-modulator",
+                                         "6e218af59abc5df80eb25bf90d4c99986d78d760fd600561ea7f3ddaf73e245f",
+                                         [0, 10, 225, 8000, 20, 282, 24, 1, 34, 500, 6, 4000, -4, 36], "Dynamic Ring Modulator"),
+        effects.CS_RING_MODULATOR: ([43, 60, 200, 512, 80, 75, 20, 0, 100, 0, 1, 0, 1, 0, 0, 0], TREM, 6, 5,
+                                    "org.oscairn.tremolo.yamaha-cs-ring-modulator",
+                                    "60b902b4b507d7e6c93e23ff697397b4976f303370579527d5006b7363e03c89",
+                                    [43, 60, 0, 20, 80, 50, -60, 0, 1, 1, 0, 1], "CS Ring Modulator"),
+        effects.AUTO_SYNTH: ([86, 2, 87, 81, 9, 38, 1800, 100, 64, 84, 114, 60, 127, 3, 50, 1], TREM, 7, 6, "org.oscairn.tremolo.yamaha-auto-synth",
+                             "dc2a241261c1f9db3362e16de095bef18039e83c7958adb3490a2b6042143c79",
+                             [86, 2, 87, 17, 56, 1600, 180, 100, 64, 84, 50, -4, 127, 3, 50, 1], "Auto Synth"),
+        effects.SPIRALIZER_P: ([104, 60, 120, 1, 6, 2, 1, 12, 14, 41, 0, 0, 0, 0, 0, 1], TREM, 8, 7, "org.oscairn.tremolo.yamaha-spiralizer-p",
+                               "7329f95fb254e13a62fa9300291d7011db422202d6f292823ac1629240584e94",
+                               [-1.00937, 60, 120, 1, 7, 2, 1, 12, 14, -23], "Spiralizer P"),
+        effects.TEMPO_SPIRALIZER_P: ([17, 67, 110, 2, 0, 1, 0, 48, 3, 100, 0, 0, 0, 0, 1, 1], TREM, 9, 7,
+                                     "org.oscairn.tremolo.yamaha-tempo-spiralizer-p",
+                                     "0d6dca6b0d053e5cb91008d516172bc2fe7a9192b17573ed7310f0ee16186b6e",
+                                     [17, 67, 110, 2, 1, 1, 0, 48, 3, 36, 1], "Tempo Spiralizer P"),
+        effects.SPIRALIZER_F: ([152, 84, 52, 0, 11, 0, 0, 1, 8, 64, 0, 0, 0, 0, 0, 1], TREM, 8, 8, "org.oscairn.tremolo.yamaha-spiralizer-f",
+                               "2cca1ad76ac4aa354c6f0970323483706230a14195407484842cd00ef2a3948b",
+                               [1.00937, 84, 52, 0, 12, 0, 0, 1, 8, 0], "Spiralizer F"),
+        effects.TEMPO_SPIRALIZER_F: ([2, 69, 120, 2, 4, 0, 1, 27, 0, 1, 0, 0, 0, 0, 0, 1], TREM, 9, 8,
+                                     "org.oscairn.tremolo.yamaha-tempo-spiralizer-f",
+                                     "41823a0a3f3c7ab0b7607697bd59e6ee7ab92196cd74cdfc11f811dcf2f36c49",
+                                     [2, 69, 120, 2, 5, 0, 1, 27, 0, -63, 0], "Tempo Spiralizer F"),
+        effects.CONTROL_FLANGER: ([20, 10, 104, 96, 2, 30, 95, 0, 0, 0, 0, 0, 0, 0, 0, 0], CHOR, 19, 3, "org.oscairn.chorus.yamaha-control-flanger",
+                                  "4ddeffc826a10a0b78253adbf96ffc9a1af91f1c83d9ee0a1313708661f4adf0",
+                                  [20, 10, 104, 96, 3, 30, 95], "Control Flanger"),
+        effects.CONTROL_PHASER: ([64, 35, 78, 84, 1, 1, 18, 97, 0, 0, 0, 0, 0, 0, 0, 0], CHOR, 20, 4, "org.oscairn.chorus.yamaha-control-phaser",
+                                 "4e966a018f40750d29d34991cfa16c2ef6dafb7baee7402f752c66650e6b2fb8",
+                                 [64, 35, 78, 84, 1, 2, 18, 97], "Control Phaser"),
+    }
+    NO_MASTER = (effects.DYNAMIC_RING_MODULATOR, effects.AUTO_SYNTH, effects.CONTROL_FLANGER, effects.CONTROL_PHASER)
+    AS_STORED = (effects.CS_RING_MODULATOR, effects.AUTO_SYNTH, effects.CONTROL_PHASER)  # on the Variation; the others are wet only there
+    # the parameters read without a target: the side-chain levels and the Spiral Switch
+    LACKS = {effects.RING_MODULATOR: 12, effects.DYNAMIC_RING_MODULATOR: 12, **{t: 16 for t in effects.SPIRALIZERS}}
+
+    def convert(self, perf, version="0.7.0"):
+        return TypesWithoutAMode.convert(self, perf, version)
+
+    def test_type_numbers(self):
+        self.assertEqual([effects.type_name(t) for t in self.CASES],
+                         ["0C 00", "0C 10", "0C 08", "0C 30", "0C 38", "0C 39", "0C 3A", "0C 3B", "04 08", "05 18"])
+        self.assertLessEqual(set(self.CASES), set(effects.TYPES_070))
+
+    def test_each_insertion_is_its_type_and_model_at_070(self):
+        for t, (raw, (plugin, item_type, picker), pset, type_, model, sha, values, name) in self.CASES.items():
+            for version in ("0.7.0", "0.7.1", "0.10.0", "1.0.0"):
+                with self.subTest(name, version=version):
+                    _, doc, states, sounds = self.convert(self.insertion(t, raw), version)
+                    node = self.node(doc)
+                    self.assertEqual((node["plugin"]["id"], node["name"]), (plugin, name))
+                    state = states[node["key"]].state
+                    self.assertValues(oscs(state)[1], pset, type_, values)
+                    self.assertEqual(effects.decode_mode_model_body(effects.decode_oscs_body(state)), (type_, model, sha))
+                    item = {"type": item_type, "id": model, "sha256": sha}
+                    self.assertEqual(node["itemChoices"], [{"picker": picker, "value": type_, **item}])
+                    self.assertEqual(node["assets"], [oscairn.model_asset(item_type, model, sha)])
+                    self.assertIn(item, doc["dependencies"]["items"])
+                    self.assertEqual(sounds[0][0]["dependencies"]["items"], [item])
+            self.assertEqual(self.said(t), {})
+
+    def test_before_070_they_stay_not_built(self):
+        for t, (raw, _, _, _, model, _, _, name) in self.CASES.items():
+            for version in (None, "0.5.2", "0.6.0", "0.6.1", "0.6.99"):
+                for perf in (self.insertion(t, raw, box=1), self.bus("Variation", t, raw), self.bus("Master Effect", t, raw)):
+                    with self.subTest(name, version=version):
+                        rep, doc, _, _ = self.convert(perf, version)
+                        self.assertNotIn(name, [n["name"] for n in doc["nodes"]])
+                        self.assertNotIn(model, [i["id"] for i in doc["dependencies"].get("items", [])])
+                        self.assertFalse([c for c in doc["controls"] if c["targets"]])
+                        self.assertTrue(any(i["note"].startswith(f"type {effects.type_name(t)} is not built in the effects plugins yet")
+                                            for i in rep.items + rep.parts[0]["items"]))
+
+    def test_the_gate(self):
+        self.assertLessEqual(set(self.CASES), effects.type_models_enabled("0.7.0") - effects.type_models_enabled("0.6.99"))
+
+    def test_a_070_package_beside_an_older_plugin_does_not_open_them(self):
+        for t, (raw, (plugin, *_), *_) in self.CASES.items():
+            class Mixed(performance.Plugins):
+                def package_version(self, plugin_id, old=plugin):
+                    return "0.6.1" if plugin_id == old else "0.7.0"
+            _, (doc, _), _, _ = performance.convert(pfm.write(self.insertion(t, raw)), "x.pfm", Waves(None, None, []), Mixed(), None, None)
+            self.assertIsNone(self.node(doc))
+
+    def test_law_ends(self):
+        # the knobs' own ends lie inside the plugin's: 0.67 Hz and a little over 5 kHz with the fine knob's sixteen steps on top
+        inside = {(effects.RING_MODULATOR, 0): (-112.234, 57.458)}
+        for t, (_, (plugin, *_), pset, *_, values, name) in self.CASES.items():
+            for end in (0, 1):
+                raw = [effects.RAW_RANGES[t].get(n, (0, 0))[end] for n in range(1, 17)]
+                got, out = effects.BUILT[t][3](raw)
+                self.assertEqual((len(got), out), (len(values), []), name)
+                for i, v in enumerate(got):
+                    want = inside.get((t, i), effects.PARAMS[plugin][pset << 8 | i])[end]
+                    self.assertAlmostEqual(v, want, delta=1e-3 if (t, i) in inside else 1e-6 * max(1, abs(want)), msg=f"{name} {i}")
+
+    def test_values_outside_the_ranges_stay_in_the_plugins(self):
+        for t, (_, (plugin, *_), pset, *_, name) in self.CASES.items():
+            for v in (0, 127, 1000, 16383):
+                for i, x in enumerate(effects.BUILT[t][3]([v] * 16)[0]):
+                    low, high = effects.PARAMS[plugin][pset << 8 | i][:2]
+                    self.assertTrue(low <= x <= high, f"{name} {i}: {x} from {v}")
+
+    def test_the_ring_modulators_frequency(self):
+        # the steps of 44100 / 65536 Hz the reference's sine was measured at: {(coarse, fine): step}
+        measured = {(0, 0): 1, (1, 0): 2, (2, 0): 3, (8, 0): 9, (16, 0): 17, (32, 0): 38, (48, 0): 93, (64, 0): 225, (80, 0): 547, (96, 0): 1330,
+                    (101, 0): 1756, (106, 0): 2317, (112, 0): 3233, (120, 0): 5040, (127, 0): 7434, (0, 127): 17, (43, 71): 126,
+                    (64, 16): 265, (64, 32): 306, (64, 64): 387, (64, 96): 468, (64, 127): 547, (94, 58): 1968}
+        for (coarse, fine), step in measured.items():
+            semitones = effects.ring_modulator([coarse, fine] + [64] * 14)[0][0]
+            self.assertAlmostEqual(440 * 2 ** (semitones / 12) * 65536 / 44100, step, places=6, msg=(coarse, fine))
+        self.assertAlmostEqual(effects.ring_step(143), 18066, delta=1)
+        steps = [effects.ring_step(i) for i in range(144)]
+        self.assertEqual(steps, sorted(set(steps)))
+
+    def test_the_spirals_speed_goes_both_ways(self):
+        for v, hz in ((1, -39.7), (28, -9.76), (128, 0), (152, 1.01), (240, 17.5), (255, 39.7)):  # Table #60 as printed
+            self.assertAlmostEqual(effects.spiralizer(False)([v] + [1] * 15)[0][0], hz, delta=0.05)
+
+    def test_boxes_move_the_insertions(self):
+        # Assignable Knob 1 at the top, +32: half the parameter's values
+        for t, n, pid, want in ((effects.RING_MODULATOR, 4, 1026, 104), (effects.DYNAMIC_RING_MODULATOR, 1, 1280, 64),
+                                (effects.CS_RING_MODULATOR, 3, 1538, 100), (effects.AUTO_SYNTH, 8, 1799, 542),
+                                (effects.SPIRALIZER_P, 1, 2048, 11.43951), (effects.TEMPO_SPIRALIZER_P, 9, 2312, 10),
+                                (effects.SPIRALIZER_F, 1, 2048, 39.7), (effects.TEMPO_SPIRALIZER_F, 15, 2314, 1),
+                                (effects.CONTROL_FLANGER, 1, 4864, 84), (effects.CONTROL_PHASER, 5, 5124, 3)):
+            with self.subTest(t=effects.type_name(t), n=n):
+                _, doc, states, _ = self.convert(self.insertion(t, self.CASES[t][0], box=n, knob=1023))
+                (target,) = [c for c in doc["controls"] if c["name"] == "Assign 1"][0]["targets"]
+                self.assertEqual(target["param"], pid)
+                self.assertAlmostEqual(oscs(states[target["node"]].state)[1][pid], want, places=3)
+        for t, (raw, *_, values, name) in self.CASES.items():
+            lacks = self.LACKS.get(t)
+            moved = [effects.plugin_param(t, n, raw)[0] for n in effects.RAW_RANGES[t] if n != lacks]
+            # each parameter moves its own; the ring modulator's coarse and fine knobs move one
+            self.assertEqual(sorted(moved), sorted([*range(len(values)), *([0] if t == effects.RING_MODULATOR else [])]), name)
+            if lacks:
+                rep, _, _, _ = self.convert(self.insertion(t, raw, box=lacks))
+                self.assertIn(f"Insertion Effect A Parameter {lacks}: the {name} plugin has no parameter for it",
+                              [i["note"] for i in rep.parts[0]["items"]])
+
+    def test_variation_and_master_effect(self):
+        for t, (raw, _, pset, type_, model, _, values, name) in self.CASES.items():
+            with self.subTest(name):
+                stored, want = list(raw), list(values)
+                if t not in self.AS_STORED:  # a stored Dry/Wet of 0 plays wet only
+                    flanger = t == effects.CONTROL_FLANGER
+                    stored[6 if flanger else 9] = 0
+                    want[9 if t in effects.SPIRALIZERS else -1] = 127 if flanger else 63
+                rep, doc, states, _ = self.convert(self.bus("Variation", t, stored))
+                state = states[self.node(doc, "variation")["key"]].state
+                self.assertEqual(effects.decode_mode_model_body(effects.decode_oscs_body(state))[1], model)
+                self.assertValues(oscs(state)[1], pset, type_, want)
+                self.assertTrue(any(f"{name} is measured as an insertion only, not as the Variation" in i["note"] for i in rep.items))
+                rep, doc, states, _ = self.convert(self.bus("Master Effect", t, raw))
+                node = self.node(doc, "master-effect")
+                if t in self.NO_MASTER:
+                    self.assertIsNone(node)
+                    self.assertTrue(any(f"{name}: the type has no Master Effect use" in i["note"] for i in rep.items))
+                else:  # it keeps its Dry/Wet
+                    self.assertValues(oscs(states[node["key"]].state)[1], pset, type_, values)
+                    self.assertTrue(any(f"{name} is measured as an insertion only, not as the Master Effect" in i["note"] for i in rep.items))
+
+    def test_what_the_models_lack_is_reported(self):
+        ring, dynamic, cs, synth = effects.RING_MODULATOR, effects.DYNAMIC_RING_MODULATOR, effects.CS_RING_MODULATOR, effects.AUTO_SYNTH
+        phaser, flanger = effects.SPIRALIZER_P, effects.CONTROL_FLANGER
+        for t, change, params in (
+                (ring, {5: 127}, [5]), (ring, {5: 126}, []), (ring, {4: 0, 5: 127}, []), (dynamic, {1: 1}, [1]),
+                (cs, {3: 201}, [3]), (cs, {8: 1}, [8]), (synth, {2: 1}, [2]), (synth, {2: 1, 3: 0}, []),
+                (phaser, {1: 240}, [1]), (phaser, {1: 16}, [1]), (phaser, {1: 239}, []), (phaser, {1: 240, 3: 109}, []),
+                (effects.SPIRALIZER_F, {1: 240, 3: 127}, []), (flanger, {4: 127}, [4]), (flanger, {4: 126}, []),
+                *((t, {16: 0}, [16]) for t in effects.SPIRALIZERS)):
+            with self.subTest(effects.display_name(t), change=change):
+                self.assertEqual(list(self.said(t, change)), [f"Insertion-A Parameter {n}" for n in params])
+        for t, does, level in ((ring, "keeps its own oscillator", "Modulator"), (dynamic, "follows its own input", "Side Chain")):
+            (note,) = self.said(t, side_chain=3).values()
+            self.assertEqual(note, f"side-chain from Part 4: the tremolo & rotary plugin has no side-chain input yet, so it {does}; "
+                                   f"its {level} Input Level (parameter 12) has no target")
+
+
 class UnusedSlots(unittest.TestCase):
     """Boxes on the slots SPX Hall and VCM EQ 501 do not use (oscairn/effects#24): dropped, and nothing is lost."""
 
