@@ -354,8 +354,8 @@ class InThePart(unittest.TestCase):
             if t == effects.ROTARY_SPEAKER_2:
                 fn, read = effects.rotary_speaker_2, set(effects.RS2_ROTARY_BOX) | {4, 6, 7, 8}
             else:
-                _, _, read, fn = effects.built(t, type_models=True)
-            self.assertEqual(set(ranges), set(read) - (set(effects.AMP_OPTIONS) if t == effects.AMP_CHAIN else set()), hex(t))
+                _, _, read, fn = effects.built(t, effects.TYPE_MODELS)
+            self.assertEqual(set(ranges), set(read), hex(t))
             for n in ranges:
                 for v in ranges[n]:
                     fn([ranges.get(i, (0, 0))[0] if i != n else v for i in range(1, 25)][:18 if t == effects.ROTARY_SPEAKER_2 else max(16, *read)])
@@ -2788,6 +2788,226 @@ class FiltersAndWahsFrom070(unittest.TestCase):
         (note,) = self.said(dynamic, side_chain=3).values()
         self.assertEqual(note, "side-chain from Part 4: the EQ plugin has no side-chain input yet, so it follows its own input; "
                                "its Side Chain Input Level (parameter 12) has no target")
+
+
+class AmplifiersAndDistortionsFrom070(unittest.TestCase):
+    """Amp Simulator 2, Comp Distortion, U.S. High Gain, Multi FX, British Legend, Noisy, Digital Turntable, Bit Crusher, Wave Folder and
+    VCM Mini Booster: effects >= 0.7.0 (oscairn/effects#89), all the amp chain plugin's."""
+
+    insertion, bus = TypesWithoutAMode.insertion, TypesWithoutAMode.bus
+    node, said, assertValues = TypesFrom061.node, TypesFrom061.said, TypesFrom061.assertValues
+    ITEM = "org.oscairn.effects.amp-model"
+    # type: (raw, parameter set, Type, model, model hash, values, node name)
+    CASES = {
+        effects.AMP_SIMULATOR_2: ([90, 3, 50, 100, 0, 0, 0, 0, 0, 64, 0, 0, 0, 0, 0, 0], 17, 8, "org.oscairn.amp.yamaha-amp-simulator-2",
+                                  "783ddd95fa5abbf8a1f334e502d62e0b996a5e462ed60de986ce603ee33b8f20",
+                                  [70.86614, 3, 6300, 78, 0], "Amp Simulator 2"),
+        effects.COMP_DISTORTION: ([60, 20, 70, 52, 90, 0, 40, 60, 10, 100, 30, 8, 9, 100, 4, 0], 11, 10, "org.oscairn.amp.yamaha-comp-distortion",
+                                  "27206e56db8dd362e9e2acb37f4ce17a2482ceaebf0b5735baea357712e0dbe4",
+                                  [47.24409, 30, -27, 5.0, 9, 100, 200, 6, 2000, -4, 1, 8000, 70.86614, 36], "Comp Distortion"),
+        effects.US_HIGH_GAIN: ([1, 15, 0, 60, 45, 40, 70, 50, 84, 0, 8, 1, 1, 0, 0, 0], 18, 6, "org.oscairn.amp.yamaha-us-high-gain",
+                               "35e7816a7cb65fa26fbe3ed85d80f28b970f8604273b2043a9fef33284d5a589",
+                               [1, 1.5, 6, 4.5, 4, 7, 5, 8, 1, 1, 84], "U.S. High Gain"),
+        effects.AMP_CHAIN: ([20, 1, 64, 4, 18, 3, 15, 50, 109, 0, 5, 64, 2, 10, 40, 48], 19, 0, "org.oscairn.amp.yamaha-multi-fx-full",
+                            "f36d7207199f1aa8d0c4130a6cb5b685f3c9a291cf602e6ee0966ad6c5e9d66f",
+                            [2, 1, 50.3937, 2, 1.009, 4, 1.8, 3, 1.5, 5, 5, 7, 40, 48, 109], "Multi FX"),
+        effects.BRITISH_LEGEND: ([1, 60, 0, 60, 45, 40, 70, 50, 84, 0, 8, 1, 1, 0, 0, 0], 7, 6, "org.oscairn.amp.yamaha-british-legend",
+                                 "847f32f45c5d833cfdea8b6534e6f49347f60d9e73467475ff1482a3a7c2f6fc",
+                                 [0, 6, 0, 6, 4.5, 4, 7, 5, 8, 1, 1, 84], "British Legend"),
+        effects.NOISY: ([5, 20, 80, 60, 100, 64, 30, 52, 15, 100, 40, 60, 10, 0, 0, 0], 14, 13, "org.oscairn.amp.yamaha-noisy",
+                        "8742afb1b9dfc69e64c50de646048445010c621514cf1a3887785d2ab4c4319d",
+                        [78.74016, 2000, -4, 1, 8000, 1.5, 6.72914, 5, 16, -4, 2.69166, 23.62205, 36], "Noisy"),
+        effects.DIGITAL_TURNTABLE: ([2, 0, 3, 20, 64, 10, 46, 12, 50, 0, 120, 58, 0, 0, 0, 0], 15, 14, "org.oscairn.amp.yamaha-digital-turntable",
+                                    "b6e394965f086fc8192b9ecfbbd26eac7d3cb6d98f39db8980323c696c92f336",
+                                    [2, 0, 3, 0.84114, 50.3937, 7.87402, 4000, 1.2, 39.37008, 94.48819, 16000], "Digital Turntable"),
+        effects.BIT_CRUSHER: ([10117, 8, 1, 79, 0, 5500, 12, 75, 25, 40, 99, 0, 0, 0, 0, 0], 12, 11, "org.oscairn.amp.yamaha-bit-crusher",
+                              "ab81b613ad4a1cc52ec39a1d89592d885d2ce3342a2d710da0db141462e6beb4",
+                              [5393.4, 8, 1, 0, 0, 2129.45, 12, 0.5, -0.5, 5, -24], "Bit Crusher"),
+        effects.WAVE_FOLDER: ([355, 1, 64, 341, 80, 0, 0, 0, 80, 64, 70, 0, 5, 3, 20, 0], 13, 12, "org.oscairn.amp.yamaha-wave-folder",
+                              "b4dacce72a6a14b41ac135c3525fe1a4279f612e866a0ecfbf1e0aeabb86540e",
+                              [35.5, 1, 0.51925, 50.3937, 30, 0, 5, 3, 20, 0, -5, 50], "Wave Folder"),
+        effects.VCM_MINI_BOOSTER: ([5000, 125, 40, 1, 2, 0, 0, 0, 60, 0, 90, 0, 0, 0, 0, 0], 16, 15, "org.oscairn.amp.yamaha-vcm-mini-booster",
+                                   "a2935897ccccdb7b3b11e78980603d3a92ed3e0a88a0da0de53a2400b530a1d4",
+                                   [632.45553, 25, 8, 1, 2, -6, 5], "VCM Mini Booster"),
+    }
+    MASTER = (effects.BIT_CRUSHER, effects.WAVE_FOLDER, effects.VCM_MINI_BOOSTER)  # those the instrument has there
+    WET = (effects.AMP_SIMULATOR_2, effects.COMP_DISTORTION, effects.NOISY, effects.BIT_CRUSHER, effects.WAVE_FOLDER)
+    # what the pinned (older) plugins take of Multi FX: its options as in effects.AMP_OPTIONS
+    OLD_MULTI_FX = [20, 0, 0, 4, 18, 0, 15, 50, 109, 0, 2, 0, 0, 10, 40, 48]
+
+    def convert(self, perf, version="0.7.0"):
+        return TypesWithoutAMode.convert(self, perf, version)
+
+    def test_type_numbers(self):
+        self.assertEqual([effects.type_name(t) for t in self.CASES],
+                         ["07 10", "07 20", "07 42", "07 44", "07 47", "0B 10", "0B 20", "0B 30", "0D 28", "0D 2A"])
+        self.assertLessEqual(set(self.CASES), set(effects.TYPES_070))
+
+    def test_each_insertion_is_its_type_and_model_at_070(self):
+        for t, (raw, pset, type_, model, sha, values, name) in self.CASES.items():
+            for version in ("0.7.0", "0.7.1", "0.10.0", "1.0.0"):
+                with self.subTest(name, version=version):
+                    _, doc, states, sounds = self.convert(self.insertion(t, raw), version)
+                    node = self.node(doc)
+                    self.assertEqual((node["plugin"]["id"], node["name"]), (effects.AMP_CHAIN_PLUGIN, name))
+                    state = states[node["key"]].state
+                    self.assertValues(oscs(state)[1], pset, type_, values)
+                    self.assertEqual(effects.decode_mode_model_body(effects.decode_oscs_body(state)), (type_, model, sha))
+                    item = {"type": self.ITEM, "id": model, "sha256": sha}
+                    self.assertEqual(node["itemChoices"], [{"picker": "model", "value": type_, **item}])
+                    self.assertEqual(node["assets"], [oscairn.model_asset(self.ITEM, model, sha)])
+                    self.assertIn(item, doc["dependencies"]["items"])
+                    self.assertEqual(sounds[0][0]["dependencies"]["items"], [item])
+            self.assertEqual(self.said(t), {})
+
+    def test_before_070_they_stay_not_built(self):
+        for t, (raw, _, _, model, _, _, name) in self.CASES.items():
+            if t == effects.AMP_CHAIN:  # below
+                continue
+            for version in (None, "0.5.2", "0.6.0", "0.6.1", "0.6.99"):
+                for perf in (self.insertion(t, raw, box=2), self.bus("Variation", t, raw), self.bus("Master Effect", t, raw)):
+                    with self.subTest(name, version=version):
+                        rep, doc, _, _ = self.convert(perf, version)
+                        self.assertNotIn(name, [n["name"] for n in doc["nodes"]])
+                        self.assertNotIn(model, [i["id"] for i in doc["dependencies"].get("items", [])])
+                        self.assertFalse([c for c in doc["controls"] if c["targets"]])
+                        self.assertTrue(any(i["note"].startswith(f"type {effects.type_name(t)} is not built in the effects plugins yet")
+                                            for i in rep.items + rep.parts[0]["items"]))
+
+    def test_multi_fx_before_070_is_the_mode_it_was(self):
+        t, full = effects.AMP_CHAIN, self.CASES[effects.AMP_CHAIN][3]
+        for version in (None, "0.5.2", "0.6.0", "0.6.1", "0.6.99"):
+            with self.subTest(version=version):
+                rep, doc, states, _ = self.convert(self.insertion(t, self.OLD_MULTI_FX), version)
+                self.assertNotIn(full, [i["id"] for i in doc["dependencies"].get("items", [])])
+                state = states[self.node(doc)["key"]].state
+                if version is None:
+                    self.assertTrue(state.startswith("oscairn-effects-1 org.oscairn.effects.amp-chain\n1=1\n256=2.0\n257=1.0\n"))
+                else:
+                    self.assertEqual({k >> 8 for k in oscs(state)[1] if k > 2}, {1})
+                self.assertLessEqual({"Insertion-A Parameter 9", "Insertion-A Parameter 11"}, {i["param"] for i in rep.parts[0]["items"]})
+                rep, doc, _, _ = self.convert(self.insertion(t, self.CASES[t][0]), version)
+                self.assertIsNone(self.node(doc))
+                self.assertTrue(any(i["note"].startswith("amp chain: ") and "not built" in i["note"] for i in rep.parts[0]["items"]))
+                rep, doc, _, _ = self.convert(self.insertion(t, self.OLD_MULTI_FX, box=4), version)
+                self.assertFalse([c for c in doc["controls"] if c["targets"]])  # an option takes no box
+                for kind, role in (("Variation", "variation"), ("Master Effect", "master-effect")):
+                    rep, doc, _, _ = self.convert(self.bus(kind, t, self.OLD_MULTI_FX), version)
+                    self.assertIsNone(self.node(doc, role))
+                    self.assertTrue(any("amp chain" in i["note"] for i in rep.items))
+
+    def test_multi_fx_from_070_takes_every_option(self):
+        t = effects.AMP_CHAIN
+        for n, index, values in ((4, 5, {v: v for v in range(8)}), (6, 7, {v: v for v in range(9)}), (11, 10, {v: v for v in range(13)}),
+                                 (2, 1, {0: 0, 1: 1, 2: 0, 7: 0}), (13, 3, {0: 0, 1: 1, 2: 2, 3: 0, 4: 0}),
+                                 (14, 11, {0: 0, 1: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 0, 7: 0, 8: 0, 9: 6, 10: 7, 11: 8, 12: 9, 13: 10, 14: 0, 15: 0, 16: 0})):
+            for v, want in values.items():
+                raw = [v if i == n else x for i, x in enumerate(self.OLD_MULTI_FX, 1)]
+                got, out = effects.multi_fx(raw)
+                self.assertEqual((got[index], out), (want, []), (n, v))
+        self.assertEqual(self.said(t, dict(enumerate(self.OLD_MULTI_FX, 1))), {})  # neither the speaker nor the level is a fit any more
+
+    def test_the_gate(self):
+        self.assertEqual(effects.type_models_enabled("0.7.0"), set(effects.TYPE_MODELS))
+        self.assertLessEqual(set(self.CASES), effects.type_models_enabled("0.7.0") - effects.type_models_enabled("0.6.99"))
+
+    def test_a_070_package_beside_an_older_plugin_does_not_open_them(self):
+        class Mixed(performance.Plugins):
+            def package_version(self, plugin_id):
+                return "0.6.1" if plugin_id == effects.AMP_CHAIN_PLUGIN else "0.7.0"
+        for t, (raw, *_) in self.CASES.items():
+            _, (doc, _), _, _ = performance.convert(pfm.write(self.insertion(t, raw)), "x.pfm", Waves(None, None, []), Mixed(), None, None)
+            self.assertIsNone(self.node(doc))
+
+    def test_law_ends(self):
+        # where the stored range ends inside the plugin's, or an enum's end has no counterpart: {(type, parameter): (low, high)}
+        inside = {(effects.AMP_CHAIN, 1): (0, 0), (effects.AMP_CHAIN, 3): (0, 0), (effects.AMP_CHAIN, 4): (0.1, 9.925), (effects.AMP_CHAIN, 11): (0, 0),
+                  (effects.BRITISH_LEGEND, 0): (2, 0), (effects.BRITISH_LEGEND, 2): (0, 0)}
+        for t, (_, pset, *_, values, _) in self.CASES.items():
+            for end in (0, 1):
+                raw = [effects.RAW_RANGES[t].get(n, (0, 0))[end] for n in range(1, 17)]
+                got, out = effects.built(t, effects.TYPE_MODELS)[3](raw)
+                self.assertEqual((len(got), out), (len(values), []), effects.type_name(t))
+                for i, v in enumerate(got):
+                    want = inside.get((t, i), effects.PARAMS[effects.AMP_CHAIN_PLUGIN][pset << 8 | i])[end]
+                    self.assertAlmostEqual(v, want, delta=1e-3 * max(1, abs(want)), msg=f"{effects.type_name(t)} {i}")
+
+    def test_values_outside_the_ranges_stay_in_the_plugins(self):
+        for t, (_, pset, *_) in self.CASES.items():
+            for v in (0, 127, 1000, 16383):
+                got, _ = effects.built(t, effects.TYPE_MODELS)[3]([v] * 16)
+                for i, x in enumerate(got):
+                    low, high = effects.PARAMS[effects.AMP_CHAIN_PLUGIN][pset << 8 | i][:2]
+                    self.assertTrue(low <= x <= high, f"{effects.type_name(t)} {i}: {x} from {v}")
+
+    def test_the_measured_and_printed_tables(self):
+        self.assertEqual([effects.bit_crusher_hz(v) for v in (0, 10117, 16383)], [758.3, 5393.4, 44100])
+        rates = [effects.bit_crusher_hz(v) for v in range(0, 16384, 50)]
+        self.assertEqual(rates, sorted(set(rates)))
+        table = effects.MULTI_FX_LFO_HZ
+        self.assertEqual((len(table), list(table)), (128, sorted(set(table))))
+        self.assertEqual([table[v] for v in (0, 64, 127)], [0.1, 1.009, 9.925])
+        for v, hz in ((20, 0.84), (64, 2.69), (100, 9.76)):  # Digital Turntable's as measured, Noisy's modulation eight times that
+            raw = [v] * 16
+            self.assertAlmostEqual(effects.digital_turntable(raw)[0][3], hz, delta=0.01)
+            self.assertAlmostEqual(effects.noisy(raw)[0][10], hz, delta=0.01)
+            self.assertAlmostEqual(effects.noisy(raw)[0][6], 8 * hz, delta=0.08)
+        self.assertEqual([effects.amp_simulator_2([0, 0, 40, v] + [64] * 12)[0][3] for v in (1, 64, 126, 127)], [0, 50, 99, 100])
+
+    def test_boxes_move_the_insertions(self):
+        # Assignable Knob 1 at the top, +32: half the parameter's values
+        for t, n, pid, want in ((effects.AMP_SIMULATOR_2, 2, 4353, 6), (effects.COMP_DISTORTION, 11, 2817, 94), (effects.US_HIGH_GAIN, 4, 4610, 10),
+                                (effects.AMP_CHAIN, 5, 4870, 6.8), (effects.BRITISH_LEGEND, 4, 1795, 10), (effects.NOISY, 1, 3591, 10),
+                                (effects.DIGITAL_TURNTABLE, 1, 3840, 5), (effects.BIT_CRUSHER, 2, 3073, 16), (effects.WAVE_FOLDER, 15, 3336, 70),
+                                (effects.VCM_MINI_BOOSTER, 3, 4098, 18)):
+            with self.subTest(t=effects.type_name(t), n=n):
+                _, doc, states, _ = self.convert(self.insertion(t, self.CASES[t][0], box=n, knob=1023))
+                (target,) = [c for c in doc["controls"] if c["name"] == "Assign 1"][0]["targets"]
+                self.assertEqual(target["param"], pid)
+                self.assertAlmostEqual(oscs(states[target["node"]].state)[1][pid], want, delta=0.11)
+        for t, (raw, *_, values, name) in self.CASES.items():
+            moved = [effects.plugin_param(t, n, raw, type_models=effects.TYPE_MODELS)[0] for n in effects.RAW_RANGES[t]
+                     if (t, n) != (effects.WAVE_FOLDER, 16)]
+            fixed = {2} if t == effects.BRITISH_LEGEND else set()  # Tone Shift, which the type lacks
+            self.assertEqual(sorted(moved), sorted(set(range(len(values))) - fixed), name)  # each parameter moves its own
+        rep, _, _, _ = self.convert(self.insertion(effects.WAVE_FOLDER, self.CASES[effects.WAVE_FOLDER][0], box=16))
+        self.assertIn("Insertion Effect A Parameter 16: the Wave Folder plugin has no parameter for it", [i["note"] for i in rep.parts[0]["items"]])
+
+    def test_variation_and_master_effect(self):
+        for t, (raw, pset, type_, model, _, values, name) in self.CASES.items():
+            with self.subTest(name):
+                stored, want = raw, values
+                if t in self.WET:  # a stored Dry/Wet of 0 plays wet only
+                    stored, want = raw[:9] + [0] + raw[10:], [*values]
+                    want[-1 if t != effects.WAVE_FOLDER else 11] = 100 if t == effects.WAVE_FOLDER else 63
+                rep, doc, states, _ = self.convert(self.bus("Variation", t, stored))
+                state = states[self.node(doc, "variation")["key"]].state
+                self.assertEqual(effects.decode_mode_model_body(effects.decode_oscs_body(state))[1], model)
+                self.assertValues(oscs(state)[1], pset, type_, want)
+                self.assertTrue(any(f"{name} is measured as an insertion only, not as the Variation" in i["note"] for i in rep.items))
+                rep, doc, states, _ = self.convert(self.bus("Master Effect", t, raw))
+                node = self.node(doc, "master-effect")
+                if t in self.MASTER:
+                    self.assertValues(oscs(states[node["key"]].state)[1], pset, type_, values)
+                    self.assertTrue(any(f"{name} is measured as an insertion only, not as the Master Effect" in i["note"] for i in rep.items))
+                else:
+                    self.assertIsNone(node)
+                    self.assertTrue(any(f"{name}: the type has no Master Effect use" in i["note"] for i in rep.items))
+
+    def test_what_the_models_lack_is_reported(self):
+        gain, legend, multi, noisy = effects.US_HIGH_GAIN, effects.BRITISH_LEGEND, effects.AMP_CHAIN, effects.NOISY
+        turntable, crusher, folder, booster = effects.DIGITAL_TURNTABLE, effects.BIT_CRUSHER, effects.WAVE_FOLDER, effects.VCM_MINI_BOOSTER
+        for t, change, params in (
+                (gain, {2: 21}, [2]), (gain, {2: 20}, []), (gain, {1: 2, 8: 49}, [8]), (gain, {1: 5, 8: 50}, []), (gain, {8: 49}, []),
+                (legend, {1: 0}, [1]), (multi, {2: 2}, [2]), (multi, {2: 0}, []), (multi, {4: 7}, [4]), (multi, {13: 3}, [13]), (multi, {13: 1}, []),
+                (multi, {14: 6}, [14]), (multi, {14: 16}, [14]), (multi, {14: 13}, []), (multi, {14: 0}, []),
+                (noisy, {3: 1}, [3]), (noisy, {3: 127}, [3]), (noisy, {3: 126}, []), (noisy, {1: 0, 3: 127}, []),
+                (turntable, {2: 1}, [2]), (turntable, {3: 0, 6: 127}, [6]), (turntable, {6: 127}, []), (turntable, {3: 0, 6: 127, 9: 0}, []),
+                (crusher, {2: 5}, [2]), (crusher, {2: 6}, []), (crusher, {2: 4, 3: 0}, []), (crusher, {2: 3, 3: 0}, [2]),
+                (folder, {12: 1}, [14]), (folder, {12: 1, 16: 1}, [14, 16]), (folder, {16: 1}, []),
+                (booster, {2: 325}, [2]), (booster, {2: 324}, []), (booster, {1: 6990}, [1]), (booster, {1: 6989}, []), (booster, {1: 6990, 4: 0}, [])):
+            with self.subTest(effects.display_name(t), change=change):
+                self.assertEqual(list(self.said(t, change)), [f"Insertion-A Parameter {n}" for n in params])
 
 
 class UnusedSlots(unittest.TestCase):

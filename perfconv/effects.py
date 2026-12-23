@@ -137,6 +137,23 @@ plan measured (section 15), written again for this converter:
   TALKING MODULATOR: as stored. PRESENCE: output level v / 10 - 6 dB, the rest as stored.
   ISOLATOR: levels v - 64. STEREOPHONIC OPTIMIZER: gains (v - 7201) / 100 dB, widths v / 100. The switch of each is 1 for on;
   off, the reference passes the sound as it is (measured on an insertion), so the model is set flat.
+  AMP SIMULATOR 2 (this and the rest of the amp chain plugin's from 0.7.0): overdrive in % and output level in whole % (cut short, as
+  measured), type as stored, low-pass by Table #3, dry/wet v - 64.
+  COMP DISTORTION: overdrive and output level in %, edge as stored, its compressor by CLASSIC COMPRESSOR's tables, threshold
+  v - 127 dB, frequencies by Table #3, gains v - 64 dB, mid width v / 10, dry/wet v - 64.
+  BIT CRUSHER: sample rates by the measured knob (its display is only 0 to 100), levels (v - 79) / 4 dB (Table #47), links
+  v / 50 - 1, bits and switches as stored, dry/wet v - 64.
+  WAVE FOLDER: fold v / 10 %, LFO speed 0.01 x 140000^(v / 1023) Hz (Table #62), depths in %, shape v - 50, levels v / 2 - 40 dB,
+  mix (v - 1) / 1.26 %, the rest as stored.
+  NOISY: AM speed s(v) as the chorus family's and the modulation's 8 s(v) (measured), depths and drive in %, frequencies by Table
+  #3, widths v / 10, gain v - 64 dB, feedback and both balances v - 64.
+  DIGITAL TURNTABLE: noise modulation speed s(v), levels, depth and send in %, low-passes by Table #3, resonance v / 10.
+  VCM MINI BOOSTER: frequency 20 x 1000^(v / 10000) Hz, resonance v / 5 %, gain v / 5 dB, input level v / 2 - 36 dB, output level
+  v / 2 - 40 dB.
+  US HIGH GAIN and BRITISH LEGEND: as US COMBO; British Legend's Low sensitivity is the model's Character 0.
+  MULTI FX: from 0.7.0 the whole chain, before it only the settings of AMP_OPTIONS (amp_chain): wah pedal in %, LFO speed by Table
+  #36, the knobs v / 10, the rest as stored. The model has no auto wah, Vibe, Tremolo or flangers: that stage is off, reported.
+  As the Variation the five with a dry/wet are taken as wet only.
   DAMPER RESONANCE: Damper Control as stored, dry/wet v - 64. Measured: the reference adds the sustain pedal (CC 64) to the
   stored Damper Control, up to 127; the plugin takes no MIDI, so the Part's own pedal assignment adds it (controls.pedal_target).
   On the Reverb and Variation buses the reverbs are fully wet.
@@ -187,6 +204,8 @@ CONTROL_FILTER_SET, TECH_MODULATION_SET, DISTORTION_DELAY_SET = 6, 12, 10  # the
 TEMPO_PHASER_SET, DYNAMIC_SET, ENSEMBLE_TREMOLO_SET, CONTROL_DELAY_SET = 16, 17, 18, 8  # the chorus plugin's three, the delay plugin's
 MINI_FILTER_SET, AUTO_WAH_SET, TOUCH_WAH_SET, PEDAL_WAH_SET, DYNAMIC_FILTER_SET = 7, 8, 9, 10, 11  # the EQ plugin's
 TALKING_SET, ISOLATOR_SET, OPTIMIZER_SET, PRESENCE_SET = 12, 13, 14, 15  # the EQ plugin's
+COMP_DISTORTION_SET, BIT_CRUSHER_SET, WAVE_FOLDER_SET, NOISY_SET, TURNTABLE_SET, BOOSTER_SET = 11, 12, 13, 14, 15, 16  # the amp chain plugin's
+AMP_SIMULATOR_2_SET, HIGH_GAIN_SET, MULTI_FX_SET = 17, 18, 19  # the amp chain plugin's
 REV_X_ROOM_SET, ROOM_SET, R3_PLATE_SET, SPACE_SET, GATED_SET, REVERSE_SET, SHIMMER_SET, DAMPER_SET = 10, 11, 12, 13, 14, 15, 16, 17  # the reverb plugin's
 EARLY_SET = 18  # the reverb plugin's
 UNI_DOWN_SET, UNI_UP_SET, PARALLEL_SET, MID_SIDE_SET, CHANNEL_STRIP_SET = 4, 5, 6, 7, 8  # the dynamics plugin's
@@ -224,13 +243,18 @@ DYNAMIC_PHASER = 0x05 * 128 + 0x30
 FLANGERS_PHASERS = (VCM_FLANGER, CLASSIC_FLANGER, TEMPO_FLANGER, DYNAMIC_FLANGER, VCM_PHASER_MONO, VCM_PHASER_STEREO, TEMPO_PHASER,
                     DYNAMIC_PHASER)
 AMP_SIMULATOR_1 = 0x07 * 128 + 0x00
+AMP_SIMULATOR_2 = 0x07 * 128 + 0x10
+COMP_DISTORTION = 0x07 * 128 + 0x20
 US_COMBO = 0x07 * 128 + 0x40
 JAZZ_COMBO = 0x07 * 128 + 0x41
+US_HIGH_GAIN = 0x07 * 128 + 0x42
 BRITISH_LEAD = 0x07 * 128 + 0x43
 SMALL_STEREO = 0x07 * 128 + 0x45
 BRITISH_COMBO = 0x07 * 128 + 0x46
-AMPS = (AMP_SIMULATOR_1, US_COMBO, JAZZ_COMBO, BRITISH_LEAD, SMALL_STEREO, BRITISH_COMBO)  # those without a Mode
-AMP_CHAIN = 0x07 * 128 + 0x44  # MULTI FX Distortion & Amp
+BRITISH_LEGEND = 0x07 * 128 + 0x47
+AMPS = (AMP_SIMULATOR_1, US_COMBO, JAZZ_COMBO, BRITISH_LEAD, SMALL_STEREO, BRITISH_COMBO, AMP_SIMULATOR_2, US_HIGH_GAIN,
+        BRITISH_LEGEND)  # those without a Mode
+AMP_CHAIN = 0x07 * 128 + 0x44  # MULTI FX Distortion & Amp: a Mode with some of its settings, from 0.7.0 a model with (nearly) all
 VCM_COMPRESSOR_376 = 0x08 * 128 + 0x00
 CLASSIC_COMPRESSOR = 0x08 * 128 + 0x10
 MULTI_BAND_COMP = 0x08 * 128 + 0x20
@@ -255,6 +279,9 @@ REVERSE_REVERB = 0x01 * 128 + 0x58
 SHIMMER_REVERB = 0x01 * 128 + 0x60
 DAMPER_RESONANCE = 0x0D * 128 + 0x30
 LO_FI = 0x0B * 128 + 0x00
+NOISY = 0x0B * 128 + 0x10
+DIGITAL_TURNTABLE = 0x0B * 128 + 0x20
+BIT_CRUSHER = 0x0B * 128 + 0x30
 HARMONIC_ENHANCER = 0x0D * 128 + 0x10
 PITCH_CHANGE = 0x0D * 128 + 0x40
 CONTROL_FILTER = 0x0C * 128 + 0x28
@@ -270,7 +297,9 @@ ISOLATOR = 0x0C * 128 + 0x40
 PRESENCE = 0x0D * 128 + 0x08
 STEREOPHONIC_OPTIMIZER = 0x0D * 128 + 0x18
 TALKING_MODULATOR = 0x0D * 128 + 0x20
+WAVE_FOLDER = 0x0D * 128 + 0x28
 VCM_MINI_FILTER = 0x0D * 128 + 0x29
+VCM_MINI_BOOSTER = 0x0D * 128 + 0x2A
 ROTARY = "org.oscairn.rotary"  # Oscairn Rotary (oscairn/effects): its own plugin, the SDK's binary state
 ROTARY_SERIES = "0.4"
 ROTARY_STATE_VERSION = 4
@@ -288,7 +317,9 @@ TYPE_MODELS_061_FROM = (0, 6, 1)  # org.oscairn.effects 0.6.1 adds those of TYPE
 TYPES_061 = (TEMPO_PHASER, DYNAMIC_PHASER, DYNAMIC_FLANGER, GS1_ENSEMBLE, CONTROL_DELAY)
 TYPE_MODELS_070_FROM = (0, 7, 0)  # org.oscairn.effects 0.7.0 adds those of TYPES_070
 TYPES_070 = (EARLY_REFLECTION, UNI_COMP_DOWN, UNI_COMP_UP, PARALLEL_COMP, MS_EQ_COMPRESSOR, NOISE_GATE_COMP_EQ, VCM_MINI_FILTER,
-             VCM_AUTO_WAH, VCM_TOUCH_WAH, VCM_PEDAL_WAH, DYNAMIC_FILTER, TALKING_MODULATOR, ISOLATOR, STEREOPHONIC_OPTIMIZER, PRESENCE)
+             VCM_AUTO_WAH, VCM_TOUCH_WAH, VCM_PEDAL_WAH, DYNAMIC_FILTER, TALKING_MODULATOR, ISOLATOR, STEREOPHONIC_OPTIMIZER, PRESENCE,
+             AMP_SIMULATOR_2, COMP_DISTORTION, US_HIGH_GAIN, AMP_CHAIN, BRITISH_LEGEND, NOISY, DIGITAL_TURNTABLE, BIT_CRUSHER, WAVE_FOLDER,
+             VCM_MINI_BOOSTER)
 ROTARY_MODEL_ITEM_TYPE = "org.oscairn.effects.rotary-model"
 REVERB_MODEL_ITEM_TYPE = "org.oscairn.effects.reverb-model"
 DELAY_MODEL_ITEM_TYPE = "org.oscairn.effects.delay-model"
@@ -480,6 +511,26 @@ TYPE_MODELS = {
                              "6a3239eeb95c01f0b4fc94d0997547cf8c090bebbd1cd9554204d1f3a3e14737"),
     PRESENCE: (EQ, 10, "org.oscairn.eq.yamaha-presence", EQ_MODEL_ITEM_TYPE, "model",
                "22ca70cf420ff962d0ba2c4027e5296b2931fd3131b52c82167cb8943981ff5f"),
+    AMP_SIMULATOR_2: (AMP_CHAIN_PLUGIN, 8, "org.oscairn.amp.yamaha-amp-simulator-2", AMP_MODEL_ITEM_TYPE, "model",
+                      "783ddd95fa5abbf8a1f334e502d62e0b996a5e462ed60de986ce603ee33b8f20"),
+    COMP_DISTORTION: (AMP_CHAIN_PLUGIN, 10, "org.oscairn.amp.yamaha-comp-distortion", AMP_MODEL_ITEM_TYPE, "model",
+                      "27206e56db8dd362e9e2acb37f4ce17a2482ceaebf0b5735baea357712e0dbe4"),
+    US_HIGH_GAIN: (AMP_CHAIN_PLUGIN, 6, "org.oscairn.amp.yamaha-us-high-gain", AMP_MODEL_ITEM_TYPE, "model",
+                   "35e7816a7cb65fa26fbe3ed85d80f28b970f8604273b2043a9fef33284d5a589"),
+    AMP_CHAIN: (AMP_CHAIN_PLUGIN, 0, "org.oscairn.amp.yamaha-multi-fx-full", AMP_MODEL_ITEM_TYPE, "model",
+                "f36d7207199f1aa8d0c4130a6cb5b685f3c9a291cf602e6ee0966ad6c5e9d66f"),
+    BRITISH_LEGEND: (AMP_CHAIN_PLUGIN, 6, "org.oscairn.amp.yamaha-british-legend", AMP_MODEL_ITEM_TYPE, "model",
+                     "847f32f45c5d833cfdea8b6534e6f49347f60d9e73467475ff1482a3a7c2f6fc"),
+    NOISY: (AMP_CHAIN_PLUGIN, 13, "org.oscairn.amp.yamaha-noisy", AMP_MODEL_ITEM_TYPE, "model",
+            "8742afb1b9dfc69e64c50de646048445010c621514cf1a3887785d2ab4c4319d"),
+    DIGITAL_TURNTABLE: (AMP_CHAIN_PLUGIN, 14, "org.oscairn.amp.yamaha-digital-turntable", AMP_MODEL_ITEM_TYPE, "model",
+                        "b6e394965f086fc8192b9ecfbbd26eac7d3cb6d98f39db8980323c696c92f336"),
+    BIT_CRUSHER: (AMP_CHAIN_PLUGIN, 11, "org.oscairn.amp.yamaha-bit-crusher", AMP_MODEL_ITEM_TYPE, "model",
+                  "ab81b613ad4a1cc52ec39a1d89592d885d2ce3342a2d710da0db141462e6beb4"),
+    WAVE_FOLDER: (AMP_CHAIN_PLUGIN, 12, "org.oscairn.amp.yamaha-wave-folder", AMP_MODEL_ITEM_TYPE, "model",
+                  "b4dacce72a6a14b41ac135c3525fe1a4279f612e866a0ecfbf1e0aeabb86540e"),
+    VCM_MINI_BOOSTER: (AMP_CHAIN_PLUGIN, 15, "org.oscairn.amp.yamaha-vcm-mini-booster", AMP_MODEL_ITEM_TYPE, "model",
+                       "a2935897ccccdb7b3b11e78980603d3a92ed3e0a88a0da0de53a2400b530a1d4"),
 }
 _MODE_MODEL_INFO = {model_id: (plugin_id, effect_type, item_type, picker_id, sha256)
                     for plugin_id, effect_type, model_id, item_type, picker_id, sha256 in
@@ -528,7 +579,7 @@ def type_models_enabled(effects_version=None):
 
 def is_built(t, rotary_ab=False, type_models=()):
     """Whether effect type `t` can be built given `rotary_ab` (>= 0.4.2) and `type_models` (type_models_enabled)."""
-    if t in TYPE_MODELS:
+    if t in TYPE_MODELS and t != AMP_CHAIN:  # that was a Mode before
         return t in type_models
     return t in BUILT or (rotary_ab and t == ROTARY_SPEAKER_2)
 
@@ -1826,8 +1877,120 @@ def presence(p):
     return [c("Presence", p[0], 0, 100), c("Texture", p[1], 0, 100), c("Output Level", p[2] / 10 - 6, -6, 6)], c.out
 
 
+# The amplifiers, distortions and lo-fi types of oscairn/effects#89 (from effects 0.7.0)
+def _percent(c, name, v):
+    return c(name, 100 * v / 127, 0, 100)
+
+
+def amp_simulator_2(p):
+    """07 10: overdrive (%), type, low-pass, output level (whole %, cut short: measured), mix."""
+    c = Clamp()
+    return [_percent(c, "Overdrive", p[0]), c("AMP Type", p[1], 0, 6), c("Low-pass Cutoff", master_hz(p[2]), 1000, 20000),
+            c("Output Level", 100 * p[3] // 127, 0, 100), _signed(c, "Mix", p[9])], c.out
+
+
+def comp_distortion(p):
+    """07 20: overdrive (%), edge, the compressor's threshold, ratio, attack and release, the low shelf, the mid band, low-pass,
+    output level (%), mix."""
+    c = Clamp()
+    return [_percent(c, "Overdrive", p[0]), c("Edge", p[10], 0, 127), c("Threshold", p[13] - 127, -48, -6), COMP_A_RATIOS[_index(p[14], 7)],
+            COMP_A_ATTACK_MS[_index(p[11], 19)], COMP_A_RELEASE_MS[_index(p[12], 15)], c("EQ Low Frequency", master_hz(p[1]), 32, 2000),
+            c("EQ Low Gain", p[2] - 64, -12, 12), c("EQ Mid Frequency", master_hz(p[6]), 100, 10000), c("EQ Mid Gain", p[7] - 64, -12, 12),
+            c("EQ Mid Width", p[8] / 10, 0.1, 12), c("Low-pass Cutoff", master_hz(p[3]), 1000, 20000), _percent(c, "Output Level", p[4]),
+            _signed(c, "Mix", p[9])], c.out
+
+
+BIT_CRUSHER_HZ = (  # the Sample Rate knob, measured (oscairn/effects dsp/src/bit_crusher.rs): (stored value, Hz), straight between them
+    (0, 758.3), (500, 835.0), (1000, 917.6), (2382, 1191.8), (3200, 1387.0), (4096, 1638.1), (5000, 1933.9), (6000, 2325.0), (7080, 2844.2),
+    (8192, 3535.2), (9000, 4182.9), (9700, 4886.1), (10117, 5393.4), (10700, 6243.7), (11200, 7146.4), (11800, 8524.9), (12288, 9966.3),
+    (12800, 11915.3), (13300, 14405.9), (13762, 17408.7), (14300, 21868.1), (14700, 26289.5), (15000, 29989.8), (15300, 33982.1),
+    (15677, 38905.9), (16000, 42230.9), (16100, 42948.7), (16200, 43412.2), (16250, 43551.7), (16300, 43701.3), (16383, 44100.0))
+
+
+def bit_crusher_hz(v):
+    v = _index(v, 16383)
+    (a, x), (b, y) = next(pair for pair in zip(BIT_CRUSHER_HZ, BIT_CRUSHER_HZ[1:]) if v <= pair[1][0])
+    return x + (y - x) * (v - a) / (b - a)
+
+
+def bit_crusher(p):
+    """0B 30: sample rate, bits, crush type, input level, mid/side, the side's sample rate and bits, the two links, output level, mix."""
+    c = Clamp()
+    return [bit_crusher_hz(p[0]), c("Bit", p[1], 1, 16), min(1, max(0, p[2])), c("Input Level", (p[3] - 79) / 4, -19.5, 12), min(1, max(0, p[4])),
+            bit_crusher_hz(p[5]), c("Side Bit", p[6], 1, 16), c("Sample Rate Link", p[7] / 50 - 1, -1, 1), c("Bit Link", p[8] / 50 - 1, -1, 1),
+            c("Output Level", (p[10] - 79) / 4, -19.5, 12), _signed(c, "Mix", p[9])], c.out
+
+
+def wave_folder(p):
+    """0D 28: fold (%), type, LFO speed, depth (%) and shape, sequencer depth (%), clock, pattern and variation, input and output
+    level, mix (%)."""
+    c = Clamp()
+    return [c("Fold", p[0] / 10, 0, 100), min(1, max(0, p[1])), 0.01 * 140000 ** (_index(p[3], 1023) / 1023), _percent(c, "LFO Depth", p[2]),
+            c("LFO Shape", p[4] - 50, -50, 50), _percent(c, "SEQ Depth", p[11]), c("SEQ Clock", p[12], 0, 15), c("SEQ Pattern", p[13], 0, 9),
+            c("SEQ Variation", p[14], 0, 100), c("Input Level", p[8] / 2 - 40, -40, 20), c("Output Level", p[10] / 2 - 40, -40, 20),
+            c("Mix", 100 * (p[9] - 1) / 126, 0, 100)], c.out
+
+
+def noisy(p):
+    """0B 10: drive (%), the peak, low-pass and its resonance, modulation speed, depth, feedback and mix, AM speed and depth (%), mix."""
+    c = Clamp()
+    return [_percent(c, "Drive", p[4]), c("EQ Frequency", master_hz(p[10]), 100, 10000), c("EQ Gain", p[11] - 64, -12, 12),
+            c("EQ Width", p[12] / 10, 1, 12), c("Low-pass Cutoff", master_hz(p[7]), 1000, 20000), c("Low-pass Resonance", p[8] / 10, 1, 12),
+            8 * chorus_hz(p[1]), c("Mod Depth", p[0], 0, 10), _signed(c, "Mod Feedback", p[2]), _signed(c, "Mod Mix Balance", p[3]),
+            chorus_hz(p[5]), _percent(c, "AM Depth", p[6]), _signed(c, "Mix", p[9])], c.out
+
+
+def digital_turntable(p):
+    """0B 20: click density and level (%), noise tone, its modulation's speed and depth (%), dry send to noise (%), the noise's
+    low-pass, its resonance and level (%), dry level (%) and low-pass."""
+    c = Clamp()
+    return [c("Click Density", p[0], 0, 5), _percent(c, "Click Level", p[1]), c("Noise Tone", p[2], 0, 6), chorus_hz(p[3]),
+            _percent(c, "Noise Mod Depth", p[4]), _percent(c, "Dry Send to Noise", p[5]), c("Noise Low-pass", master_hz(p[6]), 1000, 20000),
+            c("Noise Low-pass Q", p[7] / 10, 1, 12), _percent(c, "Noise Level", p[8]), _percent(c, "Dry Level", p[10]),
+            c("Dry Low-pass", master_hz(p[11]), 1000, 20000)], c.out
+
+
+def mini_booster(p):
+    """0D 2A: frequency, resonance (%), gain, type, texture, input level, output level."""
+    c = Clamp()
+    return [20 * 1000 ** (_index(p[0], 10000) / 10000), c("Resonance", p[1] / 5, 0, 100), c("Gain", p[2] / 5, 0, 20), min(1, max(0, p[3])),
+            min(2, max(0, p[4])), c("Input Level", p[8] / 2 - 36, -36, 24), c("Output Level", p[10] / 2 - 40, -40, 20)], c.out
+
+
+us_high_gain = amp(("Type", 1, 5), ("Gain", 2, 100), ("Bass", 4, 100), ("Middle", 5, 100), ("Treble", 6, 100), ("Presence", 7, 100),
+                   ("Master", 8, 100), *_CABINET)
+
+
+def british_legend(p):
+    """07 47: british_lead's parameters, with the sensitivity (0 High, 1 Low) as its Character (0 is the low one) and no Tone Shift."""
+    return british_lead([0 if p[0] else 2, p[1], 0, *p[3:]])
+
+
+MULTI_FX_LFO_HZ = (  # the Data List's Table #36, indices 0-127
+    0.1, 0.103, 0.105, 0.11, 0.113, 0.118, 0.124, 0.129, 0.131, 0.137, 0.142, 0.147, 0.152, 0.158, 0.166, 0.171, 0.176,
+    0.184, 0.192, 0.197, 0.205, 0.213, 0.221, 0.229, 0.237, 0.247, 0.255, 0.265, 0.276, 0.284, 0.294, 0.308, 0.318, 0.329,
+    0.342, 0.352, 0.368, 0.379, 0.394, 0.41, 0.426, 0.442, 0.457, 0.473, 0.489, 0.51, 0.526, 0.547, 0.568, 0.589, 0.61,
+    0.631, 0.657, 0.673, 0.704, 0.725, 0.757, 0.789, 0.81, 0.841, 0.873, 0.904, 0.946, 0.978, 1.009, 1.051, 1.093, 1.125,
+    1.167, 1.22, 1.262, 1.304, 1.346, 1.409, 1.451, 1.514, 1.556, 1.619, 1.682, 1.745, 1.808, 1.872, 1.956, 2.019, 2.103,
+    2.166, 2.25, 2.334, 2.418, 2.502, 2.608, 2.692, 2.776, 2.902, 2.986, 3.112, 3.238, 3.365, 3.491, 3.617, 3.743, 3.869,
+    4.037, 4.164, 4.332, 4.5, 4.668, 4.837, 5.005, 5.173, 5.383, 5.552, 5.804, 5.972, 6.224, 6.393, 6.645, 6.897, 7.15,
+    7.402, 7.738, 7.991, 8.327, 8.58, 8.916, 9.253, 9.589, 9.925)
+
+
+def multi_fx(p):
+    """07 44 from effects 0.7.0: compressor sustain, wah and its pedal (%), phaser and its speed, distortion, drive, pre-EQ, tone, presence,
+    speaker, delay, its control and time, output level. The stages the model lacks are off (LIKENESSES says so)."""
+    c = Clamp()
+    knob = lambda name, v: c(name, v / 10, 0, 10)  # noqa: E731
+    return [knob("Compressor Sustain", p[0]), int(p[1] == 1), _percent(c, "Wah Pedal", p[2]), p[12] if p[12] in (1, 2) else 0,
+            _entry(MULTI_FX_LFO_HZ, p[11]), c("Distortion", p[3], 0, 7), knob("Drive", p[4]), c("Pre-EQ", p[5], 0, 8), knob("Tone", p[6]),
+            knob("Presence", p[7]), c("Speaker", p[10], 0, 12),
+            {**{v: v for v in range(1, 6)}, **{v: v - 3 for v in range(9, 14)}}.get(p[13], 0),  # mono, then stereo without the flangers
+            c("Delay Control", p[14], 0, 127), c("Delay Time", p[15], 0, 127), c("Output Level", p[8], 0, 127)], c.out
+
+
 # Where a model is only a likeness of the reference (oscairn/effects data/measurements/amp-types, filter-mod-distortion,
-# tempo-dynamic-control, early-reflection-dynamics and filters-wahs):
+# tempo-dynamic-control, early-reflection-dynamics, filters-wahs and amps-distortion):
 # type -> ((raw parameter number, raw parameters -> whether it is so at them, what is said), ...)
 LIKENESSES = {
     US_COMBO: ((1, lambda p: p[0], "with Gain Boost the power stage is a likeness"),
@@ -1860,7 +2023,25 @@ LIKENESSES = {
     DYNAMIC_FILTER: ((3, lambda p: p[0] < 3 and p[2] == 0 and p[7] == 0, "with no Dyna Level Offset the smallest levels move the model's low-pass, "
                       "not the reference's"),
                      (4, lambda p: p[0] == 3 and p[3] >= 104, "at the highest resonances the high-pass is a little off")),
-    ISOLATOR: ((1, lambda p: not p[0], "the switch is off: the model plays flat, but its crossovers still turn the phase"),)}
+    ISOLATOR: ((1, lambda p: not p[0], "the switch is off: the model plays flat, but its crossovers still turn the phase"),),
+    BIT_CRUSHER: ((2, lambda p: p[1] <= (5 if p[2] else 3), "at so few bits the model is a likeness on quiet sounds"),),
+    WAVE_FOLDER: ((14, lambda p: p[11], "the sequencer is a likeness: its patterns are 16 steps with plain levels, without the reference's finer "
+                   "envelopes, other lengths and blends"),
+                  (16, lambda p: p[11] and p[15], "the SEQ Phase Reset has no target")),
+    NOISY: ((3, lambda p: p[0] and p[1] and p[2] in (1, 127), "with the most feedback the moving delay is a likeness"),),
+    DIGITAL_TURNTABLE: ((2, lambda p: p[1], "the clicks are up to 3 dB quieter than the reference's"),
+                        (6, lambda p: p[5] == 127 and p[2] == 0 and p[8], "at full send the noise's highest bands are up to 3.5 dB off")),
+    VCM_MINI_BOOSTER: ((1, lambda p: p[2] and p[3] and p[0] >= 6990, "from 2.5 kHz up the high band is a likeness"),
+                       (2, lambda p: p[1] >= 325, "at high resonances the model is a likeness: from 71 % the reference sounds by itself, "
+                        "and the model only rings")),
+    US_HIGH_GAIN: ((2, lambda p: p[1] > 20, "above 2.0 the amplifier is a likeness: its tubes are fitted to renders"),
+                   (8, lambda p: p[0] in (2, 5) and p[7] != 50, "on the Modern types the model is furthest off with the Master away from 5.0")),
+    BRITISH_LEGEND: ((1, lambda p: not p[0], "at High sensitivity the amplifier is a likeness once it distorts"),)}
+MULTI_FX_LIKENESSES = (
+    (2, lambda p: p[1] > 1, "the auto wahs have no target: the wah is off"),
+    (4, lambda p: p[3] == 7, "the Modern distortion is a likeness where it is driven hard"),
+    (13, lambda p: p[12] > 2, "Vibe and Tremolo have no target: the phaser is off"),
+    (14, lambda p: p[13] in (6, 7, 8, 14, 15, 16), "the flangers have no target: the delay is off"))
 
 
 # Lo-Fi, Harmonic Enhancer and Pitch Change (from effects 0.6.0)
@@ -1902,17 +2083,18 @@ def amp_chain_unbuilt(prefix, peek):
             return f"amp chain: {name} {v} not built"
 
 
-def unbuilt(t, b, prefix):
+def unbuilt(t, b, prefix, type_models=()):
     """The reason a built type's block still cannot convert (an option value the plugin lacks), or None."""
     if t == CLASSIC_COMPRESSOR and prefix == "Master Effect":
         return "classic compressor: the type has no Master Effect use"
     if t in (*AMPS, *ANALOG_DELAYS, *FLANGERS_PHASERS, HARMONIC_ENHANCER, PITCH_CHANGE, CONTROL_FILTER, TECH_MODULATION, GS1_ENSEMBLE,
              CONTROL_DELAY, NOISE_GATE_COMP_EQ, VCM_AUTO_WAH, VCM_TOUCH_WAH, VCM_PEDAL_WAH, TALKING_MODULATOR,
-             STEREOPHONIC_OPTIMIZER) and prefix == "Master Effect":
+             STEREOPHONIC_OPTIMIZER, COMP_DISTORTION, NOISY, DIGITAL_TURNTABLE,
+             *({AMP_CHAIN} & set(type_models))) and prefix == "Master Effect":
         return f"{display_name(t)}: the type has no Master Effect use"
     if t in REVERB_USES and not prefix.startswith(REVERB_USES[t]):
         return f"{display_name(t)}: the type has no {prefix} use"
-    return amp_chain_unbuilt(prefix, b.peek) if t == AMP_CHAIN else None
+    return amp_chain_unbuilt(prefix, b.peek) if t == AMP_CHAIN and t not in type_models else None
 
 
 SIDE_CHAIN_OFF = 127
@@ -1995,6 +2177,15 @@ BUILT = {VCM_EQ_501: (EQ, FIVE_BAND, range(1, 15), lambda p: five_band(p[:14])),
          ISOLATOR: (EQ, ISOLATOR_SET, range(1, 8), isolator),
          STEREOPHONIC_OPTIMIZER: (EQ, OPTIMIZER_SET, range(1, 17), stereophonic_optimizer),
          PRESENCE: (EQ, PRESENCE_SET, range(1, 4), presence),
+         AMP_SIMULATOR_2: (AMP_CHAIN_PLUGIN, AMP_SIMULATOR_2_SET, (1, 2, 3, 4, 10), amp_simulator_2),
+         COMP_DISTORTION: (AMP_CHAIN_PLUGIN, COMP_DISTORTION_SET, (*range(1, 6), *range(7, 16)), comp_distortion),
+         US_HIGH_GAIN: (AMP_CHAIN_PLUGIN, HIGH_GAIN_SET, (1, 2, *range(4, 10), 11, 12, 13), us_high_gain),
+         BRITISH_LEGEND: (AMP_CHAIN_PLUGIN, LEAD_STACK_SET, (1, 2, *range(4, 10), 11, 12, 13), british_legend),
+         NOISY: (AMP_CHAIN_PLUGIN, NOISY_SET, range(1, 14), noisy),
+         DIGITAL_TURNTABLE: (AMP_CHAIN_PLUGIN, TURNTABLE_SET, (*range(1, 10), 11, 12), digital_turntable),
+         BIT_CRUSHER: (AMP_CHAIN_PLUGIN, BIT_CRUSHER_SET, range(1, 12), bit_crusher),
+         WAVE_FOLDER: (AMP_CHAIN_PLUGIN, WAVE_FOLDER_SET, (*range(1, 6), *range(9, 17)), wave_folder),
+         VCM_MINI_BOOSTER: (AMP_CHAIN_PLUGIN, BOOSTER_SET, (*range(1, 6), 9, 11), mini_booster),
          REV_X_HALL: (REVERB, HALL_A, range(1, 10), rev_x_hall),
          REVERB_01_02: (REVERB, HALL_B, (1, 2, 3, 4, 5, 10, 11, 12, 13, 14), tank_reverb),
          REVERB_01_30: (REVERB, STAGE_A, (1, 2, 3, 4, 5, 10, 11, 12, 13, 14), tank_reverb),
@@ -2016,8 +2207,13 @@ BUILT = {VCM_EQ_501: (EQ, FIVE_BAND, range(1, 15), lambda p: five_band(p[:14])),
 BUILT_060 = {REVERB_01_02: (REVERB, HALL_B, (*BUILT[REVERB_01_02][2], 15), spx_hall)}
 
 
+MULTI_FX_FULL = (AMP_CHAIN_PLUGIN, MULTI_FX_SET, (*range(1, 10), *range(11, 17)), multi_fx)  # AMP_CHAIN's from effects 0.7.0
+
+
 def built(t, type_models=()):
     """BUILT's entry of type `t`, as the effects plugins have it given `type_models` (>= 0.6.0)."""
+    if t == AMP_CHAIN and t in type_models:
+        return MULTI_FX_FULL
     return BUILT_060[t] if type_models and t in BUILT_060 else BUILT[t]
 
 
@@ -2063,8 +2259,10 @@ def build(sec, b, prefix, t, rotary_ab=False, mode_models=False, type_models=())
         raw[9] = 127  # measured: the family plays wet only on the Variation bus, whatever is stored
     if prefix == "Variation" and t in (VCM_FLANGER, CLASSIC_FLANGER, TEMPO_FLANGER, LO_FI, PITCH_CHANGE, AMP_SIMULATOR_1,
                                       CONTROL_FILTER, TECH_MODULATION, COMP_DISTORTION_DELAY, TEMPO_PHASER, DYNAMIC_PHASER, DYNAMIC_FLANGER,
-                                      UNI_COMP_DOWN, UNI_COMP_UP, DYNAMIC_FILTER, VCM_MINI_FILTER):
-        # taken as the chorus family's, not measured: nearly every factory one stores 0 (Amp Simulator 1 has none there)
+                                      UNI_COMP_DOWN, UNI_COMP_UP, DYNAMIC_FILTER, VCM_MINI_FILTER, AMP_SIMULATOR_2, COMP_DISTORTION, NOISY,
+                                      BIT_CRUSHER, WAVE_FOLDER):
+        # taken as the chorus family's, not measured: nearly every factory one stores 0 (the Amp Simulators, Comp Distortion and
+        # Noisy have none there)
         raw[6 if t == VCM_FLANGER else 9] = 127
     if prefix == "Variation" and t in (UNI_COMP_DOWN, UNI_COMP_UP):
         raw[14] = 1  # the Data List: the Clipper Source is fixed to Wet there
@@ -2087,7 +2285,8 @@ def build(sec, b, prefix, t, rotary_ab=False, mode_models=False, type_models=())
     if t == JAZZ_COMBO and raw[2] > 25:
         add(sec, APPROXIMATED, b.label, f"{prefix} Parameter 3", "above 2.5 the distortion is a likeness: the third harmonic is "
             "strong and the even ones are missing", raw[2])
-    for n, there, said in LIKENESSES.get(t, ()):
+    full = t == AMP_CHAIN and t in type_models
+    for n, there, said in MULTI_FX_LIKENESSES if full else LIKENESSES.get(t, ()):
         if there(raw):
             add(sec, APPROXIMATED, b.label, f"{prefix} Parameter {n}", said, raw[n - 1])
     if t in ANALOG_DELAYS:
@@ -2123,7 +2322,7 @@ def build(sec, b, prefix, t, rotary_ab=False, mode_models=False, type_models=())
     if t == SHIMMER_REVERB:
         add(sec, APPROXIMATED, b.label, f"{prefix} Type", "Shimmer Reverb is matched by levels, decay and pitch only: its late tail is "
             "a network of the plugin's own", t)
-    if t == AMP_CHAIN:
+    if t == AMP_CHAIN and not full:
         add(sec, APPROXIMATED, b.label, f"{prefix} Parameter 9", "the insertion level is a fit: the chain runs 7.915 dB "
             "below the rendered level and raises its output again (the effects fork's known difference 66)", raw[8])
         if raw[10]:
@@ -2133,7 +2332,7 @@ def build(sec, b, prefix, t, rotary_ab=False, mode_models=False, type_models=())
         add(sec, APPROXIMATED, b.label, f"{prefix} Parameter 10", "the Dry/Wet is carried with the delays' law, not measured "
             "on these reverb types (the effects fork's Mix)", raw[9])
     b.finish("unused by this type")
-    return state(plugin, mode, values, mode_models=mode_models, model=TYPE_MODELS.get(t))
+    return state(plugin, mode, values, mode_models=mode_models, model=TYPE_MODELS[t] if t in type_models else None)
 
 
 # Part 2-band EQ
@@ -2281,6 +2480,7 @@ _UNI_END = ((0.0, 80.35, False), (0.0, 100.0, True), (0.0, 1.0, True))
 _MS_COMP = ((-60.0, 0.0, False), (0.0, 100.0, True), (-20.0, 20.0, False))
 _MS_EQ = tuple(r for hz in ((16.0, 10000.0, False), (400.0, 16000.0, False)) for r in (hz, (-18.0, 18.0, False), (0.0, 16.0, False)))
 _GATE = ((1.0, 200.0, False), (10.0, 3000.0, False))
+_PERCENT, _CRUSH_HZ = (0.0, 100.0, False), (758.3, 44100.0, False)
 for _plugin, _set, _ranges in (
         (DYNAMICS, MULTIBAND_SET, _BAND * 3 + ((16.0, 20000.0, False),) * 2 + ((10.0, 3000.0, False),)),
         (AMP_CHAIN_PLUGIN, CLEAN_COMBO_SET, (_KNOB,) * 7 + ((0.0, 10.0, True), (0.0, 2.0, True), (0.0, 1.0, True), (0.0, 2.0, True),
@@ -2332,6 +2532,22 @@ for _plugin, _set, _ranges in (
         (EQ, ISOLATOR_SET, ((-64.0, 63.0, True),) * 3 + ((0.0, 1.0, True),) * 3),
         (EQ, OPTIMIZER_SET, ((-14.0, 6.0, False),) * 10 + ((0.0, 1.0, False),) * 5),
         (EQ, PRESENCE_SET, ((0.0, 100.0, True),) * 2 + ((-6.0, 6.0, False),)),
+        (AMP_CHAIN_PLUGIN, AMP_SIMULATOR_2_SET, (_PERCENT, (0.0, 6.0, True), _LPF, _PERCENT, _BAL)),
+        (AMP_CHAIN_PLUGIN, COMP_DISTORTION_SET, (_PERCENT, _RAW, (-48.0, -6.0, False), (1.0, 20.0, False), (1.0, 40.0, False), (10.0, 680.0, False),
+                                                 *_EQ3[:2], *_EQ3[4:], _LPF, _PERCENT, _BAL)),
+        (AMP_CHAIN_PLUGIN, BIT_CRUSHER_SET, (_CRUSH_HZ, (1.0, 16.0, True), (0.0, 1.0, True), (-19.5, 12.0, False), (0.0, 1.0, True), _CRUSH_HZ,
+                                             (1.0, 16.0, True), (-1.0, 1.0, False), (-1.0, 1.0, False), (-19.5, 12.0, False), _BAL)),
+        (AMP_CHAIN_PLUGIN, WAVE_FOLDER_SET, (_PERCENT, (0.0, 1.0, True), (0.01, 1400.0, False), _PERCENT, (-50.0, 50.0, True), _PERCENT,
+                                             (0.0, 15.0, True), (0.0, 9.0, True), _PERCENT, (-40.0, 20.0, False), (-40.0, 20.0, False), _PERCENT)),
+        (AMP_CHAIN_PLUGIN, NOISY_SET, (_PERCENT, *_EQ3[4:6], (1.0, 12.0, False), _LPF, (1.0, 12.0, False), (0.0, 317.62, False),
+                                       (0.0, 10.0, False), _BAL, _BAL, (0.0, 39.7025, False), _PERCENT, _BAL)),
+        (AMP_CHAIN_PLUGIN, TURNTABLE_SET, ((0.0, 5.0, True), _PERCENT, (0.0, 6.0, True), (0.0, 39.7025, False), _PERCENT, _PERCENT, _LPF,
+                                           (1.0, 12.0, False), _PERCENT, _PERCENT, _LPF)),
+        (AMP_CHAIN_PLUGIN, BOOSTER_SET, ((20.0, 20000.0, False), _PERCENT, (0.0, 20.0, False), (0.0, 1.0, True), (0.0, 2.0, True),
+                                         (-36.0, 24.0, False), (-40.0, 20.0, False))),
+        (AMP_CHAIN_PLUGIN, HIGH_GAIN_SET, ((0.0, 5.0, True),) + (_KNOB,) * 6 + _CAB),
+        (AMP_CHAIN_PLUGIN, MULTI_FX_SET, (_KNOB, (0.0, 1.0, True), _PERCENT, (0.0, 2.0, True), (0.05, 20.0, False), (0.0, 7.0, True), _KNOB,
+                                          (0.0, 8.0, True), _KNOB, _KNOB, (0.0, 12.0, True), (0.0, 10.0, True), _RAW, _RAW, _RAW)),
         # of the reverbs, those with an insertion use: only insertion parameters take boxes
         (REVERB, ROOM_SET, ((0.3, 30.0, False), _TEN, _MS, _HPF, _LPF, _MS, (0.0, 4.0, True), _BAL, _DAMP, _BAL, _BAL)),
         (REVERB, GATED_SET, _BURST), (REVERB, REVERSE_SET, _BURST), (REVERB, EARLY_SET, ((0.0, 5.0, True), *_BURST[1:])),
@@ -2406,7 +2622,8 @@ RAW_RANGES = {
     DUAL_MODULATOR: {1: _FULL, 2: _FULL, 3: _FULL, 4: _WET, 5: _FULL, 10: _WET, 15: (0, 1), **_EQ_LOW_HIGH, **_EQ_MID},
     CHORUS_C: {1: _FULL, 2: _FULL, 3: _FULL, 10: _WET, **_EQ_LOW_HIGH, **_EQ_MID},
     ENSEMBLE_DETUNE: {1: (14, 114), 2: _FULL, 3: _FULL, 4: (0, 63), 10: _WET, 11: (4, 40), 12: (52, 76), 13: (28, 58), 14: (52, 76)},
-    AMP_CHAIN: {1: (0, 100), 5: (0, 100), 7: (0, 100), 8: (0, 100), 9: _FULL, 15: _FULL, 16: _FULL},  # its options take no box (AMP_OPTIONS)
+    AMP_CHAIN: {1: (0, 100), 2: (0, 7), 3: _FULL, 4: (0, 7), 5: (0, 100), 6: (0, 8), 7: (0, 100), 8: (0, 100), 9: _FULL, 11: (0, 12), 12: _FULL,
+                13: (0, 4), 14: (0, 16), 15: _FULL, 16: _FULL},  # before effects 0.7.0 its options take no box (AMP_OPTIONS)
     VCM_COMPRESSOR_376: {1: (0, 200), 2: (0, 200), 3: (0, 4), 4: (0, 200), 5: (0, 200), 11: _FULL},
     CLASSIC_COMPRESSOR: {1: (0, 19), 2: (0, 15), 3: (79, 121), 4: (0, 7), 5: _FULL, 11: _FULL},
     MULTI_BAND_COMP: {**_BANDS, 13: (0, 124), 14: (0, 124), 15: (0, 23), 16: _FULL},
@@ -2451,6 +2668,18 @@ RAW_RANGES = {
     ISOLATOR: {1: (0, 1), 2: _FULL, 3: _FULL, 4: _FULL, 5: (0, 1), 6: (0, 1), 7: (0, 1)},
     STEREOPHONIC_OPTIMIZER: {**{n: (5801, 7801) for n in range(1, 11)}, **{n: (0, 100) for n in range(11, 16)}, 16: (0, 1)},
     PRESENCE: {1: (0, 100), 2: (0, 100), 3: (0, 120)},
+    AMP_SIMULATOR_2: {1: _FULL, 2: (0, 6), 3: (34, 60), 4: _FULL, 10: _WET},
+    COMP_DISTORTION: {1: _FULL, 2: (4, 40), 3: (52, 76), 4: (34, 60), 5: _FULL, 7: (14, 54), 8: (52, 76), 9: (1, 120), 10: _WET, 11: _FULL,
+                      12: (0, 19), 13: (0, 15), 14: (79, 121), 15: (0, 7)},
+    US_HIGH_GAIN: {1: (0, 5), **{n: (0, 100) for n in (2, *range(4, 9))}, **_CABINET_RAW},
+    BRITISH_LEGEND: {1: (0, 1), **{n: (0, 100) for n in (2, *range(4, 9))}, **_CABINET_RAW},
+    NOISY: {1: (0, 10), 2: _FULL, 3: _WET, 4: _WET, 5: _FULL, 6: _FULL, 7: _FULL, 8: (34, 60), 9: (10, 120), 10: _WET, 11: (14, 54), 12: (52, 76),
+            13: (10, 120)},
+    DIGITAL_TURNTABLE: {1: (0, 5), 2: _FULL, 3: (0, 6), 4: _FULL, 5: _FULL, 6: _FULL, 7: (34, 60), 8: (10, 120), 9: _FULL, 11: _FULL, 12: (34, 60)},
+    BIT_CRUSHER: {1: (0, 16383), 2: (1, 16), 3: (0, 1), 4: _WET, 5: (0, 1), 6: (0, 16383), 7: (1, 16), 8: (0, 100), 9: (0, 100), 10: _WET, 11: _WET},
+    WAVE_FOLDER: {1: (0, 1000), 2: (0, 1), 3: _FULL, 4: (0, 1023), 5: (0, 100), 9: (0, 120), 10: _WET, 11: (0, 120), 12: _FULL, 13: (0, 15),
+                  14: (0, 9), 15: (0, 100), 16: (0, 3)},
+    VCM_MINI_BOOSTER: {1: (0, 10000), 2: (0, 500), 3: (0, 100), 4: (0, 1), 5: (0, 2), 9: (0, 120), 11: (0, 120)},
     REVERB_01_02: {**_TANK, 15: _WET}, REVERB_01_30: _TANK, SPX_ROOM: {**_TANK, 15: _WET}, GATED_REVERB: _BURST_RAW,
     REVERSE_REVERB: _BURST_RAW, DAMPER_RESONANCE: {10: _WET, 16: _FULL}}
 # Slots the Data List prints as "-": a box on one moves nothing on the reference either (measured on SPX Hall 7 and 8 and VCM EQ 501 16,
@@ -2471,7 +2700,7 @@ def box_params(p, p1, vcm=False, rotary_ab=False, type_models=()):
         why = (f"Insertion {letter} is off" if not t or not p1.peek(f"Insertion FX {letter} Switch") else
                "Part 1's Insertion B plays the VCM Rotary, not its own type" if vcm and letter == "B" else
                f"type {type_name(t)} is not built in the effects plugins yet" if not is_built(t, rotary_ab, type_models) else
-               amp_chain_unbuilt(prefix, v.__getitem__) if t == AMP_CHAIN else None)
+               amp_chain_unbuilt(prefix, v.__getitem__) if t == AMP_CHAIN and t not in type_models else None)
         nmax = 18 if (rotary_ab and t == ROTARY_SPEAKER_2) else 16 if why else max(16, *built(t, type_models)[2])
         raw = None if why else [v[f"{prefix} Parameter {n}"] for n in range(1, nmax + 1)]
         rotary_fn = {ROTARY_SPEAKER_1: rotary_speaker_1, ROTARY_SPEAKER_2: rotary_speaker_2}.get(t) if not why and rotary_ab else None
@@ -2481,7 +2710,7 @@ def box_params(p, p1, vcm=False, rotary_ab=False, type_models=()):
         for n in range(1, 25):
             if INS_PARAM_FIRST[i] + n - 1 not in boxed:
                 continue
-            if not why and t == AMP_CHAIN and n in AMP_OPTIONS:
+            if not why and t == AMP_CHAIN and t not in type_models and n in AMP_OPTIONS:
                 out[INS_PARAM_FIRST[i] + n - 1] = f"amp chain: the plugin builds only some {AMP_OPTIONS[n][0]} values"
                 continue
             if rotary_fn:
@@ -2525,7 +2754,7 @@ def part(sec, p, pb, rotary=None, rotary_ab=False, mode_models=False, type_model
                 b.skip(key)
         elif not on:
             b.finish(f"Insertion {letter} is switched off", whole=True)
-        elif is_built(t, rotary_ab, type_models) and not (why := unbuilt(t, b, f"Insertion-{letter}")):
+        elif is_built(t, rotary_ab, type_models) and not (why := unbuilt(t, b, f"Insertion-{letter}", type_models)):
             b.skip(f"Insertion-{letter} Type")
             inserts.append((f"Insertion {letter}", build(sec, b, f"Insertion-{letter}", t, rotary_ab=rotary_ab, mode_models=mode_models,
                                                            type_models=type_models), display_name(t)))
@@ -2609,7 +2838,7 @@ def common(sec, c, c1, c2, rotary_ab=False, mode_models=False, type_models=()):
     meq.finish("the Master EQ is off or flat" if not out["master"] else "")
     mfx = Block(sec, "common.mfx", c["mfx"])
     t = mfx.peek("Master Effect Type")
-    why = unbuilt(t, mfx, "Master Effect") if is_built(t, rotary_ab, type_models) else f"type {type_name(t)} is not built in the effects plugins yet"
+    why = unbuilt(t, mfx, "Master Effect", type_models) if is_built(t, rotary_ab, type_models) else f"type {type_name(t)} is not built in the effects plugins yet"
     if c1["Master Effect Switch"] and not why:
         mfx.skip("Master Effect Type")
         mfx.skip("Master Effect Preset Number")
@@ -2655,7 +2884,7 @@ def common(sec, c, c1, c2, rotary_ab=False, mode_models=False, type_models=()):
                 b.skip(key)
             continue
         built = None
-        why = unbuilt(t, b, name) if is_built(t, rotary_ab, type_models) else f"type {type_name(t)} is not built in the effects plugins yet"
+        why = unbuilt(t, b, name, type_models) if is_built(t, rotary_ab, type_models) else f"type {type_name(t)} is not built in the effects plugins yet"
         if not why:
             b.skip(f"{name} Type")
             b.skip(f"{name} Preset Number")
