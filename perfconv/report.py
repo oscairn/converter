@@ -100,7 +100,7 @@ def summary(reports):
     todo = defaultdict(Counter)
     errors = []
     fm2_boxes = {"played": Counter(), "not_played": Counter()}  # Oscairn FM's boxes, by destination number
-    va_blocked, va_parts = Counter(), []  # features neutralised for Oscairn VA; each VA Part's count of them
+    va_blocked, va_parts = Counter(), []  # features neutralised for Oscairn VA; each VA Part's reason set
     pcm, host, mute, v1 = [], [], [], []  # each sample Part's reasons for org.oscairn.sampler (none: covered), missing host targets, why muted
     for r in reports:
         if r.error:
@@ -109,7 +109,7 @@ def summary(reports):
             parts[(p["engine"], p["target"] or "none")] += 1
             va_blocked.update({b["param"] for b in p.get("va_blocked", [])})
             if "va_blocked" in p:
-                va_parts.append(len(p["va_blocked"]))
+                va_parts.append(frozenset(va_reason(b) for b in p["va_blocked"]))
             if "pcm_blocked" in p:
                 pcm.append(frozenset(pcm_reason(b) for b in p["pcm_blocked"]))
                 host.append(p.get("pcm_host_missing", ()))
@@ -139,7 +139,7 @@ def summary(reports):
         "approximated": {e: c.most_common() for e, c in sorted(approximated.items())},
         "todo": {e: c.most_common() for e, c in sorted(todo.items())},
         "va_blocked": va_blocked.most_common(),
-        "va": {"parts": len(va_parts), "covered": va_parts.count(0)},
+        "va": va_summary(va_parts),
         "pcm": pcm_summary(pcm, host, mute) if pcm else None,
         "pcm_v1": pcm_v1_summary(v1) if v1 else None,
         "fm2_boxes": {k: sorted(c.items()) for k, c in fm2_boxes.items()} if any(fm2_boxes.values()) else None,
@@ -148,6 +148,39 @@ def summary(reports):
 
 # Reasons whose value says which feature it is (a filter type, a box's destination): ranked per value.
 _BY_VALUE = ("fil_type", "xa_control", "boxN_src", "boxN_dst", "boxN_bank", "boxN_curve")
+_VA_BY_VALUE = ("Filter1FilterType", "Filter2FilterType", "BoxNControllerSetSource",
+                "BoxNControllerSetDestination", "BoxNControllerSetCurveType")
+
+
+def va_reason(b):
+    """An AN-X blocker as one reason to rank: the engine's parameter id (boxes as BoxN), with the value where it names the feature."""
+    pid = re.sub(r"^Box\d+", "BoxN", b["param"])
+    return f"{pid}={b['value']}" if pid in _VA_BY_VALUE else pid
+
+
+def va_summary(parts):
+    """Coverage of AN-X Parts by org.oscairn.va from each Part's set of reasons: parts covered, best effort,
+    then each reason with the parts it blocks and the parts it alone blocks (covered if it were built), and
+    the commonest exact combinations."""
+    blocks, alone = Counter(), Counter()
+    for reasons in parts:
+        blocks.update(reasons)
+        if len(reasons) == 1:
+            alone.update(reasons)
+    covered = sum(not r for r in parts)
+    return {"parts": len(parts), "covered": covered, "best_effort": len(parts) - covered,
+            "reasons": sorted(([k, n, alone[k]] for k, n in blocks.items()), key=lambda x: (-x[2], -x[1], x[0])),
+            "combinations": [[sorted(k), n] for k, n in Counter(r for r in parts if len(r) > 1).most_common(10)]}
+
+
+def va_summary_text(s, top=25):
+    lines = [f"AN-X parts on org.oscairn.va: {s['covered']} / {s['parts']} fully covered, {s['best_effort']} best effort"]
+    lines.append("Reasons a part is not fully covered, parts it is the only reason for first (alone / blocks):")
+    lines += [f"  {a:6} / {n:6}  {k}" for k, n, a in s["reasons"][:top]]
+    if s["combinations"]:
+        lines.append("Commonest combinations of two or more reasons:")
+        lines += [f"  {n:6}  {' + '.join(k)}" for k, n in s["combinations"]]
+    return "\n".join(lines)
 
 
 def pcm_reason(b):

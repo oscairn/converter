@@ -11,7 +11,7 @@ import shutil
 import sys
 import traceback
 
-from . import liveset, oscairn, performance, published, report, sourcedocs, sources, targets
+from . import liveset, oscairn, performance, published, report, sourcedocs, sources, targets, va
 from .sources import yamaha
 from .targets.oscairn_engines import _pcm_tool, _packs, _v1_options, find_plugins, pins, plugin_versions  # noqa: F401  (find_plugins, pins: public)
 from .waves import Waves
@@ -62,6 +62,7 @@ def build_parser(source, target=None):
     source.add_flags(c)
     c.epilog = sourcedocs.render_help(source, c)
     pc = sub.add_parser("pcm-coverage", help="count the sample Parts org.oscairn.sampler covers and rank what blocks the rest")
+    vc = sub.add_parser("va-coverage", help="count the AN-X Parts org.oscairn.va covers and rank what blocks the rest")
     ls = sub.add_parser("liveset", help="print a Live Set file as JSON")
     sub.add_parser("sources", help="list the sources (--from values) with their status")
     pc.add_argument("inputs", nargs="+", help=".pfm files, folders, `factory` or `user`, or @FILE: a list of .pfm paths, one a line")
@@ -73,6 +74,9 @@ def build_parser(source, target=None):
                     help="where packed samples are kept by their source file's hash")
     _v1_options(pc)
     pc.add_argument("--json", metavar="FILE", help="also write the summary and every sample Part's reasons as JSON")
+    vc.add_argument("inputs", nargs="+", help=".pfm files, folders, `factory` or `user`, or @FILE: a list of .pfm paths, one a line")
+    vc.add_argument("--va-coverage", metavar="VCBENCH", help="the engine's vcbench (default: $PERFCONV_VCBENCH, or vcbench on the PATH)")
+    vc.add_argument("--json", metavar="FILE", help="also write the summary and every AN-X Part's reasons as JSON")
     ls.add_argument("file", help="a liveset/BBPPPP-LiveSet.lst file")
     ls.add_argument("--performances", default=yamaha.USER, help="user performance folder (default: the plugin's)")
     ls.add_argument("--factory", default=yamaha.FACTORY, help="preset performance folder (default: the plugin's)")
@@ -115,6 +119,9 @@ def _main(argv=None):
 
     if args.cmd == "pcm-coverage":
         return pcm_coverage(args)
+
+    if args.cmd == "va-coverage":
+        return va_coverage(args)
 
     target.check(args, c)
     options = target.options(args)
@@ -260,6 +267,38 @@ def pcm_coverage(args):
             d["format1"] = {**s1, "pack_seconds": packs.seconds}
             with open(args.json, "w") as fh:
                 json.dump(d, fh, indent=1, ensure_ascii=False)
+    return 1 if errors else 0
+
+
+def va_coverage(args):
+    """Every AN-X Part of the inputs through the engine's coverage (as `convert --analog-engine va` decides it), counted."""
+    tool = va.find_tool(args.va_coverage)
+    if not tool:
+        raise SystemExit("va-coverage needs the engine's vcbench (--va-coverage, $PERFCONV_VCBENCH or the PATH)")
+    coverage = va.Coverage(tool)
+    files = []
+    for a in args.inputs:
+        files += [x for x in open(a[1:]).read().splitlines() if x] if a.startswith("@") else inputs([a])
+    waves = Waves(None, None, [])
+    parts, errors = [], []
+    for f in files:
+        try:
+            with open(f, "rb") as fh:
+                rep = performance.convert(fh.read(), f, waves, performance.Plugins(), None, None, with_effects=False,
+                                          analog_engine="va", va_coverage=coverage, sample_engine="sfizz", fm_engine="fm")[0]
+        except Exception as e:
+            errors.append({"source": f, "error": f"{type(e).__name__}: {e}"})
+            continue
+        parts += [{"source": f, "part": p["part"], "name": p["name"], "engine": p["engine"], "blocked": p["va_blocked"]}
+                  for p in rep.parts if "va_blocked" in p]
+    s = report.va_summary([frozenset(map(report.va_reason, p["blocked"])) for p in parts])
+    if args.json:
+        with open(args.json, "w") as fh:
+            json.dump({"performances": len(files), "errors": errors, "summary": s, "parts": parts}, fh, indent=1, ensure_ascii=False)
+    print(f"Performances: {len(files)}  errors: {len(errors)}")
+    for e in errors[:20]:
+        print(f"  error {e['source']}: {e['error']}")
+    print(report.va_summary_text(s))
     return 1 if errors else 0
 
 

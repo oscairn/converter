@@ -73,15 +73,15 @@ class Plugins:
 
 
 DEFAULT_VERSION = "0.1.0"  # for an engine whose build is not here, or not loadable on this machine
-RELEASED = {anx.PLUGIN_ID: "0.2.0", awm2.PLUGIN_ID: "0.6.0", va.PLUGIN_ID: "0.17.0", pcm.PLUGIN_ID: "0.13.0",
-            fm2.PLUGIN_ID: "0.6.14", arp.PLUGIN_ID: "0.3.0",  # engines whose current release is past DEFAULT_VERSION
+RELEASED = {anx.PLUGIN_ID: "0.2.0", awm2.PLUGIN_ID: "0.6.0", va.PLUGIN_ID: "0.18.2", pcm.PLUGIN_ID: "0.13.0",
+            fm2.PLUGIN_ID: "0.6.16", arp.PLUGIN_ID: "0.3.0",  # engines whose current release is past DEFAULT_VERSION
             # the effect plugins as org.oscairn.effects 0.7.1 holds them
             effects.REVERB: "0.11.0", effects.EQ: "0.5.0", effects.DELAY: "0.6.0", effects.DYNAMICS: "0.7.0",
             effects.TREMOLO_ROTARY: "0.6.0", effects.CHORUS: "0.6.0", effects.AMP_CHAIN_PLUGIN: "0.6.0",
             effects.ROTARY: "0.5.0"}
 # The plugin versions whose formats the converter writes, by series (0.x: a new minor version may
 # change them): --published takes the newest published release in its plugin's series.
-SUPPORTED = {fmx.PLUGIN_ID: "0.5", anx.PLUGIN_ID: "0.4", awm2.PLUGIN_ID: "0.8", arp.PLUGIN_ID: "0.3", va.PLUGIN_ID: "0.17.0",
+SUPPORTED = {fmx.PLUGIN_ID: "0.5", anx.PLUGIN_ID: "0.4", awm2.PLUGIN_ID: "0.8", arp.PLUGIN_ID: "0.3", va.PLUGIN_ID: "0.18.2",
              pcm.PLUGIN_ID: "0.13.0", fm2.PLUGIN_ID: "0.6",
              effects.EQ: "0.5", effects.DELAY: "0.6", effects.DYNAMICS: effects.DYNAMICS_SERIES, effects.REVERB: "0.11",
              effects.TREMOLO_ROTARY: "0.6", effects.CHORUS: effects.CHORUS_SERIES,
@@ -555,9 +555,12 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
             parts[-1]["input"]["receive"] = receive
         parts[-1].update(mute=mute, level=boxes.level, pan=pan)  # the Part Volume with its controllers at rest
         part_sends[part_id] = sends
+        scene_offsets = ((key, pcm.SCENE_OFFSETS, pcm_sound["part"]) if plugin_id == pcm.PLUGIN_ID and pcm._v0_11(pcm_version)
+                         else (key, va.SCENE_OFFSETS, {}) if plugin_id == va.PLUGIN_ID and va.has_scene_offsets(plugins.version(va.PLUGIN_ID))
+                         else None)
         scene_parts.append({"id": part_id, "sec": sec, "scenes": p["scenes"], "offset": boxes.volume - p2.peek("Volume"),
                             "arp": chain[0] if arp_part else None, "arp_switch": p1.peek("Part Arp Switch"),
-                            "shares": shares, "own": own_offsets, "sampler": (key, pcm_sound["part"]) if plugin_id == pcm.PLUGIN_ID and pcm._v0_11(pcm_version) else None,
+                            "shares": shares, "own": own_offsets, "scene_offsets": scene_offsets,
                             "keyboard": keyboard,
                             "zones": functools.partial(_scene_zones, velocities, bool(arp_part and plugin_id),
                                                        p["engine"] != 2, perf_shift)})

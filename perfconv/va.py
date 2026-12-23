@@ -32,12 +32,26 @@ HEADER, SNAPSHOT = "oscairn-va-state 5", "oscairn-va-contexts/5"
 MODELS_FROM = (0, 13, 0)  # the first VA release with models (0.13.0/0.14.0 numeric model index)
 MODEL_IDS_FROM = (0, 14, 1)  # the first VA release with string model IDs (asset-based models)
 MODEL_ITEMS_FROM = (0, 16, 0)  # the first VA release with RFC 0052 library-item models (org.oscairn.va.yamaha)
+SCENE_OFFSETS_FROM = (0, 18, 2)  # the first VA release with Part Scene offsets (ids 79-85) and Motion Lanes (86-89)
 MODEL_ITEM_TYPE = "org.oscairn.va.model"
 MODEL_AN_X = "org.oscairn.va.yamaha-an-x"  # the Yamaha AN-X model ID (Models/*.ova-model)
 MODEL_AN_X_SHA256 = "d39971641323b680449bab70e69ee920705d44f699a494f17a1da7cbf7b44694"
 MODEL_AN_X_LEGACY = 1  # 0.13.0/0.14.0 numeric Yamaha AN-X model index
 KNOB_PARAM = 3  # CLAP parameter ids 3-10 are Assignable Knobs 1-8, 0..1 = raw 0..1023 (the engine's docs/parameters.md)
 RIBBON_PARAM, SWITCH_PARAM = 11, 12  # the ribbon (0..1) and Assign Switches 1-2 (ids 12, 13: 0 or 1) as box sources
+OSC3_PW_LFO_DEPTH_PARAM = 78  # box destination 127 on oscillator 3 (0.18.2+)
+MOTION_LANE_PARAM = 86  # CLAP parameter ids 86-89 are Motion Lanes 1-4 (box sources 18-21, 0..1 = lane / 1023, 0.18.2+)
+# Part Scene offsets (0.18.2+, ids 79-85): Part offset key -> (param id, sound base key or None, steps, min, max).
+# Each replaces the part's offset directly (-64..63, raw = value + 64).
+SCENE_OFFSETS = {
+    "mix": {"Filter Cutoff Frequency": (79, None, 1, -64, 63),
+            "Filter Resonance/ Width": (80, None, 1, -64, 63),
+            "FEG Depth": (81, None, 1, -64, 63)},
+    "aeg": {"AEG Attack Time": (82, None, 1, -64, 63),
+            "AEG Decay Time": (83, None, 1, -64, 63),
+            "AEG Sustain Level": (84, None, 1, -64, 63),
+            "AEG Release Time": (85, None, 1, -64, 63)},
+}
 POLYPHONY = 16  # as Oscairn Analog's polyphony limit (anx.build); the shell's own limit, 1-64
 PART_VOLUME = 55  # a box on it is the Part's level (controls.py), not the engine's
 
@@ -119,6 +133,11 @@ def _models(version):
     return _version(version) >= MODELS_FROM
 
 
+def has_scene_offsets(version):
+    """Whether a VA build of `version` has Part Scene offset parameters (ids 79-85, 0.18.2+)."""
+    return _version(version) >= SCENE_OFFSETS_FROM
+
+
 def model_assets(version):
     """RFC 0052 model item asset reference(s) for a VA node of `version` (>= 0.16.0)."""
     return [oscairn.model_asset(MODEL_ITEM_TYPE, MODEL_AN_X, MODEL_AN_X_SHA256)] if _version(version) >= MODEL_ITEMS_FROM else []
@@ -164,6 +183,11 @@ def source_param(src):
     if 8 <= src <= 15:
         return KNOB_PARAM + src - 8
     return {6: RIBBON_PARAM, 16: SWITCH_PARAM, 17: SWITCH_PARAM + 1}.get(src)
+
+
+def motion_lane_param(src):
+    """The plugin parameter for Motion Lane box sources 18-21 (ids 86-89, 0.18.2+), or None."""
+    return MOTION_LANE_PARAM + src - 18 if 18 <= src <= 21 else None
 
 
 class Coverage:

@@ -54,6 +54,10 @@ the sample Parts the sample engine fully covers, those converted best effort and
 `convert` decides it, and ranks what keeps the rest from full coverage: each reason with the parts it affects and the
 parts it is the only reason for, the commonest combinations, and the host targets the converter lacks. INPUTS as for `convert`, or `@FILE` for a list of `.pfm` paths, one a line. It writes no library.
 
+`python3 -m perfconv va-coverage INPUTS --va-coverage VCBENCH [--json FILE]` counts the AN-X Parts Oscairn VA
+(`org.oscairn.va`) fully covers and those converted best effort, and ranks what blocks the rest by Parts affected and by
+Parts each reason alone blocks, plus the commonest combinations. INPUTS as for `pcm-coverage`. It writes no library.
+
 For archive builds of personal patches add `--arp-only-when-on`:
 
 ```
