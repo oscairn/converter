@@ -154,6 +154,16 @@ plan measured (section 15), written again for this converter:
   MULTI FX: from 0.7.0 the whole chain, before it only the settings of AMP_OPTIONS (amp_chain): wah pedal in %, LFO speed by Table
   #36, the knobs v / 10, the rest as stored. The model has no auto wah, Vibe, Tremolo or flangers: that stage is off, reported.
   As the Variation the five with a dry/wet are taken as wet only.
+  RING MODULATOR (this and the rest from 0.7.0): the frequency in semitones from 440 Hz, by the measured steps of the coarse knob,
+  the fine one going evenly in Hz to the coarse one's sixteenth step on; LFO speed s(v), cuts and shelves by Table #3.
+  DYNAMIC RING MODULATOR: as DYNAMIC FILTER, with cuts by Table #3.
+  CS RING MODULATOR: depth (v - 200) / 2, speed 0.2 x 10^(v / 256) Hz, stereoize and luster 2 (v - 50), output level v / 4 - 24 dB,
+  the rest as stored.
+  AUTO SYNTH: delay time v / 10 ms, cuts by Table #3, feedback and the offsets of it and the depth v - 64, the rest as stored.
+  SPIRALIZER P and F: speed s(|v - 128|), down below 128 (Table #60), step semitones v + 1, dry/wet v - 64, the rest as stored; the
+  TEMPO ones' speed as Table #13's note index.
+  CONTROL FLANGER and CONTROL PHASER: as the VCM ones, with a control and its two ends for the LFO.
+  As the Variation those with a dry/wet and the Control Flanger are taken as wet only.
   DAMPER RESONANCE: Damper Control as stored, dry/wet v - 64. Measured: the reference adds the sustain pedal (CC 64) to the
   stored Damper Control, up to 127; the plugin takes no MIDI, so the Part's own pedal assignment adds it (controls.pedal_target).
   On the Reverb and Variation buses the reverbs are fully wet.
@@ -206,6 +216,8 @@ MINI_FILTER_SET, AUTO_WAH_SET, TOUCH_WAH_SET, PEDAL_WAH_SET, DYNAMIC_FILTER_SET 
 TALKING_SET, ISOLATOR_SET, OPTIMIZER_SET, PRESENCE_SET = 12, 13, 14, 15  # the EQ plugin's
 COMP_DISTORTION_SET, BIT_CRUSHER_SET, WAVE_FOLDER_SET, NOISY_SET, TURNTABLE_SET, BOOSTER_SET = 11, 12, 13, 14, 15, 16  # the amp chain plugin's
 AMP_SIMULATOR_2_SET, HIGH_GAIN_SET, MULTI_FX_SET = 17, 18, 19  # the amp chain plugin's
+RING_SET, DYNAMIC_RING_SET, CS_RING_SET, AUTO_SYNTH_SET, SPIRAL_SET, TEMPO_SPIRAL_SET = 4, 5, 6, 7, 8, 9  # the tremolo & rotary plugin's
+CONTROL_FLANGER_SET, CONTROL_PHASER_SET = 19, 20  # the chorus plugin's
 REV_X_ROOM_SET, ROOM_SET, R3_PLATE_SET, SPACE_SET, GATED_SET, REVERSE_SET, SHIMMER_SET, DAMPER_SET = 10, 11, 12, 13, 14, 15, 16, 17  # the reverb plugin's
 EARLY_SET = 18  # the reverb plugin's
 UNI_DOWN_SET, UNI_UP_SET, PARALLEL_SET, MID_SIDE_SET, CHANNEL_STRIP_SET = 4, 5, 6, 7, 8  # the dynamics plugin's
@@ -236,12 +248,14 @@ VCM_FLANGER = 0x04 * 128 + 0x00
 CLASSIC_FLANGER = 0x04 * 128 + 0x10
 TEMPO_FLANGER = 0x04 * 128 + 0x20
 DYNAMIC_FLANGER = 0x04 * 128 + 0x30
+CONTROL_FLANGER = 0x04 * 128 + 0x08
 VCM_PHASER_MONO = 0x05 * 128 + 0x00
 VCM_PHASER_STEREO = 0x05 * 128 + 0x10
 TEMPO_PHASER = 0x05 * 128 + 0x20
 DYNAMIC_PHASER = 0x05 * 128 + 0x30
+CONTROL_PHASER = 0x05 * 128 + 0x18
 FLANGERS_PHASERS = (VCM_FLANGER, CLASSIC_FLANGER, TEMPO_FLANGER, DYNAMIC_FLANGER, VCM_PHASER_MONO, VCM_PHASER_STEREO, TEMPO_PHASER,
-                    DYNAMIC_PHASER)
+                    DYNAMIC_PHASER, CONTROL_FLANGER, CONTROL_PHASER)
 AMP_SIMULATOR_1 = 0x07 * 128 + 0x00
 AMP_SIMULATOR_2 = 0x07 * 128 + 0x10
 COMP_DISTORTION = 0x07 * 128 + 0x20
@@ -294,6 +308,15 @@ VCM_TOUCH_WAH = 0x0A * 128 + 0x10
 VCM_PEDAL_WAH = 0x0A * 128 + 0x20
 DYNAMIC_FILTER = 0x0C * 128 + 0x20
 ISOLATOR = 0x0C * 128 + 0x40
+RING_MODULATOR = 0x0C * 128 + 0x00
+CS_RING_MODULATOR = 0x0C * 128 + 0x08
+DYNAMIC_RING_MODULATOR = 0x0C * 128 + 0x10
+AUTO_SYNTH = 0x0C * 128 + 0x30
+SPIRALIZER_P = 0x0C * 128 + 0x38
+TEMPO_SPIRALIZER_P = 0x0C * 128 + 0x39
+SPIRALIZER_F = 0x0C * 128 + 0x3A
+TEMPO_SPIRALIZER_F = 0x0C * 128 + 0x3B
+SPIRALIZERS = (SPIRALIZER_P, TEMPO_SPIRALIZER_P, SPIRALIZER_F, TEMPO_SPIRALIZER_F)
 PRESENCE = 0x0D * 128 + 0x08
 STEREOPHONIC_OPTIMIZER = 0x0D * 128 + 0x18
 TALKING_MODULATOR = 0x0D * 128 + 0x20
@@ -319,7 +342,8 @@ TYPE_MODELS_070_FROM = (0, 7, 0)  # org.oscairn.effects 0.7.0 adds those of TYPE
 TYPES_070 = (EARLY_REFLECTION, UNI_COMP_DOWN, UNI_COMP_UP, PARALLEL_COMP, MS_EQ_COMPRESSOR, NOISE_GATE_COMP_EQ, VCM_MINI_FILTER,
              VCM_AUTO_WAH, VCM_TOUCH_WAH, VCM_PEDAL_WAH, DYNAMIC_FILTER, TALKING_MODULATOR, ISOLATOR, STEREOPHONIC_OPTIMIZER, PRESENCE,
              AMP_SIMULATOR_2, COMP_DISTORTION, US_HIGH_GAIN, AMP_CHAIN, BRITISH_LEGEND, NOISY, DIGITAL_TURNTABLE, BIT_CRUSHER, WAVE_FOLDER,
-             VCM_MINI_BOOSTER)
+             VCM_MINI_BOOSTER, RING_MODULATOR, DYNAMIC_RING_MODULATOR, CS_RING_MODULATOR, AUTO_SYNTH, *SPIRALIZERS, CONTROL_FLANGER,
+             CONTROL_PHASER)
 ROTARY_MODEL_ITEM_TYPE = "org.oscairn.effects.rotary-model"
 REVERB_MODEL_ITEM_TYPE = "org.oscairn.effects.reverb-model"
 DELAY_MODEL_ITEM_TYPE = "org.oscairn.effects.delay-model"
@@ -531,6 +555,26 @@ TYPE_MODELS = {
                   "b4dacce72a6a14b41ac135c3525fe1a4279f612e866a0ecfbf1e0aeabb86540e"),
     VCM_MINI_BOOSTER: (AMP_CHAIN_PLUGIN, 15, "org.oscairn.amp.yamaha-vcm-mini-booster", AMP_MODEL_ITEM_TYPE, "model",
                        "a2935897ccccdb7b3b11e78980603d3a92ed3e0a88a0da0de53a2400b530a1d4"),
+    RING_MODULATOR: (TREMOLO_ROTARY, 3, "org.oscairn.tremolo.yamaha-ring-modulator", TREMOLO_MODEL_ITEM_TYPE, "tremolo",
+                     "cb80b92385024430f8dd4fe8b2d821df9bd8bb72c0b55c0e3f754e8f91e49863"),
+    DYNAMIC_RING_MODULATOR: (TREMOLO_ROTARY, 4, "org.oscairn.tremolo.yamaha-dynamic-ring-modulator", TREMOLO_MODEL_ITEM_TYPE, "tremolo",
+                             "6e218af59abc5df80eb25bf90d4c99986d78d760fd600561ea7f3ddaf73e245f"),
+    CS_RING_MODULATOR: (TREMOLO_ROTARY, 5, "org.oscairn.tremolo.yamaha-cs-ring-modulator", TREMOLO_MODEL_ITEM_TYPE, "tremolo",
+                        "60b902b4b507d7e6c93e23ff697397b4976f303370579527d5006b7363e03c89"),
+    AUTO_SYNTH: (TREMOLO_ROTARY, 6, "org.oscairn.tremolo.yamaha-auto-synth", TREMOLO_MODEL_ITEM_TYPE, "tremolo",
+                 "dc2a241261c1f9db3362e16de095bef18039e83c7958adb3490a2b6042143c79"),
+    SPIRALIZER_P: (TREMOLO_ROTARY, 7, "org.oscairn.tremolo.yamaha-spiralizer-p", TREMOLO_MODEL_ITEM_TYPE, "tremolo",
+                   "7329f95fb254e13a62fa9300291d7011db422202d6f292823ac1629240584e94"),
+    TEMPO_SPIRALIZER_P: (TREMOLO_ROTARY, 7, "org.oscairn.tremolo.yamaha-tempo-spiralizer-p", TREMOLO_MODEL_ITEM_TYPE, "tremolo",
+                         "0d6dca6b0d053e5cb91008d516172bc2fe7a9192b17573ed7310f0ee16186b6e"),
+    SPIRALIZER_F: (TREMOLO_ROTARY, 8, "org.oscairn.tremolo.yamaha-spiralizer-f", TREMOLO_MODEL_ITEM_TYPE, "tremolo",
+                   "2cca1ad76ac4aa354c6f0970323483706230a14195407484842cd00ef2a3948b"),
+    TEMPO_SPIRALIZER_F: (TREMOLO_ROTARY, 8, "org.oscairn.tremolo.yamaha-tempo-spiralizer-f", TREMOLO_MODEL_ITEM_TYPE, "tremolo",
+                         "41823a0a3f3c7ab0b7607697bd59e6ee7ab92196cd74cdfc11f811dcf2f36c49"),
+    CONTROL_FLANGER: (CHORUS, 3, "org.oscairn.chorus.yamaha-control-flanger", CHORUS_MODEL_ITEM_TYPE, "model",
+                      "4ddeffc826a10a0b78253adbf96ffc9a1af91f1c83d9ee0a1313708661f4adf0"),
+    CONTROL_PHASER: (CHORUS, 4, "org.oscairn.chorus.yamaha-control-phaser", CHORUS_MODEL_ITEM_TYPE, "model",
+                     "4e966a018f40750d29d34991cfa16c2ef6dafb7baee7402f752c66650e6b2fb8"),
 }
 _MODE_MODEL_INFO = {model_id: (plugin_id, effect_type, item_type, picker_id, sha256)
                     for plugin_id, effect_type, model_id, item_type, picker_id, sha256 in
@@ -1989,9 +2033,83 @@ def multi_fx(p):
             c("Delay Control", p[14], 0, 127), c("Delay Time", p[15], 0, 127), c("Output Level", p[8], 0, 127)], c.out
 
 
+# The ring modulators, Auto Synth, the Spiralizers, Control Flanger and Control Phaser (oscairn/effects#90, from effects 0.7.0)
+def ring_step(i):
+    """The ring modulator's coarse frequency (0-127, and on to 143 for the fine one's end) in steps of 44100 / 65536 Hz: one step
+    each to 25, then even ratios, fitted to measured settings (Table #17 prints the frequencies cut short)."""
+    return i + 1 if i < 26 else round(225.2 * 1.057074 ** (i - 64))
+
+
+def ring_modulator(p):
+    """0C 00: frequency (semitones from 440 Hz) of the coarse and the fine knob, LFO wave, depth and speed, the cuts, the shelves, mix."""
+    c = Clamp()
+    low, high = ring_step(_index(p[0])), ring_step(_index(p[0]) + 16)
+    return [12 * math.log2((low + (high - low) * _index(p[1]) // 127) * 44100 / 65536 / 440), min(1, max(0, p[2])),
+            c("LFO Depth", p[3], 0, 127), speed_hz(p[4]), c("HPF Cutoff", master_hz(p[5]), 20, 8000),
+            c("LPF Cutoff", master_hz(p[6]), 1000, 20000), *delay_eq(c, p), _signed(c, "Mix", p[9])], c.out
+
+
+def dynamic_ring_modulator(p):
+    """0C 10: sensitivity, level offset, the cuts, attack, release, release curve, direction, threshold, the shelves, mix."""
+    c = Clamp()
+    return [c("Sensitivity", p[0], 0, 127), c("Dyna Level Offset", p[8], 0, 127), c("HPF Cutoff", master_hz(p[1]), 20, 8000),
+            c("LPF Cutoff", master_hz(p[2]), 1000, 20000), dyna_attack_ms(p[3]), _entry(DYNA_RELEASE_MS, p[4]),
+            c("Release Curve", p[5], 0, 127), min(1, max(0, p[6])), c("Threshold", p[7], 0, 127), *delay_eq(c, p),
+            _signed(c, "Mix", p[9])], c.out
+
+
+def cs_ring_modulator(p):
+    """0C 08: attack, decay, depth, speed, modulation, stereoize, luster, drive, output level, EG mode, depth mode, key on reset."""
+    c = Clamp()
+    return [c("Attack", p[0], 0, 100), c("Decay", p[1], 0, 100), c("Depth", (p[2] - 200) / 2, -100, 100),
+            0.2 * 10 ** (_index(p[3], 1024) / 256), c("Modulation", p[4], 0, 100), c("Stereoize", 2 * (p[5] - 50), -100, 100),
+            c("Luster", 2 * (p[6] - 50), -100, 100), c("Drive", p[7], 0, 100), c("Output Level", p[8] / 4 - 24, -24, 6),
+            *(min(1, max(0, v)) for v in p[10:13])], c.out
+
+
+def auto_synth(p):
+    """0C 30: speed, wave, depth and its offset, the cuts, delay time, its offset and level, dry level, feedback and its offset, AM speed,
+    wave, depth and phase."""
+    c = Clamp()
+    return [c("Mod Speed", p[0], 0, 127), min(3, max(0, p[1])), c("Mod Depth", p[2], 0, 127), _signed(c, "Mod Depth Offset R", p[3]),
+            c("HPF Cutoff", master_hz(p[4]), 20, 8000), c("LPF Cutoff", master_hz(p[5]), 1000, 20000), c("Delay Time", p[6] / 10, 0.1, 370),
+            c("Delay Time Offset R", p[7], 0, 884), c("Delay Level", p[8], 0, 127), c("Dry Mix Level", p[9], 0, 127),
+            _signed(c, "Feedback Level", p[10]), _signed(c, "FB Level Offset R", p[11]), c("AM Speed", p[12], 0, 127), min(3, max(0, p[13])),
+            c("AM Depth", p[14], 0, 127), min(1, max(0, p[15]))], c.out
+
+
+def spiralizer(tempo):
+    """0C 38 and 0C 3A, with `tempo` 0C 39 and 0C 3B: speed (Hz, down below 0, or the note index), offset, feedback, step mode, semitones
+    and scale, sync, offset and step transition rate, mix, with `tempo` the direction."""
+    def law(p):
+        c = Clamp()
+        speed = c("Spiral Speed", p[0], 0, 19) if tempo else math.copysign(speed_hz(abs(p[0] - 128)), p[0] - 128)
+        return [speed, c("Filter Offset", p[1], 0, 127), c("Feedback", p[2], 0, 127), min(2, max(0, p[3])),
+                c("Spiral Step Semitones", p[4] + 1, 1, 12), min(2, max(0, p[5])), min(1, max(0, p[6])),
+                c("Offset Transition Rate", p[7], 1, 62), c("Spiral Step Transition Rate", p[8], 0, 14), _signed(c, "Mix", p[9]),
+                *([min(1, max(0, p[14]))] if tempo else [])], c.out
+    return law
+
+
+def control_flanger(p):
+    """04 08: control, lower and upper range, feedback, type, spread, mix."""
+    c = Clamp()
+    return [c("Flanger Control", p[0], 0, 127), c("Lower Range", p[1], 0, 127), c("Upper Range", p[2], 0, 127), c("Feedback", p[3], 0, 127),
+            min(2, max(0, p[4])) + 1, c("Spread", p[5], 0, 127), c("Mix", p[6], 0, 127)], c.out
+
+
+def control_phaser(p):
+    """05 18: control, lower and upper range, feedback, stage (index), mode, color, spread."""
+    c = Clamp()
+    return [c("Phase Control", p[0], 0, 127), c("Lower Range", p[1], 0, 127), c("Upper Range", p[2], 0, 127), c("Feedback", p[3], 0, 127),
+            min(3, max(0, p[4])), min(1, max(0, p[5])) + 1, c("Color", p[6], 0, 127), c("Spread", p[7], 0, 127)], c.out
+
+
 # Where a model is only a likeness of the reference (oscairn/effects data/measurements/amp-types, filter-mod-distortion,
-# tempo-dynamic-control, early-reflection-dynamics, filters-wahs and amps-distortion):
+# tempo-dynamic-control, early-reflection-dynamics, filters-wahs, amps-distortion and ring-spiral):
 # type -> ((raw parameter number, raw parameters -> whether it is so at them, what is said), ...)
+_SPIRAL_SWITCH = (16, lambda p: not p[15], "the Spiral Switch has no target: the model plays as with it on (measured only standing still, "
+                  "where the switch changes nothing)")
 LIKENESSES = {
     US_COMBO: ((1, lambda p: p[0], "with Gain Boost the power stage is a likeness"),
                (2, lambda p: p[1] > 60, "above 6.0 the power stage is a likeness")),
@@ -2036,7 +2154,16 @@ LIKENESSES = {
                         "and the model only rings")),
     US_HIGH_GAIN: ((2, lambda p: p[1] > 20, "above 2.0 the amplifier is a likeness: its tubes are fitted to renders"),
                    (8, lambda p: p[0] in (2, 5) and p[7] != 50, "on the Modern types the model is furthest off with the Master away from 5.0")),
-    BRITISH_LEGEND: ((1, lambda p: not p[0], "at High sensitivity the amplifier is a likeness once it distorts"),)}
+    BRITISH_LEGEND: ((1, lambda p: not p[0], "at High sensitivity the amplifier is a likeness once it distorts"),),
+    RING_MODULATOR: ((5, lambda p: p[3] and p[4] == 127, "the fastest LFO is a likeness"),),
+    DYNAMIC_RING_MODULATOR: ((1, lambda p: p[0], "the moving frequency strays from the reference's, more so downward"),),
+    CS_RING_MODULATOR: ((3, lambda p: p[2] != 200, "the envelope starts with a sound out of silence, not with each key as on the reference"),
+                        (8, lambda p: p[7], "the drive is measured on quiet sounds only: on loud ones it is a guess")),
+    AUTO_SYNTH: ((2, lambda p: p[1] == 1 and p[2], "with this wave (a sine) the moving line is a likeness"),),
+    **{t: (_SPIRAL_SWITCH,) for t in SPIRALIZERS},
+    SPIRALIZER_P: (_SPIRAL_SWITCH, (1, lambda p: abs(p[0] - 128) >= 112 and p[2] >= 110, "from 17.5 Hz with this much feedback the spiral is "
+                                    "a likeness")),
+    CONTROL_FLANGER: ((4, lambda p: p[3] == 127, "at the highest feedback the flanger is a likeness"),)}
 MULTI_FX_LIKENESSES = (
     (2, lambda p: p[1] > 1, "the auto wahs have no target: the wah is off"),
     (4, lambda p: p[3] == 7, "the Modern distortion is a likeness where it is driven hard"),
@@ -2089,7 +2216,7 @@ def unbuilt(t, b, prefix, type_models=()):
         return "classic compressor: the type has no Master Effect use"
     if t in (*AMPS, *ANALOG_DELAYS, *FLANGERS_PHASERS, HARMONIC_ENHANCER, PITCH_CHANGE, CONTROL_FILTER, TECH_MODULATION, GS1_ENSEMBLE,
              CONTROL_DELAY, NOISE_GATE_COMP_EQ, VCM_AUTO_WAH, VCM_TOUCH_WAH, VCM_PEDAL_WAH, TALKING_MODULATOR,
-             STEREOPHONIC_OPTIMIZER, COMP_DISTORTION, NOISY, DIGITAL_TURNTABLE,
+             STEREOPHONIC_OPTIMIZER, COMP_DISTORTION, NOISY, DIGITAL_TURNTABLE, DYNAMIC_RING_MODULATOR, AUTO_SYNTH,
              *({AMP_CHAIN} & set(type_models))) and prefix == "Master Effect":
         return f"{display_name(t)}: the type has no Master Effect use"
     if t in REVERB_USES and not prefix.startswith(REVERB_USES[t]):
@@ -2101,17 +2228,19 @@ SIDE_CHAIN_OFF = 127
 
 
 def side_chain(sec, block, key, t):
-    """Reports a side-chain source (Part 1-16, A/D or Master) of a compressor or a dynamic flanger, phaser or filter, which the
-    plugins have no input for yet: they follow their own input."""
+    """Reports a side-chain source (Part 1-16, A/D or Master) of a compressor, a dynamic flanger, phaser or filter or a ring modulator,
+    which the plugins have no input for yet: they follow their own input, and the plain ring modulator keeps its oscillator."""
     v = block.peek(key)
     level = {CLASSIC_COMPRESSOR: 11, MULTI_BAND_COMP: 16, DYNAMIC_FLANGER: 12, DYNAMIC_PHASER: 12, UNI_COMP_DOWN: 17,
-             UNI_COMP_UP: 17, DYNAMIC_FILTER: 12}.get(t)
-    sweep = {DYNAMIC_FLANGER: "chorus", DYNAMIC_PHASER: "chorus", DYNAMIC_FILTER: "EQ"}.get(t)
+             UNI_COMP_UP: 17, DYNAMIC_FILTER: 12, RING_MODULATOR: 12, DYNAMIC_RING_MODULATOR: 12}.get(t)
+    sweep = {DYNAMIC_FLANGER: "chorus", DYNAMIC_PHASER: "chorus", DYNAMIC_FILTER: "EQ", RING_MODULATOR: "tremolo & rotary",
+             DYNAMIC_RING_MODULATOR: "tremolo & rotary"}.get(t)
+    does = "keeps its own oscillator" if t == RING_MODULATOR else "follows its own input" if sweep else "compresses on its own input"
     if (sweep or t in (VCM_COMPRESSOR_376, CLASSIC_COMPRESSOR, MULTI_BAND_COMP, UNI_COMP_DOWN, UNI_COMP_UP)) and v != SIDE_CHAIN_OFF:
         source = f"Part {v + 1}" if v < 16 else {16: "A/D", 17: "Master"}.get(v, str(v))
         add(sec, APPROXIMATED, block.label, key, f"side-chain from {source}: the {sweep or 'dynamics'} plugin has no side-chain "
-            f"input yet, so it {'follows' if sweep else 'compresses on'} its own input" +
-            (f"; its Side Chain Input Level (parameter {level}) has no target" if level else ""), v)
+            f"input yet, so it {does}" +
+            (f"; its {'Modulator' if t == RING_MODULATOR else 'Side Chain'} Input Level (parameter {level}) has no target" if level else ""), v)
 
 
 # Types built, by number: (plugin, mode, the parameters they read (1-based), raw parameters -> (values, clamped))
@@ -2186,6 +2315,16 @@ BUILT = {VCM_EQ_501: (EQ, FIVE_BAND, range(1, 15), lambda p: five_band(p[:14])),
          BIT_CRUSHER: (AMP_CHAIN_PLUGIN, BIT_CRUSHER_SET, range(1, 12), bit_crusher),
          WAVE_FOLDER: (AMP_CHAIN_PLUGIN, WAVE_FOLDER_SET, (*range(1, 6), *range(9, 17)), wave_folder),
          VCM_MINI_BOOSTER: (AMP_CHAIN_PLUGIN, BOOSTER_SET, (*range(1, 6), 9, 11), mini_booster),
+         RING_MODULATOR: (TREMOLO_ROTARY, RING_SET, (*range(1, 8), 10, *range(12, 17)), ring_modulator),
+         DYNAMIC_RING_MODULATOR: (TREMOLO_ROTARY, DYNAMIC_RING_SET, (*range(1, 11), *range(12, 17)), dynamic_ring_modulator),
+         CS_RING_MODULATOR: (TREMOLO_ROTARY, CS_RING_SET, (*range(1, 10), 11, 12, 13), cs_ring_modulator),
+         AUTO_SYNTH: (TREMOLO_ROTARY, AUTO_SYNTH_SET, range(1, 17), auto_synth),
+         SPIRALIZER_P: (TREMOLO_ROTARY, SPIRAL_SET, (*range(1, 11), 16), spiralizer(False)),
+         TEMPO_SPIRALIZER_P: (TREMOLO_ROTARY, TEMPO_SPIRAL_SET, (*range(1, 11), 15, 16), spiralizer(True)),
+         SPIRALIZER_F: (TREMOLO_ROTARY, SPIRAL_SET, (*range(1, 11), 16), spiralizer(False)),
+         TEMPO_SPIRALIZER_F: (TREMOLO_ROTARY, TEMPO_SPIRAL_SET, (*range(1, 11), 15, 16), spiralizer(True)),
+         CONTROL_FLANGER: (CHORUS, CONTROL_FLANGER_SET, range(1, 8), control_flanger),
+         CONTROL_PHASER: (CHORUS, CONTROL_PHASER_SET, range(1, 9), control_phaser),
          REV_X_HALL: (REVERB, HALL_A, range(1, 10), rev_x_hall),
          REVERB_01_02: (REVERB, HALL_B, (1, 2, 3, 4, 5, 10, 11, 12, 13, 14), tank_reverb),
          REVERB_01_30: (REVERB, STAGE_A, (1, 2, 3, 4, 5, 10, 11, 12, 13, 14), tank_reverb),
@@ -2260,10 +2399,10 @@ def build(sec, b, prefix, t, rotary_ab=False, mode_models=False, type_models=())
     if prefix == "Variation" and t in (VCM_FLANGER, CLASSIC_FLANGER, TEMPO_FLANGER, LO_FI, PITCH_CHANGE, AMP_SIMULATOR_1,
                                       CONTROL_FILTER, TECH_MODULATION, COMP_DISTORTION_DELAY, TEMPO_PHASER, DYNAMIC_PHASER, DYNAMIC_FLANGER,
                                       UNI_COMP_DOWN, UNI_COMP_UP, DYNAMIC_FILTER, VCM_MINI_FILTER, AMP_SIMULATOR_2, COMP_DISTORTION, NOISY,
-                                      BIT_CRUSHER, WAVE_FOLDER):
-        # taken as the chorus family's, not measured: nearly every factory one stores 0 (the Amp Simulators, Comp Distortion and
-        # Noisy have none there)
-        raw[6 if t == VCM_FLANGER else 9] = 127
+                                      BIT_CRUSHER, WAVE_FOLDER, RING_MODULATOR, DYNAMIC_RING_MODULATOR, *SPIRALIZERS, CONTROL_FLANGER):
+        # taken as the chorus family's, not measured: nearly every factory one stores 0 (the Amp Simulators, Comp Distortion, Noisy,
+        # Control Flanger and Tempo Spiralizer P have none there)
+        raw[6 if t in (VCM_FLANGER, CONTROL_FLANGER) else 9] = 127
     if prefix == "Variation" and t in (UNI_COMP_DOWN, UNI_COMP_UP):
         raw[14] = 1  # the Data List: the Clipper Source is fixed to Wet there
     if prefix in ("Reverb", "Variation") and t in (*TANK_REVERBS, *REVERB_USES):
@@ -2481,6 +2620,8 @@ _MS_COMP = ((-60.0, 0.0, False), (0.0, 100.0, True), (-20.0, 20.0, False))
 _MS_EQ = tuple(r for hz in ((16.0, 10000.0, False), (400.0, 16000.0, False)) for r in (hz, (-18.0, 18.0, False), (0.0, 16.0, False)))
 _GATE = ((1.0, 200.0, False), (10.0, 3000.0, False))
 _PERCENT, _CRUSH_HZ = (0.0, 100.0, False), (758.3, 44100.0, False)
+_WHOLE, _SWITCH, _WAVES, _BOTH = (0.0, 100.0, True), (0.0, 1.0, True), (0.0, 3.0, True), (-100.0, 100.0, False)
+_SPIRAL = (_RAW, _RAW, (0.0, 2.0, True), (1.0, 12.0, True), (0.0, 2.0, True), _SWITCH, (1.0, 62.0, True), (0.0, 14.0, True), _BAL)
 for _plugin, _set, _ranges in (
         (DYNAMICS, MULTIBAND_SET, _BAND * 3 + ((16.0, 20000.0, False),) * 2 + ((10.0, 3000.0, False),)),
         (AMP_CHAIN_PLUGIN, CLEAN_COMBO_SET, (_KNOB,) * 7 + ((0.0, 10.0, True), (0.0, 2.0, True), (0.0, 1.0, True), (0.0, 2.0, True),
@@ -2548,6 +2689,17 @@ for _plugin, _set, _ranges in (
         (AMP_CHAIN_PLUGIN, HIGH_GAIN_SET, ((0.0, 5.0, True),) + (_KNOB,) * 6 + _CAB),
         (AMP_CHAIN_PLUGIN, MULTI_FX_SET, (_KNOB, (0.0, 1.0, True), _PERCENT, (0.0, 2.0, True), (0.05, 20.0, False), (0.0, 7.0, True), _KNOB,
                                           (0.0, 8.0, True), _KNOB, _KNOB, (0.0, 12.0, True), (0.0, 10.0, True), _RAW, _RAW, _RAW)),
+        (TREMOLO_ROTARY, RING_SET, ((-118.0, 58.0, False), _SWITCH, _RAW, (0.0, 39.7, False), _HPF, _LPF, *_EQ3[:4], _BAL)),
+        (TREMOLO_ROTARY, DYNAMIC_RING_SET, (_RAW, _RAW, _HPF, _LPF, (0.3, 227.0, False), (2.6, 2171.0, False), _RAW, _SWITCH, _RAW, *_EQ3[:4],
+                                            _BAL)),
+        (TREMOLO_ROTARY, CS_RING_SET, (_WHOLE, _WHOLE, _BOTH, (0.2, 2000.0, False), _WHOLE, _BOTH, _BOTH, _WHOLE, (-24.0, 6.0, False),
+                                       _SWITCH, _SWITCH, _SWITCH)),
+        (TREMOLO_ROTARY, AUTO_SYNTH_SET, (_RAW, _WAVES, _RAW, _BAL, _HPF, _LPF, (0.1, 370.0, False), (0.0, 884.0, True), _RAW, _RAW, _BAL, _BAL,
+                                          _RAW, _WAVES, _RAW, _SWITCH)),
+        (TREMOLO_ROTARY, SPIRAL_SET, ((-39.7, 39.7, False), *_SPIRAL)),
+        (TREMOLO_ROTARY, TEMPO_SPIRAL_SET, ((0.0, 19.0, True), *_SPIRAL, _SWITCH)),
+        (CHORUS, CONTROL_FLANGER_SET, (_RAW,) * 4 + ((1.0, 3.0, True), _RAW, _RAW)),
+        (CHORUS, CONTROL_PHASER_SET, (_RAW,) * 4 + (_WAVES, (1.0, 2.0, True), _RAW, _RAW)),
         # of the reverbs, those with an insertion use: only insertion parameters take boxes
         (REVERB, ROOM_SET, ((0.3, 30.0, False), _TEN, _MS, _HPF, _LPF, _MS, (0.0, 4.0, True), _BAL, _DAMP, _BAL, _BAL)),
         (REVERB, GATED_SET, _BURST), (REVERB, REVERSE_SET, _BURST), (REVERB, EARLY_SET, ((0.0, 5.0, True), *_BURST[1:])),
@@ -2603,6 +2755,8 @@ _UNI_RAW = {1: (0, 120), 2: (0, 8), 3: _FULL, 4: _FULL, 5: _FULL, 6: (0, 1), 7: 
             12: (0, 120), 13: _FULL, 14: (0, 100), 15: (0, 1), 17: _FULL}
 _WAH_RAW = {1: _FULL, 2: _FULL, 3: _FULL, 4: (40, 88), 5: (0, 1), 6: (0, 3), 7: (0, 80), 8: (24, 84)}
 _CABINET_RAW = {9: _FULL, 11: (0, 10), 12: (0, 2), 13: (0, 1)}
+_SPIRAL_RAW = {1: (1, 255), 2: _FULL, 3: _FULL, 4: (0, 2), 5: (0, 11), 6: (0, 2), 7: (0, 1), 8: (1, 62), 9: (0, 14), 10: _WET, 16: (0, 1)}
+_TEMPO_SPIRAL_RAW = {**_SPIRAL_RAW, 1: (0, 19), 15: (0, 1)}
 RAW_RANGES = {
     VCM_EQ_501: {1: (12, 84), 2: (60, 300), 3: (0, 60), 4: (20, 124), 5: (0, 360), 6: (0, 60), 7: (20, 124), 8: (0, 360), 9: (0, 60),
                  10: (20, 124), 11: (0, 360), 12: (60, 124), 13: (60, 300), 14: (60, 300)},
@@ -2680,6 +2834,14 @@ RAW_RANGES = {
     WAVE_FOLDER: {1: (0, 1000), 2: (0, 1), 3: _FULL, 4: (0, 1023), 5: (0, 100), 9: (0, 120), 10: _WET, 11: (0, 120), 12: _FULL, 13: (0, 15),
                   14: (0, 9), 15: (0, 100), 16: (0, 3)},
     VCM_MINI_BOOSTER: {1: (0, 10000), 2: (0, 500), 3: (0, 100), 4: (0, 1), 5: (0, 2), 9: (0, 120), 11: (0, 120)},
+    RING_MODULATOR: {1: _FULL, 2: _FULL, 3: (0, 1), 4: _FULL, 5: _FULL, 6: (0, 52), 7: (34, 60), 10: _WET, 12: _FULL, **_EQ_OUT},
+    DYNAMIC_RING_MODULATOR: {**{n: _FULL for n in (1, 4, 5, 6, 8, 9, 12)}, 2: (0, 52), 3: (34, 60), 7: (0, 1), 10: _WET, **_EQ_OUT},
+    CS_RING_MODULATOR: {**{n: (0, 100) for n in (1, 2, 5, 6, 7, 8)}, 3: (0, 400), 4: (0, 1024), 9: (0, 120), 11: (0, 1), 12: (0, 1), 13: (0, 1)},
+    AUTO_SYNTH: {**{n: _FULL for n in (1, 3, 9, 10, 13, 15)}, 2: (0, 3), 4: _WET, 5: (0, 52), 6: (34, 60), 7: (1, 3700), 8: (0, 884),
+                 11: _WET, 12: _WET, 14: (0, 3), 16: (0, 1)},
+    SPIRALIZER_P: _SPIRAL_RAW, SPIRALIZER_F: _SPIRAL_RAW, TEMPO_SPIRALIZER_P: _TEMPO_SPIRAL_RAW, TEMPO_SPIRALIZER_F: _TEMPO_SPIRAL_RAW,
+    CONTROL_FLANGER: {**{n: _FULL for n in (1, 2, 3, 4, 6, 7)}, 5: (0, 2)},
+    CONTROL_PHASER: {**{n: _FULL for n in (1, 2, 3, 4, 7, 8)}, 5: (0, 3), 6: (0, 1)},
     REVERB_01_02: {**_TANK, 15: _WET}, REVERB_01_30: _TANK, SPX_ROOM: {**_TANK, 15: _WET}, GATED_REVERB: _BURST_RAW,
     REVERSE_REVERB: _BURST_RAW, DAMPER_RESONANCE: {10: _WET, 16: _FULL}}
 # Slots the Data List prints as "-": a box on one moves nothing on the reference either (measured on SPX Hall 7 and 8 and VCM EQ 501 16,
