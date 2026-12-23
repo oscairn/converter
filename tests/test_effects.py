@@ -3202,6 +3202,159 @@ class RingModulatorsAndSpiralsFrom070(unittest.TestCase):
                                    f"its {level} Input Level (parameter 12) has no target")
 
 
+class BeatRepeatsSliceAndVinylBreakFrom070(unittest.TestCase):
+    """The four Beat Repeats, Slice and Vinyl Break: effects >= 0.7.0 (oscairn/effects#92)."""
+
+    insertion, bus = TypesWithoutAMode.insertion, TypesWithoutAMode.bus
+    node, said, assertValues = TypesFrom061.node, TypesFrom061.said, TypesFrom061.assertValues
+    TREM, DLY = (effects.TREMOLO_ROTARY, "org.oscairn.effects.tremolo-model", "tremolo"), (effects.DELAY, "org.oscairn.effects.delay-model", "model")
+    REPEAT = ("org.oscairn.delay.yamaha-beat-repeat", "ba84a9a13b9f6cd8e740bc0f84ea988ab194867b3761787eb757b9f3db620c3b")
+    # type: (raw, (plugin, item type, picker), parameter set, Type, model, model hash, values, node name)
+    CASES = {
+        effects.BEAT_REPEAT_EVEN: ([1, 6, 0, 68, 35, 38, 127, 92, 50, 100, 2, 74, 63, 99, 0, 2, 48, 34, 78, 0, 3], DLY, 9, 6, *REPEAT,
+                                   [1, 84, 3, 68, 35, 38, 1, 28, -14, 0, 0, 2, 0, 48, 34, 78, 2, 1000, 6.3, 36, 5], "Beat Repeat (even)"),
+        effects.SLICE: ([7, 48, 3, 32, 100, 12, 6, 20, 5, 100, 0, 0, 22, 70, 46, 60], TREM, 10, 9, "org.oscairn.tremolo.yamaha-slice",
+                        "d6a3709ba5ced46cb7739c679e572663168826c10c646d0f7661d2a3cc49690d",
+                        [7, 48, 12, 3, 32, 5, 6, 36, 20, 250, 6, 4000, -4, 36], "Slice"),
+        effects.VINYL_BREAK: ([0, 3, 51, 0, 0, 0, 0, 0, 0, 100, 87, 0, 0, 0, 0, 0], DLY, 10, 7, "org.oscairn.delay.yamaha-vinyl-break",
+                              "b89ae94854355e1b306f962b96668cd4bb7c99a5f248986e99f7a26116a137e5", [0, 3, 4.5, 36, 2], "Vinyl Break"),
+        effects.BEAT_REPEAT_EVEN_TRIPLET: ([1, 10, 0, 100, 0, 0, 96, 69, 64, 127, 0, 74, 0, 79, 0, 1, 100, 0, 0, 0, 0], DLY, 9, 6, *REPEAT,
+                                           [1, 50, 0, 100, 0, 0, 0.50794, 5, 0, 0, 0, 1, 0, 100, 0, 0, 0, 1000, 0, 63, 0],
+                                           "Beat Repeat (evn+tri.)"),
+        effects.BEAT_REPEAT_FREE: ([1, 74, 0, 40, 0, 80, 127, 64, 64, 100, 2, 32, 16, 99, 1, 0, 100, 28, 0, 1, 4], DLY, 9, 6, *REPEAT,
+                                   [1, 74, 4, 40, 0, 80, 1, 0, 0, 1, 0, 0, 1, 100, 28, 0, 2, 89.12509, 1.6, 36, 5], "Beat Repeat (free)"),
+        effects.BEAT_REPEAT_TRIPLET: ([0, 5, 1, 92, 0, 0, 1, 64, 64, 64, 1, 57, 40, 98, 0, 0, 70, 24, 42, 0, 4], DLY, 9, 6, *REPEAT,
+                                      [0, 64, 4, 92, 0, 0, -1, 0, 0, 0, 1, 0, 0, 70, 24, 42, 1, 375.83740, 4, 0, 4.75], "Beat Repeat (triplet)"),
+    }
+    # the parameters reported at the raw values above
+    SAID = {effects.BEAT_REPEAT_EVEN: [1, 5], effects.SLICE: [1], effects.VINYL_BREAK: [2], effects.BEAT_REPEAT_EVEN_TRIPLET: [1],
+            effects.BEAT_REPEAT_FREE: [1, 5, 15, 20], effects.BEAT_REPEAT_TRIPLET: [1]}
+
+    def convert(self, perf, version="0.7.0"):
+        return TypesWithoutAMode.convert(self, perf, version)
+
+    def test_type_numbers(self):
+        self.assertEqual([effects.type_name(t) for t in self.CASES], ["0C 78", "0C 50", "0C 70", "0C 7A", "0C 7B", "0C 79"])
+        self.assertLessEqual(set(self.CASES), set(effects.TYPES_070))
+
+    def test_each_insertion_is_its_type_and_model_at_070(self):
+        for t, (raw, (plugin, item_type, picker), pset, type_, model, sha, values, name) in self.CASES.items():
+            for version in ("0.7.0", "0.7.1", "0.10.0", "1.0.0"):
+                with self.subTest(name, version=version):
+                    _, doc, states, sounds = self.convert(self.insertion(t, raw), version)
+                    node = self.node(doc)
+                    self.assertEqual((node["plugin"]["id"], node["name"]), (plugin, name))
+                    state = states[node["key"]].state
+                    self.assertValues(oscs(state)[1], pset, type_, values)
+                    self.assertEqual(effects.decode_mode_model_body(effects.decode_oscs_body(state)), (type_, model, sha))
+                    item = {"type": item_type, "id": model, "sha256": sha}
+                    self.assertEqual(node["itemChoices"], [{"picker": picker, "value": type_, **item}])
+                    self.assertEqual(node["assets"], [oscairn.model_asset(item_type, model, sha)])
+                    self.assertIn(item, doc["dependencies"]["items"])
+                    self.assertEqual(sounds[0][0]["dependencies"]["items"], [item])
+            self.assertEqual(list(self.said(t)), [f"Insertion-A Parameter {n}" for n in self.SAID[t]])
+
+    def test_before_070_they_stay_not_built(self):
+        for t, (raw, _, _, _, model, _, _, name) in self.CASES.items():
+            for version in (None, "0.5.2", "0.6.0", "0.6.1", "0.6.99"):
+                for perf in (self.insertion(t, raw, box=1), self.bus("Variation", t, raw), self.bus("Master Effect", t, raw)):
+                    with self.subTest(name, version=version):
+                        rep, doc, _, _ = self.convert(perf, version)
+                        self.assertNotIn(name, [n["name"] for n in doc["nodes"]])
+                        self.assertNotIn(model, [i["id"] for i in doc["dependencies"].get("items", [])])
+                        self.assertFalse([c for c in doc["controls"] if c["targets"]])
+                        self.assertTrue(any(i["note"].startswith(f"type {effects.type_name(t)} is not built in the effects plugins yet")
+                                            for i in rep.items + rep.parts[0]["items"]))
+
+    def test_the_gate(self):
+        self.assertLessEqual(set(self.CASES), effects.type_models_enabled("0.7.0") - effects.type_models_enabled("0.6.99"))
+
+    def test_a_070_package_beside_an_older_plugin_does_not_open_them(self):
+        for t, (raw, (plugin, *_), *_) in self.CASES.items():
+            class Mixed(performance.Plugins):
+                def package_version(self, plugin_id, old=plugin):
+                    return "0.6.1" if plugin_id == old else "0.7.0"
+            _, (doc, _), _, _ = performance.convert(pfm.write(self.insertion(t, raw)), "x.pfm", Waves(None, None, []), Mixed(), None, None)
+            self.assertIsNone(self.node(doc))
+
+    def test_every_length_is_the_printed_part_of_a_beat(self):
+        # Table #48's parts of a beat at the Lengths the three short lists offer
+        parts = {0: 256, 2: 192, 7: 128, 11: 96, 19: 64, 21: 48, 24: 32, 28: 24, 34: 16, 40: 12, 50: 8, 64: 6, 84: 4, 94: 3, 107: 2, 117: 1.5, 127: 1}
+        for t, want in ((effects.BEAT_REPEAT_EVEN, [256, 128, 64, 32, 16, 8, 4, 2, 1]),
+                        (effects.BEAT_REPEAT_TRIPLET, [192, 96, 48, 24, 12, 6, 3, 1.5, 1]),
+                        (effects.BEAT_REPEAT_EVEN_TRIPLET, [256, 192, 128, 96, 64, 48, 32, 24, 16, 12, 8, 6, 4, 3, 2, 1.5, 1])):
+            self.assertEqual(effects.RAW_RANGES[t][2], (0, len(want) - 1))
+            self.assertEqual([parts[effects.beat_repeat_length(t, v)] for v in range(len(want))], want)
+        self.assertEqual([effects.beat_repeat_length(effects.BEAT_REPEAT_FREE, v) for v in range(128)], list(range(128)))
+
+    def test_law_ends(self):
+        inside = {(effects.VINYL_BREAK, 2): (30, -30),  # a higher Speed Adjust is slower
+                  (effects.BEAT_REPEAT_TRIPLET, 1): (2, 127),  # 1/192 of a beat
+                  **{(t, 17): (14.12538, 21100) for t in effects.BEAT_REPEATS}}
+        for t, (_, (plugin, *_), pset, *_, values, name) in self.CASES.items():
+            for end in (0, 1):
+                raw = [effects.RAW_RANGES[t].get(n, (0, 0))[end] for n in range(1, 22)]
+                got, out = effects.BUILT[t][3](raw)
+                self.assertEqual((len(got), out), (len(values), []), name)
+                for i, v in enumerate(got):
+                    self.assertAlmostEqual(v, inside.get((t, i), effects.PARAMS[plugin][pset << 8 | i])[end], places=4, msg=f"{name} {i}")
+
+    def test_values_outside_the_ranges_stay_in_the_plugins(self):
+        for t, (_, (plugin, *_), pset, *_, name) in self.CASES.items():
+            for v in (0, 127, 1000, 16383):
+                for i, x in enumerate(effects.BUILT[t][3]([v] * 21)[0]):
+                    low, high = effects.PARAMS[plugin][pset << 8 | i][:2]
+                    self.assertTrue(low <= x <= high, f"{name} {i}: {x} from {v}")
+
+    def test_boxes_move_the_insertions(self):
+        # Assignable Knob 1 at the top, +32: half the parameter's values
+        for t, n, pid, want in ((effects.BEAT_REPEAT_EVEN, 2, 2305, 127), (effects.BEAT_REPEAT_EVEN, 21, 2306, 4),
+                                (effects.BEAT_REPEAT_TRIPLET, 1, 2304, 1), (effects.BEAT_REPEAT_TRIPLET, 7, 2310, 0),
+                                (effects.BEAT_REPEAT_EVEN_TRIPLET, 16, 2315, 2), (effects.BEAT_REPEAT_FREE, 12, 2321, 3548.13389),
+                                (effects.SLICE, 2, 2561, 98), (effects.VINYL_BREAK, 1, 2560, 1), (effects.VINYL_BREAK, 3, 2562, -25.5)):
+            with self.subTest(t=effects.type_name(t), n=n):
+                _, doc, states, _ = self.convert(self.insertion(t, self.CASES[t][0], box=n, knob=1023))
+                (target,) = [c for c in doc["controls"] if c["name"] == "Assign 1"][0]["targets"]
+                self.assertEqual(target["param"], pid)
+                self.assertAlmostEqual(oscs(states[target["node"]].state)[1][pid], want, places=3)
+        for t, (raw, *_, values, name) in self.CASES.items():  # each parameter moves its own, but Slice's Phase Reset
+            moved = [effects.plugin_param(t, n, raw)[0] for n in effects.RAW_RANGES[t] if (t, n) != (effects.SLICE, 11)]
+            self.assertEqual(sorted(moved), list(range(len(values))), name)
+        rep, _, _, _ = self.convert(self.insertion(effects.SLICE, self.CASES[effects.SLICE][0], box=11))
+        self.assertIn("Insertion Effect A Parameter 11: the Slice plugin has no parameter for it", [i["note"] for i in rep.parts[0]["items"]])
+
+    def test_variation_and_master_effect(self):
+        for t, (raw, _, pset, type_, model, _, values, name) in self.CASES.items():
+            with self.subTest(name):
+                stored, want = list(raw), list(values)
+                stored[9] = 0  # a stored Dry/Wet of 0 plays wet only
+                want[{effects.SLICE: 13, effects.VINYL_BREAK: 3}.get(t, 19)] = 63
+                rep, doc, states, _ = self.convert(self.bus("Variation", t, stored))
+                state = states[self.node(doc, "variation")["key"]].state
+                self.assertEqual(effects.decode_mode_model_body(effects.decode_oscs_body(state))[1], model)
+                self.assertValues(oscs(state)[1], pset, type_, want)
+                self.assertTrue(any(f"{name} is measured as an insertion only, not as the Variation" in i["note"] for i in rep.items))
+                rep, doc, states, _ = self.convert(self.bus("Master Effect", t, raw))  # it keeps its Dry/Wet
+                self.assertValues(oscs(states[self.node(doc, "master-effect")["key"]].state)[1], pset, type_, values)
+                self.assertTrue(any(f"{name} is measured as an insertion only, not as the Master Effect" in i["note"] for i in rep.items))
+
+    def test_what_the_models_lack_is_reported(self):
+        even, triplet, both, free = effects.BEAT_REPEATS
+        for t, change, params in (
+                (even, {9: 64}, [1]), (even, {5: 0, 6: 0}, [1]), (even, {2: 3}, [1, 2, 5]), (even, {2: 4}, [1, 5]), (even, {2: 0}, [1, 2, 5]),
+                (triplet, {5: 1}, [1, 5]), (triplet, {6: 1}, [1, 5]), (triplet, {8: 127}, [1, 8]), (triplet, {8: 126}, [1]),
+                (triplet, {9: 1}, [1, 9]), (triplet, {12: 33}, [1, 12]), (triplet, {12: 34}, [1]), (triplet, {11: 2, 12: 33}, [1]),
+                (triplet, {12: 102}, [1]), (triplet, {12: 102, 13: 41}, [1, 13]), (triplet, {12: 101, 13: 41}, [1]),
+                (triplet, {11: 0, 12: 127, 13: 127}, [1]), (both, {15: 1}, [1, 15]), (both, {20: 1}, [1, 20]),
+                *((free, {2: v}, [1, 2, 5, 15, 20]) for v in (0, 24, 61, 103, 125)), (free, {2: 25}, [1, 5, 15, 20]),
+                (effects.SLICE, {1: 6}, [1]), (effects.SLICE, {11: 1}, [1, 11]), (effects.SLICE, {11: 2}, [1, 11])):
+            with self.subTest(effects.display_name(t), change=change):
+                self.assertEqual(list(self.said(t, change)), [f"Insertion-A Parameter {n}" for n in params])
+        late = "the reference's triplet steps come 1 to 3 ms late, the model's do not"
+        for divide in range(5, 12):
+            self.assertEqual(self.said(effects.SLICE, {1: divide})["Insertion-A Parameter 1"] == late, divide in (6, 9))
+
+
 class UnusedSlots(unittest.TestCase):
     """Boxes on the slots SPX Hall and VCM EQ 501 do not use (oscairn/effects#24): dropped, and nothing is lost."""
 
