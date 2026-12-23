@@ -209,13 +209,74 @@ class Documents(unittest.TestCase):
         path = os.path.join(self.tmp.name, "x.olib")
         oscairn.write_archive(path, "lib-id", "Lib", root, [("performance", "0123456789abcdef", "Lead", "Performances/P.oscairn")])
         with zipfile.ZipFile(path) as z:
-            names = z.namelist()
+            infos = z.infolist()
+            names = [i.filename for i in infos]
             manifest = json.loads(z.read("library.json"))
             self.assertEqual(names[0], "library.json")
-            self.assertEqual(sorted(manifest["files"]), sorted(n for n in names if n != "library.json"))
-            for n, sha in manifest["files"].items():
+            self.assertTrue(all(i.flag_bits & 0x08 == 0 for i in infos))  # no data descriptors
+            for n in names[1:]:
+                self.assertRegex(n, r"^blobs/[0-9a-f]{2}/[0-9a-f]{64}$")
+                sha = n.rsplit("/", 1)[1]
+                self.assertEqual(n.split("/")[1], sha[:2])
                 self.assertEqual(hashlib.sha256(z.read(n)).hexdigest(), sha)
-        self.assertEqual((manifest["format"], manifest["version"], manifest["kind"]), ("oscairn.library", 3, "library"))
+        self.assertEqual((manifest["format"], manifest["version"], manifest["release"]), ("oscairn.package", 4, "1"))
+        lib_part = next(p for p in manifest["parts"] if p["kind"] == "library")
+        self.assertEqual(lib_part["items"], [{"kind": "performance", "id": "0123456789abcdef", "name": "Lead",
+                                              "path": "Performances/P.oscairn", "signatures": []}])
+        _, files = oscairn.read_archive(path)
+        self.assertIn("Performances/P.oscairn/performance.json", files)
+        self.assertEqual(lib_part["installed"], sum(len(v) for v in files.values()))
+
+    def test_archive_packs_whole_blobs_and_chunks_round_trip(self):
+        root = os.path.join(self.tmp.name, "lib")
+        os.makedirs(os.path.join(root, "Performances", "P.oscairn"))
+        small = b'{"nodes":[]}\n'
+        medium = b"M" * 40
+        large = b"L" * 130
+        with open(os.path.join(root, "Performances", "P.oscairn", "performance.json"), "wb") as f:
+            f.write(small)
+        with open(os.path.join(root, "Performances", "P.oscairn", "medium.bin"), "wb") as f:
+            f.write(medium)
+        with open(os.path.join(root, "Performances", "P.oscairn", "large.bin"), "wb") as f:
+            f.write(large)
+        path = os.path.join(self.tmp.name, "x.olib")
+        with mock.patch.object(oscairn, "MIN_BLOB", 32), mock.patch.object(oscairn, "CHUNK_SIZE", 64):
+            manifest = oscairn.write_archive(path, "lib-id", "Lib", root,
+                                             [("performance", "0123456789abcdef", "Lead", "Performances/P.oscairn")])
+        with zipfile.ZipFile(path) as z:
+            lib_part = manifest["parts"][0]
+            listing = json.loads(z.read(f"blobs/{lib_part['listing']['sha256'][:2]}/{lib_part['listing']['sha256']}"))
+            by_path = {f["path"]: f for f in listing["files"]}
+            self.assertIn("pack", by_path["Performances/P.oscairn/performance.json"])
+            self.assertNotIn("pack", by_path["Performances/P.oscairn/medium.bin"])
+            self.assertNotIn("chunks", by_path["Performances/P.oscairn/medium.bin"])
+            self.assertEqual(len(by_path["Performances/P.oscairn/large.bin"]["chunks"]), 3)
+            files = oscairn.read_part(z, lib_part)
+        self.assertEqual(files["Performances/P.oscairn/performance.json"], small)
+        self.assertEqual(files["Performances/P.oscairn/medium.bin"], medium)
+        self.assertEqual(files["Performances/P.oscairn/large.bin"], large)
+
+    def test_archive_verifies_with_oscairn_sign(self):
+        import shutil, subprocess
+        sign = os.environ.get("OSCAIRN_SIGN") or shutil.which("oscairn-sign")
+        if not sign:
+            self.skipTest("set OSCAIRN_SIGN or put oscairn-sign on PATH to verify format 4 with the Rust reader")
+        folder = self.write_performance()
+        root = os.path.join(self.tmp.name, "lib")
+        os.makedirs(os.path.join(root, "Performances"))
+        os.rename(folder, os.path.join(root, "Performances", "P.oscairn"))
+        bundle = os.path.join(self.tmp.name, "oscairn-fm.clap")
+        with open(bundle, "wb") as f:
+            f.write(b"fake clap payload")
+        path = os.path.join(self.tmp.name, "x.olib")
+        oscairn.write_archive(path, "lib-id", "Lib", root,
+                              [("performance", "0123456789abcdef", "Lead", "Performances/P.oscairn")],
+                              plugins={"org.oscairn.fm": bundle},
+                              dependencies=lambda _: [{"id": "org.oscairn.fm", "version": "0.6.14", "repository": "https://packages.oscairn.org"}])
+        r = subprocess.run([sign, "verify", path], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertIn("part library lib-id 1", r.stdout)
+        self.assertIn("build clap org.oscairn.fm 0.1.0", r.stdout)
 
     def test_the_same_content_gives_the_same_archive(self):
         folder = self.write_performance()
@@ -238,8 +299,8 @@ class Documents(unittest.TestCase):
         self.assertEqual(archives[0], archives[1])
 
     def test_archive_carries_the_plugins_its_items_use(self):
-        # docs/library-archive.md: Plugins/<format>/<id>@<version>/<platform>/<bundle>, each build's
-        # digest (a file's SHA-256, or a bundle's file paths and SHA-256s in path order), every file listed.
+        # Format 4: each bundle is a build part at its root (`<bundle.clap>`), its digest matching
+        # bundleDigest, hidden files excluded.
         folder = self.write_performance()
         root = os.path.join(self.tmp.name, "lib")
         os.makedirs(os.path.join(root, "Performances"))
@@ -256,15 +317,19 @@ class Documents(unittest.TestCase):
         oscairn.write_archive(path, "lib-id", "Lib", root, [("performance", "0123456789abcdef", "Lead", "Performances/P.oscairn")],
                               {"org.oscairn.fm": bundle, "org.oscairn.analog": unused})
         sha = lambda b: hashlib.sha256(b).hexdigest()
-        at = f"Plugins/clap/org.oscairn.fm@0.1.0/{oscairn._platform()}/oscairn-fm.clap"
         with zipfile.ZipFile(path) as z:
             manifest = json.loads(z.read("library.json"))
-            self.assertEqual(sorted(manifest["files"]), sorted(n for n in z.namelist() if n != "library.json"))
-            self.assertEqual(z.read(at + "/Contents/MacOS/fm"), b"code")
-        self.assertNotIn(at + "/.DS_Store", manifest["files"])
+            build_parts = [p for p in manifest["parts"] if p["kind"] == "build"]
+            self.assertEqual(len(build_parts), 1)
+            bp = build_parts[0]
+            bp_files = oscairn.read_part(z, bp)
+            self.assertEqual(bp_files["oscairn-fm.clap/Contents/MacOS/fm"], b"code")
+            self.assertNotIn("oscairn-fm.clap/.DS_Store", bp_files)
         digest = sha(f"Contents/Info.plist\n{sha(b'plist')}\nContents/MacOS/fm\n{sha(b'code')}\n".encode())
-        self.assertEqual(manifest["plugins"], [{"format": "clap", "id": "org.oscairn.fm", "version": "0.1.0", "name": "oscairn-fm",
-                                                "builds": [{"platform": oscairn._platform(), "path": at, "sha256": digest}]}])
+        self.assertEqual(manifest["plugins"], [{"format": "clap", "id": "org.oscairn.fm", "version": "0.1.0", "name": "oscairn-fm"}])
+        self.assertEqual(bp["platform"], oscairn._platform())
+        self.assertEqual(bp["builds"], [{"format": "clap", "id": "org.oscairn.fm", "version": "0.1.0",
+                                         "path": "oscairn-fm.clap", "sha256": digest, "signatures": []}])
         self.assertEqual(oscairn.build_digest(unused), sha(b"other"))
 
     def test_archives_split_to_fit_the_manifest_limit(self):
@@ -281,10 +346,10 @@ class Documents(unittest.TestCase):
         self.assertGreater(len(paths), 1)
         seen = []
         for p in paths:
-            with zipfile.ZipFile(p) as z:
-                m = json.loads(z.read("library.json"))
-                seen += [i["name"] for i in m["items"]]
-                self.assertTrue(m["name"].startswith("Lib ("))
+            m, _ = oscairn.read_archive(p)
+            lib_part = next(pt for pt in m["parts"] if pt["kind"] == "library")
+            seen += [i["name"] for i in lib_part["items"]]
+            self.assertTrue(m["name"].startswith("Lib ("))
         self.assertEqual(sorted(seen), [f"P{k}" for k in range(5)])
         self.assertEqual(oscairn.write_archives(os.path.join(self.tmp.name, "One"), "id", "One", root, groups),
                          [os.path.join(self.tmp.name, "One.olib")])
@@ -316,13 +381,13 @@ class Documents(unittest.TestCase):
         sizes.update({"big.wav": 4 << 30, "other.wav": 7 << 29})
         self.assertEqual(chunks([[("performance", k, k, k)] for k in "abc"]), [2, 1])
 
-    def test_archive_refuses_an_entry_over_2_gib(self):
+    def test_archive_refuses_an_entry_over_file_limit(self):
         root = os.path.join(self.tmp.name, "lib")
         os.makedirs(os.path.join(root, "P"))
         with open(os.path.join(root, "P", "performance.json"), "w") as f:
             f.write("{}")
         with mock.patch.object(oscairn, "FILE_LIMIT", 1):
-            with self.assertRaisesRegex(ValueError, "over 2 GiB"):
+            with self.assertRaisesRegex(ValueError, "Oscairn reads no file over"):
                 oscairn.write_archive(os.path.join(self.tmp.name, "x.olib"), "id", "x", root, [("performance", "p", "p", "P")])
 
     def test_folder_names_are_safe(self):

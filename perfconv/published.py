@@ -660,9 +660,11 @@ class Plugins(performance.Plugins):
     def dependencies(self, used):
         """The library manifest's `dependencies.packages` for `used` ({(format, ID, version)}): each package holding a
         CLAP plugin the items use, by ID and the release taken as the least version (Oscairn's docs/library-archive.md,
-        "Package dependencies"), whether or not its builds are carried, as the host's own export names them."""
+        "Package dependencies"), with `repository` when fetched from a web repository, whether or not its builds are
+        carried, as the host's own export names them."""
         chosen = [self.chosen[pid] for fmt, pid, _ in used if fmt == "clap" and pid in self.chosen]
-        return [{"id": i, "version": v} for i, v in sorted({(c.package["id"], c.version["version"]) for c in chosen})]
+        repo = {"repository": self.repository.address} if self.repository.web else {}
+        return [{"id": i, "version": v, **repo} for i, v in sorted({(c.package["id"], c.version["version"]) for c in chosen})]
 
     def packages(self):
         """What a converted library needs from the repository: each package release, the plugins
@@ -684,47 +686,90 @@ class Plugins(performance.Plugins):
         return list(out.values())
 
     def packer(self, used):
-        """write_archive's plugins for `used` ({(format, ID, version)}): each plugin's published
-        builds, every platform, with their signatures, at their published paths; and each
-        package's license texts and source under Licenses/<package ID>/. A package in `no_carry` is left out: its
-        nodes, lock entries and repository hints stay as without packing."""
-        plugins, files = [], {}
+        """write_archive's format 4 plugin declarations, build parts, and license files for `used`
+        ({(format, ID, version)}): each plugin's published builds, every platform, with their
+        signatures; and each package's license texts and source under `<package ID>/` in the
+        licenses part. A package in `no_carry` is left out: its nodes, lock entries and
+        dependencies stay as without packing."""
+        plugins, by_bundle, license_files = [], {}, {}
+        seen_packages = set()
         for fmt, pid, version in sorted(used):
             c = self.chosen.get(pid)
             if fmt != "clap" or not c or c.entry["version"] != version or c.package["id"] in self.no_carry:
                 continue
+            plugin_decl = {k: v for k, v in c.entry.items() if k != "builds"}
+            pkg_id = c.package["id"]
+            added_build = False
             if c.release.format4:
-                named_builds = []
-                pkg_slug = re.sub(r"[^A-Za-z0-9.@_-]", "_", c.package["id"] + "@" + c.version["version"])
                 for b, part in c.release.builds_for(pid, version):
                     if self.devices and b["platform"] not in self.devices:
                         continue
+                    added_build = True
                     leaf = b["path"].rsplit("/", 1)[-1]
-                    at = f"Plugins/clap/{pkg_slug}/{b['platform']}/{leaf}"
-                    for name, path in self.repository.unpack_part(c.release, part, only_prefix=b["path"]).items():
-                        files[at + name[len(b["path"]):]] = path
-                    named_builds.append({
-                        "platform": b["platform"], "path": at, "sha256": b["sha256"],
+                    key = (b["platform"], leaf)
+                    part_rec = by_bundle.get(key)
+                    if part_rec is None:
+                        part_files = {}
+                        for name, path in self.repository.unpack_part(c.release, part, only_prefix=b["path"]).items():
+                            part_files[leaf + name[len(b["path"]):]] = path
+                        part_rec = {
+                            "platform": b["platform"],
+                            "license": part.get("license") or c.release.manifest.get("license") or "NOASSERTION",
+                            "source": part.get("source") or c.release.manifest.get("source"),
+                            "builds": [],
+                            "files": part_files,
+                        }
+                        by_bundle[key] = part_rec
+                    part_rec["builds"].append({
+                        "format": fmt, "id": pid, "version": version, "path": leaf, "sha256": b["sha256"],
                         "signatures": b.get("signatures", []),
                         **({"estimate": b["estimate"]} if "estimate" in b else {}),
                     })
-                plugins.append({**{k: v for k, v in c.entry.items() if k != "assets"}, "builds": named_builds})
-                lic_part = next((p for p in c.release.manifest.get("parts", [])
-                                 if isinstance(p, dict) and p.get("kind") == "licenses"), None)
-                if lic_part:
-                    for name, path in self.repository.unpack_part(c.release, lic_part).items():
-                        files[f"Licenses/{c.package['id']}/{name.removeprefix('Licenses/')}"] = path
+                if not added_build:
+                    continue
+                plugins.append(plugin_decl)
+                if pkg_id not in seen_packages:
+                    seen_packages.add(pkg_id)
+                    lic_part = next((p for p in c.release.manifest.get("parts", [])
+                                     if isinstance(p, dict) and p.get("kind") == "licenses"), None)
+                    if lic_part:
+                        for name, path in self.repository.unpack_part(c.release, lic_part).items():
+                            license_files[f"{pkg_id}/{name.removeprefix('Licenses/')}"] = path
             else:
-                plugins.append({**c.entry, "builds": self._named(c)} if self.devices else dict(c.entry))
                 for b in self._named(c):
-                    files.update(self.repository.unpack(c.release, b["path"]))
-                if "Licenses" in c.release.pieces:
-                    for name, path in self.repository.unpack(c.release, "Licenses").items():
-                        files[f"Licenses/{c.package['id']}/{name.removeprefix('Licenses/')}"] = path
-            if c.release.manifest.get("source"):  # the object code's directions to its source (GPL §6) travel with it
+                    added_build = True
+                    leaf = b["path"].rsplit("/", 1)[-1]
+                    key = (b["platform"], leaf)
+                    part_rec = by_bundle.get(key)
+                    if part_rec is None:
+                        part_files = {}
+                        for name, path in self.repository.unpack(c.release, b["path"]).items():
+                            part_files[leaf + name[len(b["path"]):]] = path
+                        part_rec = {
+                            "platform": b["platform"],
+                            "license": c.release.manifest.get("license") or "NOASSERTION",
+                            "source": c.release.manifest.get("source"),
+                            "builds": [],
+                            "files": part_files,
+                        }
+                        by_bundle[key] = part_rec
+                    part_rec["builds"].append({
+                        "format": fmt, "id": pid, "version": version, "path": leaf, "sha256": b["sha256"],
+                        "signatures": b.get("signatures", []),
+                        **({"estimate": b["estimate"]} if "estimate" in b else {}),
+                    })
+                if not added_build:
+                    continue
+                plugins.append(plugin_decl)
+                if pkg_id not in seen_packages:
+                    seen_packages.add(pkg_id)
+                    if "Licenses" in c.release.pieces:
+                        for name, path in self.repository.unpack(c.release, "Licenses").items():
+                            license_files[f"{pkg_id}/{name.removeprefix('Licenses/')}"] = path
+            if c.release.manifest.get("source") and f"{pkg_id}/SOURCE" not in license_files:
                 os.makedirs(c.release.unpacked, exist_ok=True)
                 source = os.path.join(c.release.unpacked, "SOURCE")
                 with open(source, "w") as f:
                     f.write(f"{c.release.manifest['source']['url']} {c.release.manifest['source']['revision']}\n")
-                files[f"Licenses/{c.package['id']}/SOURCE"] = source
-        return plugins, files
+                license_files[f"{pkg_id}/SOURCE"] = source
+        return plugins, list(by_bundle.values()), license_files

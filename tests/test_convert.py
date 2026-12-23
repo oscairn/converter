@@ -12,7 +12,7 @@ import zipfile
 from contextlib import redirect_stdout
 from unittest import mock
 
-from perfconv import clapinfo, cli, pfm, report
+from perfconv import clapinfo, cli, oscairn, pfm, report
 from tests import fixtures as fx
 
 
@@ -54,11 +54,11 @@ class Convert(Cli):
         self.assertEqual(targets[:2], ["Octet", "Oscairn Analog"])
         self.assertTrue(targets[2].startswith("Oscairn Sampler") and targets[3].startswith("Oscairn Sampler"))
         self.assertEqual(targets[4], "off")
-        with zipfile.ZipFile(os.path.join(out, "Converted Performances.olib")) as z:
-            manifest = json.loads(z.read("library.json"))
-            kinds = sorted(i["kind"] for i in manifest["items"])
-            self.assertEqual(kinds, ["performance", "performance"] + ["sound"] * 6)  # sample Parts' too
-            doc = next(json.loads(z.read(i["path"] + "/performance.json")) for i in manifest["items"] if i["name"] == "Twins")
+        manifest, files = oscairn.read_archive(os.path.join(out, "Converted Performances.olib"))
+        lib_part = next(p for p in manifest["parts"] if p["kind"] == "library")
+        kinds = sorted(i["kind"] for i in lib_part["items"])
+        self.assertEqual(kinds, ["performance", "performance"] + ["sound"] * 6)  # sample Parts' too
+        doc = next(json.loads(files[i["path"] + "/performance.json"]) for i in lib_part["items"] if i["name"] == "Twins")
         self.assertEqual(len({n["name"] for n in doc["nodes"]}), 4)  # node names unique (two parts, the Reverb and the Variation)
         self.assertTrue(all(p["from"]["sound"] for p in doc["parts"] if p["input"]["kind"] != "bus"))
         self.assertTrue(os.path.isdir(os.path.join(out, "sfz")))
@@ -217,12 +217,11 @@ class Samples(Cli):
         _, out = self.run_cli("--waves", waves_dir, "--pack-samples")
         h = hashlib.sha256(b"RIFFlow").hexdigest()
         ref = {"library": "user", "path": f"{h[:16]}/low.wav", "sha256": h}
-        with zipfile.ZipFile(os.path.join(out, "Converted Performances.olib")) as z:
-            manifest = json.loads(z.read("library.json"))
-            self.assertEqual(z.read(f"Assets/{h[:16]}/low.wav"), b"RIFFlow")
-            self.assertEqual(manifest["files"][f"Assets/{h[:16]}/low.wav"], h)
-            docs = [json.loads(z.read(i["path"] + ("/performance.json" if i["kind"] == "performance" else "/sound.json")))
-                    for i in manifest["items"]]
+        manifest, files = oscairn.read_archive(os.path.join(out, "Converted Performances.olib"))
+        lib_part = next(p for p in manifest["parts"] if p["kind"] == "library")
+        self.assertEqual(files[f"Assets/{h[:16]}/low.wav"], b"RIFFlow")
+        docs = [json.loads(files[i["path"] + ("/performance.json" if i["kind"] == "performance" else "/sound.json")])
+                for i in lib_part["items"]]
         sfizz = [n for d in docs for n in d["nodes"] if n["plugin"]["id"] == "org.oscairn.sfizz"]
         self.assertEqual(len(sfizz), 4)  # both parts, in the Performance and in their Sounds
         self.assertTrue(all(n["assets"] == [ref] for n in sfizz))
@@ -241,11 +240,11 @@ class Samples(Cli):
         ref = {"library": "local.samples", "path": f"{h[:16]}/low.wav", "sha256": h}
         with open(os.path.join(out, "sample-library", h[:16], "low.wav"), "rb") as f:
             self.assertEqual(f.read(), b"RIFFlow")
-        with zipfile.ZipFile(os.path.join(out, "Converted Performances.olib")) as z:
-            manifest = json.loads(z.read("library.json"))
-            self.assertFalse([n for n in z.namelist() if n.startswith("Assets/")])
-            docs = [json.loads(z.read(i["path"] + ("/performance.json" if i["kind"] == "performance" else "/sound.json")))
-                    for i in manifest["items"]]
+        manifest, files = oscairn.read_archive(os.path.join(out, "Converted Performances.olib"))
+        lib_part = next(p for p in manifest["parts"] if p["kind"] == "library")
+        self.assertFalse([n for n in files if n.startswith("Assets/")])
+        docs = [json.loads(files[i["path"] + ("/performance.json" if i["kind"] == "performance" else "/sound.json")])
+                for i in lib_part["items"]]
         sfizz = [n for d in docs for n in d["nodes"] if n["plugin"]["id"] == "org.oscairn.sfizz"]
         self.assertEqual(len(sfizz), 2)  # the part, in the Performance and in its Sound
         self.assertTrue(all(n["assets"] == [ref] for n in sfizz))
@@ -264,14 +263,15 @@ class Samples(Cli):
         _, out = self.run_cli("--waves", waves_dir, "--plugin-dir", plugins, "--plugin-version", "org.oscairn.fm-dexed=1.0.0",
                               "--pack-plugins", "--pack-samples")
         local = [p.encode() for p in {self.tmp.name, os.path.realpath(self.tmp.name), os.path.expanduser("~")}]
-        with zipfile.ZipFile(os.path.join(out, "Converted Performances.olib")) as z:
-            hints = {json.loads(z.read(n))["nodes"][0]["plugin"]["pathHint"] for n in z.namelist()
-                     if n.endswith(("/performance.json", "/sound.json"))}
-            for name in z.namelist():
-                if not name.startswith("Plugins/"):  # the builds themselves
-                    data = z.read(name)
-                    self.assertFalse([p for p in local if p in data], name)
-                    self.assertNotRegex(data, rb'"(/|[A-Za-z]:[\\\\/]|~/)', name)
+        manifest, files = oscairn.read_archive(os.path.join(out, "Converted Performances.olib"))
+        hints = {json.loads(data)["nodes"][0]["plugin"]["pathHint"] for n, data in files.items()
+                 if n.endswith(("/performance.json", "/sound.json"))}
+        manifest_bytes = json.dumps(manifest).encode()
+        self.assertFalse([p for p in local if p in manifest_bytes], "library.json")
+        self.assertNotRegex(manifest_bytes, rb'"(/|[A-Za-z]:[\\\\/]|~/)', "library.json")
+        for name, data in files.items():
+            self.assertFalse([p for p in local if p in data], name)
+            self.assertNotRegex(data, rb'"(/|[A-Za-z]:[\\\\/]|~/)', name)
         self.assertIn("oscairn-fm.clap", hints)
 
 
@@ -369,9 +369,9 @@ def build_fake_clap(folder, file, *defines):
 
 class Versions(Cli):
     def performance_nodes(self, out):
-        with zipfile.ZipFile(os.path.join(out, "Converted Performances.olib")) as z:
-            manifest = json.loads(z.read("library.json"))
-            doc = next(json.loads(z.read(i["path"] + "/performance.json")) for i in manifest["items"] if i["kind"] == "performance")
+        manifest, files = oscairn.read_archive(os.path.join(out, "Converted Performances.olib"))
+        lib_part = next(p for p in manifest["parts"] if p["kind"] == "library")
+        doc = next(json.loads(files[i["path"] + "/performance.json"]) for i in lib_part["items"] if i["kind"] == "performance")
         return manifest, {n["plugin"]["id"]: n["plugin"]["version"] for n in doc["nodes"]}
 
     @unittest.skipUnless(shutil.which("cc"), "needs a C compiler")
@@ -383,7 +383,9 @@ class Versions(Cli):
         manifest, versions = self.performance_nodes(out)
         self.assertEqual(versions["org.oscairn.fm-dexed"], "2.3.4")
         self.assertEqual([(p["id"], p["version"]) for p in manifest["plugins"]], [("org.oscairn.fm-dexed", "2.3.4")])
-        self.assertTrue(manifest["plugins"][0]["builds"][0]["path"].startswith("Plugins/clap/org.oscairn.fm-dexed@2.3.4/"))
+        build_parts = [p for p in manifest["parts"] if p["kind"] == "build"]
+        self.assertEqual([(b["id"], b["version"], b["path"]) for p in build_parts for b in p["builds"]],
+                         [("org.oscairn.fm-dexed", "2.3.4", "oscairn-fm.clap")])
 
     @unittest.skipUnless(shutil.which("cc"), "needs a C compiler")
     def test_builds_declare_their_sound_contexts(self):
@@ -406,9 +408,8 @@ class Versions(Cli):
                 build_fake_clap(plugins, "oscairn-fm.clap", "CONTEXTS=8", *defines)
                 self.write("400001-Performance.pfm", fx.performance(fx.part(2, "FM")))
                 _, out = self.run_cli("--plugin-dir", plugins)
-                with zipfile.ZipFile(os.path.join(out, "Converted Performances.olib")) as z:
-                    item = next(n for n in z.namelist() if n.endswith("/performance.json"))
-                    doc = json.loads(z.read(item))
+                _, files = oscairn.read_archive(os.path.join(out, "Converted Performances.olib"))
+                doc = json.loads(next(v for n, v in files.items() if n.endswith("/performance.json")))
                 node = next(n for n in doc["nodes"] if n["plugin"]["id"] == "org.oscairn.fm-dexed")
                 self.assertEqual(node["outputs"], outputs)
 
@@ -456,12 +457,12 @@ class Versions(Cli):
                 build_fake_clap(plugins, "oscairn-sampler.clap", 'ID="org.oscairn.sfizz"', *defines)
                 self.write("400001-Performance.pfm", fx.performance(fx.part(0, "Piano")))
                 _, out = self.run_cli("--plugin-dir", plugins)
-                with zipfile.ZipFile(os.path.join(out, "Converted Performances.olib")) as z:
-                    item = next(n for n in z.namelist() if n.endswith("/performance.json"))[:-len("performance.json")]
-                    doc = json.loads(z.read(item + "performance.json"))
-                    key = next(n["key"] for n in doc["nodes"] if n["plugin"]["id"] == "org.oscairn.sfizz")
-                    snapshot = z.read(f"{item}nodes/{key}/snapshot")
-                    state = z.read(f"{item}nodes/{key}/{'0/' if pooled else ''}state/state.clap")
+                _, files = oscairn.read_archive(os.path.join(out, "Converted Performances.olib"))
+                item = next(n for n in files if n.endswith("/performance.json"))[:-len("performance.json")]
+                doc = json.loads(files[item + "performance.json"])
+                key = next(n["key"] for n in doc["nodes"] if n["plugin"]["id"] == "org.oscairn.sfizz")
+                snapshot = files[f"{item}nodes/{key}/snapshot"]
+                state = files[f"{item}nodes/{key}/{'0/' if pooled else ''}state/state.clap"]
                 self.assertEqual(snapshot.startswith(b"pool 1\n"), pooled)
                 self.assertTrue(state.startswith(b"oscairn-sampler-4\n" if pooled else b"oscairn-sampler-contexts-3\n"))
 
@@ -473,11 +474,11 @@ class Versions(Cli):
                 build_fake_clap(plugins, "oscairn-analog.clap", 'ID="org.oscairn.analog"', *defines)
                 self.write("400001-Performance.pfm", fx.performance(fx.part(3, "Lead")))
                 _, out = self.run_cli("--plugin-dir", plugins)
-                with zipfile.ZipFile(os.path.join(out, "Converted Performances.olib")) as z:
-                    item = next(n for n in z.namelist() if n.endswith("/performance.json"))[:-len("performance.json")]
-                    doc = json.loads(z.read(item + "performance.json"))
-                    key = next(n["key"] for n in doc["nodes"] if n["plugin"]["id"] == "org.oscairn.analog")
-                    state = z.read(f"{item}nodes/{key}/{'0/' if pooled else ''}state/state.clap")
+                _, files = oscairn.read_archive(os.path.join(out, "Converted Performances.olib"))
+                item = next(n for n in files if n.endswith("/performance.json"))[:-len("performance.json")]
+                doc = json.loads(files[item + "performance.json"])
+                key = next(n["key"] for n in doc["nodes"] if n["plugin"]["id"] == "org.oscairn.analog")
+                state = files[f"{item}nodes/{key}/{'0/' if pooled else ''}state/state.clap"]
                 if pooled:
                     self.assertTrue(state.startswith(b"sub3"))
                 else:  # the plugin's own snapshot: the patch, on Main, in hex, as its one sound, every channel on it
@@ -497,7 +498,9 @@ class Versions(Cli):
         _, out = self.run_cli("--plugin-dir", plugins, "--plugin-version", "org.oscairn.fm-dexed=5.0.1", "--pack-plugins")
         manifest, versions = self.performance_nodes(out)
         self.assertEqual(versions["org.oscairn.fm-dexed"], "5.0.1")
-        self.assertTrue(manifest["plugins"][0]["builds"][0]["path"].startswith("Plugins/clap/org.oscairn.fm-dexed@5.0.1/"))
+        build_parts = [p for p in manifest["parts"] if p["kind"] == "build"]
+        self.assertEqual([(b["id"], b["version"], b["path"]) for p in build_parts for b in p["builds"]],
+                         [("org.oscairn.fm-dexed", "5.0.1", "oscairn-fm.clap")])
 
 
 class Reporting(unittest.TestCase):

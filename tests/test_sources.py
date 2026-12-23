@@ -9,7 +9,7 @@ import unittest
 import zipfile
 from unittest import mock
 
-from perfconv import cli, performance, pfm, sourcedocs, sources
+from perfconv import cli, oscairn, performance, pfm, sourcedocs, sources
 from perfconv.oscairn import _platform as real_platform
 from perfconv.sources import Prepared, Source, yamaha
 from tests import fixtures as fx
@@ -140,41 +140,38 @@ class Devices(Base):
         self.assertEqual(self.run_cli(self.src, "--device", "macos-arm64", "--device", "linux-arm64", "--device", "windows-x86_64"), 0)
         self.assertIn("org.oscairn.fm 0.6.1 has no windows-x86_64 build", self.err)
         self.assertTrue(any("windows-x86_64" in w for w in self.report()["warnings"]))
-        with zipfile.ZipFile(os.path.join(self.out, "Converted Performances.olib")) as z:
-            item = next(n for n in z.namelist() if n.endswith("performance.json"))
-            lock = json.loads(z.read(item))["lock"]["plugins"]
+        _, files = oscairn.read_archive(os.path.join(self.out, "Converted Performances.olib"))
+        lock = json.loads(next(v for n, v in files.items() if n.endswith("performance.json")))["lock"]["plugins"]
         self.assertEqual({e["platform"] for e in lock if e["id"] == "org.oscairn.fm"}, {"macos-arm64", "linux-arm64"})
 
     def test_a_device_limits_the_builds_and_a_profile_is_its_platform(self):
         self.pfm(self.src)
         self.assertEqual(self.run_cli(self.src, "--device", "fantom-07", "--pack-published"), 0)
-        with zipfile.ZipFile(os.path.join(self.out, "Converted Performances.olib")) as z:
-            manifest = json.loads(z.read("library.json"))
-        fm = next(p for p in manifest["plugins"] if p["id"] == "org.oscairn.fm")
-        self.assertEqual([b["platform"] for b in fm["builds"]], ["linux-arm64"])
-        self.assertFalse([n for n in z.namelist() if "macos-arm64" in n])
+        manifest, _ = oscairn.read_archive(os.path.join(self.out, "Converted Performances.olib"))
+        fm_platforms = [p["platform"] for p in manifest["parts"]
+                        if p["kind"] == "build" and any(b["id"] == "org.oscairn.fm" for b in p["builds"])]
+        self.assertEqual(fm_platforms, ["linux-arm64"])
         self.assertEqual(self.report()["warnings"], [])
 
     def test_without_device_the_archive_names_only_this_machine(self):
         self.pfm(self.src)
         with mock.patch("perfconv.oscairn._platform", lambda: "linux-arm64"):
             self.assertEqual(self.run_cli(self.src, "--pack-published"), 0)
-        with zipfile.ZipFile(os.path.join(self.out, "Converted Performances.olib")) as z:
-            manifest = json.loads(z.read("library.json"))
-            item = next(n for n in z.namelist() if n.endswith("performance.json"))
-            lock = json.loads(z.read(item))["lock"]["plugins"]
-        fm = next(p for p in manifest["plugins"] if p["id"] == "org.oscairn.fm")
-        self.assertEqual([b["platform"] for b in fm["builds"]], ["linux-arm64"])
+        manifest, files = oscairn.read_archive(os.path.join(self.out, "Converted Performances.olib"))
+        lock = json.loads(next(v for n, v in files.items() if n.endswith("performance.json")))["lock"]["plugins"]
+        fm_platforms = [p["platform"] for p in manifest["parts"]
+                        if p["kind"] == "build" and any(b["id"] == "org.oscairn.fm" for b in p["builds"])]
+        self.assertEqual(fm_platforms, ["linux-arm64"])
         self.assertEqual({e["platform"] for e in lock if e["id"] == "org.oscairn.fm"}, {"linux-arm64"})
         self.assertEqual(self.report()["warnings"], [])
 
     def test_device_overrides_this_machine(self):
         self.pfm(self.src)
         self.assertEqual(self.run_cli(self.src, "--device", "linux-arm64", "--pack-published"), 0)
-        with zipfile.ZipFile(os.path.join(self.out, "Converted Performances.olib")) as z:
-            manifest = json.loads(z.read("library.json"))
-        fm = next(p for p in manifest["plugins"] if p["id"] == "org.oscairn.fm")
-        self.assertEqual([b["platform"] for b in fm["builds"]], ["linux-arm64"])
+        manifest, _ = oscairn.read_archive(os.path.join(self.out, "Converted Performances.olib"))
+        fm_platforms = [p["platform"] for p in manifest["parts"]
+                        if p["kind"] == "build" and any(b["id"] == "org.oscairn.fm" for b in p["builds"])]
+        self.assertEqual(fm_platforms, ["linux-arm64"])
 
     def test_a_machine_without_an_oscairn_name_is_refused_without_device(self):
         self.pfm(self.src)

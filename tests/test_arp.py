@@ -9,7 +9,7 @@ import unittest
 import zipfile
 from contextlib import redirect_stdout
 
-from perfconv import arp, cli, pfm
+from perfconv import arp, cli, oscairn, pfm
 from tests import fixtures as fx
 
 
@@ -249,15 +249,14 @@ class Convert(unittest.TestCase):
         # Phrases are assets the archive carries, referenced by the node.
         refs = nodes[a]["assets"]
         self.assertEqual(len(refs), 2)
-        with zipfile.ZipFile(os.path.join(out, "Converted Performances.olib")) as z:
-            manifest = json.loads(z.read("library.json"))
-            for r in refs:
-                # optional: the arpeggiator plays its embedded copy when the asset is missing
-                self.assertIs(r["optional"], True)
-                self.assertTrue(any(ln.startswith("asset ") and ln.endswith(f" user {r['sha256']} {r['path']}")
-                                    for ln in state.splitlines()))
-                self.assertIn("Assets/" + r["path"], manifest["files"])
-                self.assertTrue(z.read("Assets/" + r["path"]).startswith(b"oscairn-phrase 1\n"))
+        _, files = oscairn.read_archive(os.path.join(out, "Converted Performances.olib"))
+        for r in refs:
+            # optional: the arpeggiator plays its embedded copy when the asset is missing
+            self.assertIs(r["optional"], True)
+            self.assertTrue(any(ln.startswith("asset ") and ln.endswith(f" user {r['sha256']} {r['path']}")
+                                for ln in state.splitlines()))
+            self.assertIn("Assets/" + r["path"], files)
+            self.assertTrue(files["Assets/" + r["path"]].startswith(b"oscairn-phrase 1\n"))
         sound = [s for s in os.listdir(os.path.join(lib, "Sounds")) if s.startswith("Lead")][0]
         sdoc = json.load(open(os.path.join(lib, "Sounds", sound, "sound.json")))
         self.assertEqual([n["plugin"]["id"] for n in sdoc["nodes"]], [arp.PLUGIN_ID, "org.oscairn.fm-dexed"])

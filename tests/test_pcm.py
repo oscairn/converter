@@ -852,26 +852,28 @@ class Archive(Base):
         import zipfile
         with zipfile.ZipFile(path) as z:
             infos = z.infolist()
-            names = [i.filename for i in infos]
-            self.assertEqual(names[0], "library.json")
-            self.assertEqual(names[1:], [f"{oscairn.SAMPLES}{ids[n]}.osp" for n in "abc"] + [f"{oscairn.WAVEFORMS}{ids[n]}.owf" for n in "wd"] +
+            self.assertEqual(infos[0].filename, "library.json")
+            lib_part = next(p for p in manifest["parts"] if p["kind"] == "library")
+            listing = json.loads(z.read(f"blobs/{lib_part['listing']['sha256'][:2]}/{lib_part['listing']['sha256']}"))
+            names = [f["path"] for f in listing["files"]]
+            self.assertEqual(names, [f"{oscairn.SAMPLES}{ids[n]}.osp" for n in "abc"] + [f"{oscairn.WAVEFORMS}{ids[n]}.owf" for n in "wd"] +
                              ["Performances/P.oscairn/performance.json",
                               "Types/org.oscairn.sample-types/sample.json", "Types/org.oscairn.sample-types/waveform.json"])
+            files = oscairn.read_part(z, lib_part)
             # the host's types, declared and named, so a device without the types package installs it
-            self.assertEqual(json.loads(z.read("Types/org.oscairn.sample-types/waveform.json"))["folder"], "Items/org.oscairn.sample-types.waveform")
-            self.assertEqual(json.loads(z.read("Types/org.oscairn.sample-types/sample.json"))["folder"], "Items/org.oscairn.sample-types.sample")
-            self.assertEqual(manifest["dependencies"], {"assets": [], "packages": [{"id": "org.oscairn.sample-types", "version": "1.0.2"}]})
-            self.assertTrue(all(i.compress_type == zipfile.ZIP_DEFLATED for i in infos))
-            self.assertLess(next(i for i in infos if i.filename.startswith(oscairn.SAMPLES)).compress_size, 1000)
-            for n, sha in manifest["files"].items():  # each listed with its SHA-256 like any file
-                self.assertEqual(hashlib.sha256(z.read(n)).hexdigest(), sha)
-            self.assertEqual(sorted(manifest["files"]), sorted(names[1:]))
+            self.assertEqual(json.loads(files["Types/org.oscairn.sample-types/waveform.json"])["folder"], "Items/org.oscairn.sample-types.waveform")
+            self.assertEqual(json.loads(files["Types/org.oscairn.sample-types/sample.json"])["folder"], "Items/org.oscairn.sample-types.sample")
+            self.assertEqual(manifest["dependencies"], {"packages": [{"id": "org.oscairn.sample-types", "version": "1.0.2"}]})
+            # sparse .osp files in their pack compress well
+            sample_pack = listing["packs"][listing["files"][0]["pack"]]
+            self.assertLess(sample_pack["size"], 5000)
         self.assertNotIn("assets", manifest)
         self.assertFalse(any(n.startswith("Assets/") for n in names))
         self.assertTrue(all(re.fullmatch(r"Items/org\.oscairn\.sample-types\.(sample/[0-9a-f]{64}\.osp|waveform/[0-9a-f]{64}\.owf)", n) for n in names if n.startswith((oscairn.SAMPLES, oscairn.WAVEFORMS))))
         plain = oscairn.write_archive(path, "lib-id", "Lib", root, [("performance", "0123456789abcdef", "Lead", "Performances/P.oscairn")])
         self.assertNotIn("dependencies", plain)  # no samples, no types
-        self.assertEqual(list(plain["files"]), ["Performances/P.oscairn/performance.json"])
+        _, plain_files = oscairn.read_archive(path)
+        self.assertEqual(list(plain_files), ["Performances/P.oscairn/performance.json"])
 
     def test_the_command_writes_the_packs_first_without_node_assets(self):
         tool, packer, src = (os.path.join(self.tmp.name, n) for n in ("pcbench", "samplepack", "400001-Performance.pfm"))
@@ -888,12 +890,10 @@ class Archive(Base):
             cli.main(["convert", src, "--out", out, "--name", "T", "--pcm-coverage", tool, "--samplepack", packer, "--package-cache", os.path.join(self.tmp.name, "cache"),
                       "--waves", os.path.join(self.tmp.name, "sfz"), "--plugin-dir", self.tmp.name, "--analog-engine", "surge",
                       "--fm-engine", "fm", "--sample-library", "test"])  # a sample library does not take the packs: they stay in the archive
-        import zipfile
-        with zipfile.ZipFile(os.path.join(out, "T.olib")) as z:
-            names = z.namelist()
-            self.assertEqual([n.rsplit("/", 1)[0] for n in names[1:4]], ["Items/org.oscairn.sample-types.sample", "Items/org.oscairn.sample-types.sample", "Items/org.oscairn.sample-types.waveform"])
-            self.assertEqual(json.loads(z.read("library.json"))["files"].keys(), set(names[1:]))
-            doc = json.loads(next(z.read(n) for n in names if n.endswith("performance.json")))
+        _, files = oscairn.read_archive(os.path.join(out, "T.olib"))
+        names = list(files)
+        self.assertEqual([n.rsplit("/", 1)[0] for n in names[:3]], ["Items/org.oscairn.sample-types.sample", "Items/org.oscairn.sample-types.sample", "Items/org.oscairn.sample-types.waveform"])
+        doc = json.loads(next(v for n, v in files.items() if n.endswith("performance.json")))
         self.assertEqual([n["assets"] for n in doc["nodes"] if n["plugin"]["id"] == pcm.PLUGIN_ID],
                          [[oscairn.model_asset(pcm.MODEL_ITEM_TYPE, pcm.MODEL_AWM2, pcm.MODEL_AWM2_SHA256)]])
 
