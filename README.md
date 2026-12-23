@@ -214,12 +214,15 @@ Switch 1 or 2 become targets of a part control for that source (`knob:n`, `wheel
 `aftertouch:1`, `breath:1`, `strip:1`, `pedal:n`, `footswitch:1`, `button:1`, `button:2` as the Sound's own
 assignments), each box a target that Oscairn's summing rule (RFC 0011) adds around the
 destination's value without the boxes: relative targets on the engine's parameters (absolute past
-half the range), part level targets for Part Volume on a power or dB curve fitted to its law.
+half the range), part level targets for Part Volume with a 128-point table of its law.
 Every box's effect at its source's stored position (knobs) or resting position (wheel, aftertouch,
 breath and switches at 0, ribbon centred) is already in the converted state and level, so a Part a knob fades in
 starts where the knob stands. The Performance's Assignable Knobs that drive Part knobs through
-the default box, and the Super Knob with its left and right values, become Performance controls
-driving them. Boxes on an insertion effect's parameter (Insertion A or B Parameter 1-16 of a built type: the plugin
+a common box, and the Super Knob with its left, mid and right values, become Performance controls
+driving them; the Part knob takes the common knob's position whatever the box's ratio, polarity and curve (measured), and a
+common box from the mod wheel into a Part knob moves nothing (measured). The common boxes on a Reverb, Variation or Master Effect
+parameter and on the Reverb and Variation Return follow the insertion parameters' law below (measured) and are already in the
+converted state. Boxes on an insertion effect's parameter (Insertion A or B Parameter 1-16 of a built type: the plugin
 parameter the type's mapping in `perfconv/effects.py` moves, its range from `perfconv/effect_params.json`, read from the
 published effects build by `tools/import_effect_params.py`) become targets of their source's control on that parameter. The
 reference adds whole steps to the stored raw value: N × ratio / 64 of the source (half of it either way for a bipolar box),
@@ -229,16 +232,16 @@ under the box's curve. The law is measured on VCM EQ 501's Output Level, the VCM
 the other parameters. A box on a switch keeps the host's controller box form (Oscairn's `docs/performance-format.md`,
 "Controller boxes"): relative around the stored value, start 0.5 and end 0.5 + ratio / 64 unipolar, 0.5 ∓ ratio / 128 bipolar.
 Rotary Speaker 1's Speed Control, as Jacob's organs drive it from the mod wheel, turns at wheel value 69 at +60 and at 32 at
-+127, as on the reference. Several boxes on one parameter are relative targets too, so that they add before the range limits
-them, and are reported. The sustain pedal moves the Damper of a Damper Resonance insertion without any controller box: the reference adds CC 64
++127, as on the reference. Several boxes on one parameter from one source are one table; from several sources they are relative
+targets that add before the range limits them, reported where the type's law is not straight. The sustain pedal moves the Damper of a Damper Resonance insertion without any controller box: the reference adds CC 64
 to the stored Damper Control, up to 127 (measured as an insertion). So the Part gets a control named Sustain Pedal, assigned to
 `footswitch:1` (the sustain pedal in Oscairn's device profiles) with a relative target over the Damper's whole range, `passes` on,
 so the pedal still holds the notes, and `physicalControls` makes that control momentary instead of a switch each press toggles. A
 pedal over MIDI is read as on or off; a panel's pedal input is continuous. A Sound cannot hold the momentary setting, so in a Sound
 loaded alone each press of a MIDI pedal toggles the Damper. With the Part's Receive Sustain off the pedal gets no target,
 which is reported (not measured). Boxes on a Part's Reverb or Variation Send move the stored send by the same law (N = 128) and the send law
-gives the level, as an absolute target with a table curve; several on one send are reported. A parameter the plugin does not have, an insertion that is off or of a type not built, a system effect's
-parameter, other sources (motion sequences, envelope followers) and other common boxes are reported. A Part Volume
+gives the level, as an absolute target with a table curve; several sources on one send are reported. A parameter the plugin does not have, an effect that is off or of a type not built,
+other sources (motion sequences, envelope followers) and common boxes on other destinations are reported. A Part Volume
 box with a curve other than the linear preset (bank 0, type 0, parameter 1 at 5) takes the curve measured on the reference
 in place of the source's position (`perfconv/box_curves.json`, copied by `tools/import_box_curves.py` from the sample
 engine's `core/curves.inc`); a curve not measured there, and other curves on the other destinations here, are taken as
@@ -290,7 +293,7 @@ With `SAMPLEPACK` (samplepack's tool) it packs synthetic samples and checks the 
 - More effect types as the effects fork builds them (each a mode of a category plugin), and the
   compressor's side-chain input once the dynamics plugin has one.
 - Performance format 14 is written (with `dependencies.items` per RFC 0052; every node with an instance of its own, `sound` null; master level and pan, optional arp phrase assets with their
-  `asset` lines; Part Volume controls on a power or dB curve; summed controls, one target per box
+  `asset` lines; Part Volume controls with a table curve; summed controls, one target per source
   around the destination's base; aftertouch, breath and `button:1`/`button:2` sources; node
   roles; the delays, Rotary A, Auto Pan and Tremolo). Not yet: an option for sfizz's 1.84 dB reference output
   level (decided: off by default).
@@ -305,8 +308,8 @@ With `SAMPLEPACK` (samplepack's tool) it packs synthetic samples and checks the 
 - A unipolar box with a negative ratio follows the measured law: no change at rest, its full
   amount at the top (relative target start 0.5, end 0.5 − u), not the swapped ends of RFC 0011's
   converter note (Jacob, 2026-11-05).
-- With several boxes on one Part Volume, the part's level at rest is Oscairn's sum of their
-  targets, so the first touch of a control does not jump; the reference adds the boxes' volumes
+- With several controls on one Part Volume, the part's level at rest is Oscairn's sum of their
+  targets, so the first touch of a control does not jump; the reference adds the volumes
   before the curve, so the level differs slightly (0.4 %, 0.04 dB, in the test's case) (Jacob,
   2026-11-05).
 

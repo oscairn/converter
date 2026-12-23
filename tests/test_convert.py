@@ -152,11 +152,12 @@ class Receive(unittest.TestCase):
 
 
 class PerformanceControls(unittest.TestCase):
-    def convert(self, common):
+    def convert(self, common, c2=()):
         from perfconv import performance
         from perfconv.waves import Waves
         perf = fx.performance(fx.part(3))
         fx.set_values(perf, ("common", "c1"), "common.c1", _=common)
+        fx.set_values(perf, ("common", "c2"), "common.c2", _=dict(c2))
         rep, (doc, _), _, _ = performance.convert(pfm.write(perf), "x.pfm", Waves(None, None, []), performance.Plugins(), None)
         return [i["param"] for i in rep.items], doc
 
@@ -166,6 +167,21 @@ class PerformanceControls(unittest.TestCase):
         self.assertNotIn("Assignable Switch 2 Mode", items)
         items, doc = self.convert({"Assignable Switch 1 Mode": 1, "Assignable Switch 2 Mode": 1})  # Latch, the default
         self.assertNotIn("physicalControls", doc)
+
+    def test_split_points_are_not_reported(self):  # measured: they change nothing in the sound
+        for n in range(4):
+            items, _ = self.convert({}, {"Split Points": n, "Split Point 1": 40, "Split Point 2": 70, "Split Point 3": 90})
+            self.assertFalse([i for i in items if i.startswith("Split Point")], n)
+
+    def test_legato_slope_is_reported_for_a_mono_awm2_part_only(self):
+        from perfconv import performance
+        from perfconv.waves import Waves
+        for engine, poly, reported in ((0, 0, True), (0, 1, False), (2, 0, False), (2, 1, False), (3, 0, False), (3, 1, False)):
+            p = fx.part(engine)
+            fx.set_values(p, ("p1",), "part.p1", _={"Mono/Poly Mode": poly})
+            fx.set_values(p, ("p3",), "part.p3", _={"Legato Slope": 5})
+            rep, _, _, _ = performance.convert(pfm.write(fx.performance(p)), "x.pfm", Waves(None, None, []), performance.Plugins(), None)
+            self.assertEqual("Legato Slope" in [i["param"] for i in rep.parts[0]["items"]], reported, (engine, poly))
 
     def test_channel_aftertouch_is_written_and_poly_is_not(self):
         items, doc = self.convert({"Keyboard After Touch Mode": 1})

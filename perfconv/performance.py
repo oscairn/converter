@@ -181,6 +181,8 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
                 c2.peek("Send Variation To Reverb"))
     scene_select = c2["Scene Select"]
     c1.skip("Scene Mixing / AEG Value Mode")  # measured: a scene recalls the same values in both modes
+    for key in ("Split Points", "Split Point 1", "Split Point 2", "Split Point 3"):
+        c2.skip(key)  # measured: the split points change nothing in the sound; the Parts' note limits hold the split
     # Assignable Switch 1-2 Mode (0 Momentary, 1 Latch, the host's default)
     physical = {f"button:{n}": {"latch": False} for n in (1, 2) if c1[f"Assignable Switch {n} Mode"] == 0}
     channel_pressure = c1["Keyboard After Touch Mode"] == 1  # 0 Poly (the host's default), 1 Channel
@@ -221,6 +223,8 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
             _finish_part(sec, p, pb, boxes_read=False)
             continue
         mute = bool(p1["Mute Switch"])
+        if p["engine"] != 0 or p1.peek("Mono/Poly Mode"):  # for a mono AWM2 Part only (Data List; measured: poly plays the same)
+            p3.skip("Legato Slope")
         receive = {c: "none" for k, classes in RECEIVE.items() if not p1[k] for c in classes}
         if not (p1["Receive After Touch"] or p1["Receive PAT"]):
             receive["aftertouch"] = "none"
@@ -561,7 +565,8 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
             pb["arp"].finish("no arpeggio is selected in the part", whole=True)
         _finish_part(sec, p, pb, effects_read=bool(plugin_id) and with_effects)
 
-    pcs, pas, ctrl, sk = controls.common(common, c, c1, knob_ids, len(perf_controls) + 1, scene_select + 1)
+    pcs, pas, ctrl, sk = controls.common(common, c, c1, c2, knob_ids, len(perf_controls) + 1, scene_select + 1, perf["parts"], fx,
+                                         effects.system_box_params(c, c1, fx, rotary_ab, type_models))
     perf_controls += pcs
     perf_assignments += pas
     arp_control = None
@@ -573,11 +578,15 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
                                           for k in arp_nodes]})
     ctrl.finish("not converted yet")
     sk.finish("the Super Knob's motion sequence is not converted yet", whole=True)
-    built, bus_ids = _buses(fx, parts, part_sends, nodes, states, plugins) if fx else ({}, {})
-    for pc in perf_controls:  # the send targets name their bus now that the buses exist
+    built, bus_ids, bus_nodes = _buses(common, fx, parts, part_sends, nodes, states, plugins) if fx else ({}, {}, {})
+    for pc in perf_controls:  # the targets name their bus, and its effect's node, now that the buses exist
         for t in pc["targets"]:
             if t["kind"] == "sendLevel":
                 t["bus"] = bus_ids[t["bus"]]
+            elif t["kind"] == "partLevel":
+                t["part"] = bus_ids.get(t["part"], t["part"])
+            elif t["kind"] == "parameter":
+                t["node"] = bus_nodes.get(t["node"], t["node"])
     super_knob = next((x["id"] for x in perf_controls if x["part"] == 0 and x["name"] == "Super Knob"), None)
     wires = oscairn.part_wires(parts, nodes)
     muted = {p["id"]: p["mute"] for p in parts}
@@ -631,10 +640,12 @@ def _unique(base, among):
     return n
 
 
-def _buses(fx, parts, part_sends, nodes, states, plugins):
+def _buses(sec, fx, parts, part_sends, nodes, states, plugins):
     """Reverb and Variation as shared buses fed by the parts' sends, and the Master EQ on a bus every
     part and both of them play through (RFC 0016). A Reverb or Variation whose type is not built yet gets
-    no bus: nothing sends to it (the parts' sends and the boxes on them are dropped and reported)."""
+    no bus: nothing sends to it (the parts' sends and the boxes on them are dropped and reported). Returns ({kind: its bus}, the same,
+    {effect: its node})."""
+    keys = {}
     def bus(name, effect_nodes, level=1.0, pan=0.0, mute=False):
         """effect_nodes: [(label, display name, state)] in signal order."""
         part_id = len(parts) + 1
@@ -648,6 +659,7 @@ def _buses(fx, parts, part_sends, nodes, states, plugins):
                                              role=effects.ROLES[label], assets=fx_assets, item_choices=fx_choices))
             states[key] = oscairn.NodeState(fid, state)
             chain.append(key)
+            keys[label] = key
         p = oscairn.part(part_id, name, chain, [], level, pan)
         p["input"] = {"kind": "bus", "port": 0, "zones": [], "devices": [], "maxNotes": 0, "reserve": 0, "priority": 0}
         p["mute"] = mute
@@ -663,7 +675,9 @@ def _buses(fx, parts, part_sends, nodes, states, plugins):
             ids[kind] = bus(name, [(name, effects.display_name(fx[kind][0]), state)], gain * loud, pan)
     for p in players:
         p["sends"] = [{"bus": ids[k], "level": g} for k, g in part_sends.get(p["id"], []) if k in ids]
-    if fx.get("variation_to_reverb"):  # the reference takes it after the Variation Pan and before its Return (measured), Oscairn after both
+    if fx.get("variation_to_reverb") and not fx["variation"][2]:
+        add(sec, DROPPED, "common.c2", "Send Variation To Reverb", "its boxes rest the Variation Return at 0, where Oscairn's send after the fader is silent")
+    elif fx.get("variation_to_reverb"):  # the reference takes it after the Variation Pan and before its Return (measured), Oscairn after both
         p = next(p for p in parts if p["id"] == ids["variation"])
         p["sends"] = [{"bus": ids["reverb"], "level": fx["variation_to_reverb"] / fx["variation"][2]}]
     built = {k: v for k, v in ids.items() if fx[k][1]}
@@ -674,7 +688,7 @@ def _buses(fx, parts, part_sends, nodes, states, plugins):
         for p in parts:
             if p["id"] != master:
                 p["bus"] = master
-    return built, ids
+    return built, ids, keys
 
 
 def _why(key):

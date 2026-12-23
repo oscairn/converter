@@ -28,6 +28,8 @@ def box(part, k, source, dest, ratio, bipolar=False, curve=(0, 0), p1=5):
 def shape(t, x):
     """Oscairn's MacroTarget::shape."""
     c = t["curve"]
+    if isinstance(c, dict) and c["kind"] == "table":
+        return controls.table_at(c["points"], x)
     if isinstance(c, dict):
         return x ** c["exponent"] if c["kind"] == "power" else (0.0 if x == 0 else 10 ** ((c["min"] + (c["max"] - c["min"]) * x) / 20))
     return {"linear": x, "exponential": math.expm1(4 * x) / math.expm1(4), "logarithmic": math.log1p(math.expm1(4) * x) / 4,
@@ -356,23 +358,40 @@ class PartVolume(unittest.TestCase):
         self.assertEqual((t["kind"], t["part"]), ("partLevel", 1))
         self.assertEqual(t["start"], 0.0)
         self.assertAlmostEqual(t["end"], levels.part_level(127, 127, 64)[0])
-        # Part Volume from 0 is a square law of the knob (40 log10(v / 127) dB): power 2 (RFC 0011)
-        self.assertEqual(t["curve"]["kind"], "power")
-        self.assertAlmostEqual(t["curve"]["exponent"], 2.0, delta=0.05)
-        for x in (0.25, 0.5, 0.75, 1.0):
-            want = levels.part_level(min(127, round(128 * x)), 127, 64)[0]
-            self.assertAlmostEqual(20 * math.log10(drive((t, x)) / want), 0, delta=0.5)
+        # the level at each controller value is the Part Volume law's, not a curve near it
+        for v in range(1, 128):
+            want = levels.part_level(min(127, round(128 * v / 127)), 127, 64)[0]
+            self.assertAlmostEqual(drive((t, v / 127)), want)
 
     def test_a_part_volume_knob_from_a_level_is_a_level_curve(self):
         p = fx.part(3)
         fx.set_values(p, ("p2",), "part.p2", _={"Volume": 32, "Assignable Knob 1 Value": 0})
         box(p, 0, 8, 55, 40)
-        _, doc, _, _ = convert(fx.performance(p))
+        rep, doc, _, _ = convert(fx.performance(p))
         t = doc["controls"][0]["targets"][0]
-        self.assertIn(t["curve"]["kind"], ("db", "power"))
-        for x in (0.25, 0.5, 0.75):  # within 1 dB of the Part Volume law along the knob
-            want = levels.part_level(round(32 + 80 * x), 127, 64)[0]
-            self.assertAlmostEqual(20 * math.log10(drive((t, x)) / want), 0, delta=1.0)
+        for v in range(128):
+            self.assertAlmostEqual(drive((t, v / 127)), levels.part_level(round(32 + 80 * v / 127), 127, 64)[0])
+        self.assertFalse([i for i in rep.parts[0]["items"] if "ctrlbox" in i["block"]])  # nothing approximated
+
+    def test_volume_boxes_of_one_knob_add_their_volumes(self):
+        p = fx.part(2)
+        fx.set_values(p, ("p2",), "part.p2", _={"Volume": 40, "Assignable Knob 1 Value": 512})
+        box(p, 0, 8, 55, 32)
+        box(p, 1, 8, 55, -16, bipolar=True)
+        rep, doc, _, _ = convert(fx.performance(p))
+        (t,) = doc["controls"][0]["targets"]
+        for v in range(128):
+            x = v / 127
+            self.assertAlmostEqual(drive((t, x)), levels.part_level(round(40 + 64 * x - 16 * (2 * x - 1)), 127, 64)[0])
+        self.assertAlmostEqual(doc["parts"][0]["level"], drive((t, 512 / 1023)))
+        self.assertFalse([i for i in rep.parts[0]["items"] if "ctrlbox" in i["block"]])
+
+    def test_a_box_of_ratio_0_moves_nothing(self):
+        p = fx.part(2)
+        box(p, 0, 8, 55, 0)
+        rep, doc, _, _ = convert(fx.performance(p))
+        self.assertEqual(doc["controls"], [])
+        self.assertFalse([i for i in rep.parts[0]["items"] if "ctrlbox" in i["block"]])
 
     def test_a_part_volume_box_takes_its_curve(self):
         # measured: Part Volume 33, a +48 box from knob 1 stored at 406 through Standard at parameter 7 plays as
@@ -382,8 +401,7 @@ class PartVolume(unittest.TestCase):
             fx.set_values(p, ("p2",), "part.p2", _={"Volume": 33, "Assignable Knob 1 Value": 406})
             box(p, 0, 8, 55, 48, p1=p1)
             rep, doc, _, _ = convert(fx.performance(p))
-            # within the fit of Oscairn's level curve to the box (0.31 dB here)
-            self.assertAlmostEqual(20 * math.log10(doc["parts"][0]["level"] / levels.part_level(volume, 127, 64)[0]), 0, delta=0.5)
+            self.assertAlmostEqual(20 * math.log10(doc["parts"][0]["level"] / levels.part_level(volume, 127, 64)[0]), 0, delta=0.2)
             t = doc["controls"][0]["targets"][0]
             self.assertAlmostEqual(drive((t, 406 / 1023)), doc["parts"][0]["level"], delta=0.01)
             self.assertAlmostEqual(drive((t, 1.0)), levels.part_level(127, 127, 64)[0], delta=0.01)
@@ -404,7 +422,7 @@ class PartVolume(unittest.TestCase):
         for x in (0.0, 0.5, 1.0):  # each alone follows the law within 0.5 dB
             self.assertAlmostEqual(20 * math.log10(drive((t1, x), (t2, 0)) / level(round(80 + 20 * (2 * x - 1)))), 0, delta=0.5)
             self.assertAlmostEqual(20 * math.log10(drive((t1, 0.5), (t2, x)) / level(round(80 - 32 * x))), 0, delta=0.5)
-        self.assertIn("several boxes", " ".join(i.get("note", "") for i in rep.parts[0]["items"]))
+        self.assertIn("several controllers", " ".join(i.get("note", "") for i in rep.parts[0]["items"]))
 
 
 class WheelPasses(unittest.TestCase):
@@ -451,13 +469,13 @@ class Common(unittest.TestCase):
             "Controller Set Ratio": 128 + 64})
         fx.set_values(perf, ("common", "ctrlbox", 1), "common.ctrlbox", _={
             "Controller Set Switch": 1, "Controller Set Source": 9, "Controller Set Destination": 226,
-            "Controller Set Ratio": 128 + 20})  # not the default box: reported
+            "Controller Set Ratio": 128 + 20})  # another knob on the same Part knob, at another ratio
         fx.set_values(perf, ("common", "ctrl"), "common.ctrl", _={"Assignable Knob 1 Value": 300})
         fx.set_values(perf, ("common", "superknob"), "common.superknob", _={
             "Super Knob Value": 700, "Assignable Knob 1 Destination Left Value": 100,
             "Assignable Knob 1 Destination Right Value": 900})
         rep, doc, _, _ = convert(perf)
-        part_knob, sk, common_knob = doc["controls"]  # the Super Knob first of the Performance's own controls
+        part_knob, sk, common_knob, second = doc["controls"]  # the Super Knob first of the Performance's own controls
         self.assertEqual((common_knob["name"], common_knob["part"]), ("Assign 1", 0))
         self.assertAlmostEqual(common_knob["value"], 300 / 1023)
         self.assertEqual(common_knob["targets"][0]["kind"], "control")
@@ -467,7 +485,95 @@ class Common(unittest.TestCase):
         t = sk["targets"][0]
         self.assertEqual((t["control"], round(t["start"] * 1023), round(t["end"] * 1023)), (common_knob["id"], 100, 900))
         self.assertIn({"control": "knob:1", "kind": "control", "id": common_knob["id"], "part": 0}, doc["assignments"])
-        self.assertIn(("dropped", "common.ctrlbox[2]"), [(i["status"], i["block"]) for i in rep.items])
+        self.assertEqual((second["name"], second["targets"]), ("Assign 2", common_knob["targets"]))
+        self.assertFalse([i for i in rep.items if "ctrlbox" in i["block"]])
+
+    def common_box(self, perf, k, source, dest, ratio, bipolar=False, p1=5):
+        fx.set_values(perf, ("common", "ctrlbox", k), "common.ctrlbox", _={
+            "Controller Set Switch": 1, "Controller Set Source": source, "Controller Set Destination": dest, "Controller Set Ratio": 128 + ratio,
+            "Controller Set Polarity": int(bipolar), "Controller Set Curve Parameter 1": p1})
+
+    def test_a_link_to_a_part_knob_ignores_its_ratio_polarity_and_curve(self):
+        # measured: ratios -128..127 (0 too), bipolar ones and Standard at parameter 7 all set the Part knob to the common knob's position
+        for ratio, bipolar, p1 in ((64, False, 5), (0, False, 5), (-64, False, 5), (127, True, 5), (6, True, 7)):
+            q = fx.part(2)
+            box(q, 0, 8, 106, 10)
+            perf = fx.performance(q)
+            self.common_box(perf, 0, 8, 226, ratio, bipolar, p1)
+            rep, doc, _, _ = convert(perf)
+            (t,) = next(c for c in doc["controls"] if c["part"] == 0 and c["name"] == "Assign 1")["targets"]
+            self.assertEqual((t["kind"], t["start"], t["end"], t["curve"], t["relative"]), ("control", 0.0, 1.0, "linear", False))
+            self.assertFalse([i for i in rep.items if "ctrlbox" in i["block"]])
+
+    def test_the_mod_wheel_moves_no_part_knob(self):  # measured
+        q = fx.part(2)
+        box(q, 0, 8, 106, 10)
+        perf = fx.performance(q)
+        self.common_box(perf, 0, 1, 226, 64)
+        self.common_box(perf, 1, 6, 226, 64)  # the ribbon is not measured
+        rep, doc, _, _ = convert(perf)
+        self.assertEqual([c["part"] for c in doc["controls"]], [1])
+        self.assertEqual([i["block"] for i in rep.items if "ctrlbox" in i["block"]], ["common.ctrlbox[2]"])
+
+    def system(self, *boxes, knob=0, **c2):
+        """Boxes (source, destination, ratio, bipolar) of a Performance with an HD Hall, a Cross Delay, its Master Effect off."""
+        perf = fx.performance(fx.part(2))
+        for k, b in enumerate(boxes):
+            self.common_box(perf, k, *b)
+        fx.set_values(perf, ("common", "ctrl"), "common.ctrl", _={"Assignable Knob 1 Value": knob})
+        fx.set_values(perf["common"], ("reverb",), "common.reverb", _={"Reverb Type": effects.REVERB_01_03, "Reverb Parameter 1": 20})
+        fx.set_values(perf["common"], ("variation",), "common.variation", _={"Variation Type": effects.CROSS_DELAY, "Variation Parameter 3": 64})
+        fx.set_values(perf["common"], ("c1",), "common.c1", _={"Reverb Switch": 1, "Variation Switch": 1, "Master Effect Switch": 0})
+        fx.set_values(perf["common"], ("c2",), "common.c2", _={"Reverb Return": 40, **c2})
+        return convert(perf)
+
+    @staticmethod
+    def values(states, key):
+        return {int(a): float(b) for a, b in (ln.split("=") for ln in states[key].state.splitlines() if "=" in ln and ln[0].isdigit())}
+
+    def test_boxes_on_system_effects_move_their_parameters_from_load_on(self):
+        # measured on HD Hall's Reverb Time (70 values): stored 20, +32 from the knob at half plays as 37; the stored knob acts at load
+        rep, doc, states, _ = self.system((8, 151, 32), knob=512)
+        (c,) = [c for c in doc["controls"] if c["part"] == 0 and c["name"] != "Super Knob"]
+        (t,) = c["targets"]
+        node = next(n["key"] for n in doc["nodes"] if n.get("role") == "reverb")
+        self.assertEqual((t["kind"], t["node"], t["param"] & 255), ("parameter", node, 0))
+        lo, hi, _ = effects.PARAMS[effects.REVERB][t["param"]]
+        for v, raw in ((0, 20), (64, 37), (127, 55)):
+            self.assertAlmostEqual(lo + (hi - lo) * drive((t, v / 127)), effects.TANK_SECONDS[raw], places=4)
+        self.assertAlmostEqual(self.values(states, node)[t["param"]], effects.TANK_SECONDS[37])
+        self.assertIn({"control": "knob:1", "kind": "control", "id": c["id"], "part": 0}, doc["assignments"])
+        self.assertFalse([i for i in rep.items if "ctrlbox" in i["block"]])
+        rep, doc, _, _ = self.system((8, 199, 32))
+        self.assertEqual([i["note"] for i in rep.items if "ctrlbox" in i["block"]], ["the Master Effect is off"])
+
+    def test_boxes_on_a_return_move_the_bus(self):
+        # measured: Reverb Return 40, +32 from the knob at controller value 96 plays as 88
+        rep, doc, _, _ = self.system((8, 359, 32), knob=800)
+        (c,) = [c for c in doc["controls"] if c["part"] == 0 and c["name"] != "Super Knob"]
+        (t,) = c["targets"]
+        bus = next(p for p in doc["parts"] if p["input"]["kind"] == "bus" and p["name"].startswith("Reverb"))
+        self.assertEqual((t["kind"], t["part"]), ("partLevel", bus["id"]))
+        for v, want in ((0, 40), (96, 88), (127, 104)):
+            self.assertAlmostEqual(drive((t, v / 127)), effects.return_gain(want))
+        self.assertAlmostEqual(bus["level"], effects.return_gain(40 + int(64 * 800 / 1023)))
+
+    def test_the_wheel_on_a_system_effect_keeps_its_own_function(self):
+        _, doc, _, _ = self.system((1, 359, 32))
+        (c,) = [c for c in doc["controls"] if c["part"] == 0 and c["name"] != "Super Knob"]
+        self.assertIn({"control": "wheel:2", "kind": "control", "id": c["id"], "part": 0, "passes": True}, doc["assignments"])
+
+    def test_two_knobs_on_one_system_parameter(self):
+        # Feedback (127 values, -63..63) is straight in the stored value: the two add as the reference's steps do
+        rep, doc, _, _ = self.system((8, 177, 16), (9, 177, -32))
+        a, b = (c["targets"][0] for c in doc["controls"] if c["part"] == 0 and c["name"] != "Super Knob")
+        for x, y in ((0, 0), (64, 0), (127, 64), (0, 127)):
+            q = lambda v: controls.LINEAR_POINTS[v]  # noqa: E731
+            want = min(127, max(1, 64 + int(127 * 16 / 64 * q(x)) - int(127 * 32 / 64 * q(y))))
+            self.assertAlmostEqual(drive((a, x / 127), (b, y / 127)) * 126 + 1, want, places=4)
+        self.assertFalse([i for i in rep.items if "ctrlbox" in i["block"]])
+        rep, _, _, _ = self.system((8, 151, 16), (9, 151, -32))  # a table of seconds is not
+        self.assertEqual([i["note"].split(":")[1] for i in rep.items if "ctrlbox" in i["block"]], [" several controllers move it"])
 
 
 class FilterEgDepth(unittest.TestCase):
@@ -553,20 +659,31 @@ class Chain(unittest.TestCase):
         self.assertEqual([i for i in rep.items if i["status"] == "dropped" and "ctrlbox" in i["block"]], [])
 
     def test_an_inert_link_is_reported_by_name(self):
+        # nothing in the Part takes its knob: the link moves nothing on the reference either
         rep, doc, _, _ = convert(self.perf(part_box=False))
+        self.assertEqual([c["name"] for c in doc["controls"]], [])
+        self.assertFalse([i for i in rep.items if "ctrlbox" in i["block"]])
+        # the Part's box is one the converter drops: the link is lost with it
+        perf = self.perf(part_box=False)
+        box(perf["parts"][0], 0, 8, 151, 64)
+        rep, doc, _, _ = convert(perf)
         self.assertEqual([c["name"] for c in doc["controls"]], [])
         drops = [i for i in rep.items if i["status"] == "dropped" and i["block"] == "common.ctrlbox[1]"]
         self.assertEqual(len(drops), 1)
         self.assertIn("Part 1 Assignable Knob 1", drops[0]["note"])
 
-    def test_mid_position_is_reported_only_when_it_bends_the_range(self):
+    def test_the_mid_value_bends_the_super_knobs_travel(self):
         for mid, bent in ((512, False), (700, True)):
             perf = self.perf()
             fx.set_values(perf, ("common", "superknob"), "common.superknob", _={
                 "Super Knob Mid Position": 512, "Assignable Knob 1 Destination Left Value": 0,
                 "Assignable Knob 1 Destination Mid Value": mid, "Assignable Knob 1 Destination Right Value": 1023})
-            rep, _, _, _ = convert(perf)
-            self.assertEqual(bent, any(i["block"] == "common.superknob" and i["param"] == "Super Knob Mid Position" for i in rep.items))
+            rep, doc, _, _ = convert(perf)
+            (t,) = next(c for c in doc["controls"] if c["name"] == "Super Knob")["targets"]
+            self.assertEqual(bent, t["curve"] != "linear")
+            for x, want in ((0, 0), (0.25, mid / 2), (0.5, mid), (0.75, (mid + 1023) / 2), (1, 1023)):
+                self.assertAlmostEqual((t["start"] + (t["end"] - t["start"]) * shape(t, x)) * 1023, want, delta=2)
+            self.assertFalse([i for i in rep.items if i["param"] == "Super Knob Mid Position"])
 
 
 class SendBoxes(unittest.TestCase):
@@ -627,7 +744,17 @@ class SendBoxes(unittest.TestCase):
         box(perf["parts"][0], 1, 1, 50, 10)
         rep, _, _, _ = convert(perf)
         items = [(i["status"], i["note"].split(":")[0]) for i in rep.parts[0]["items"] if "ctrlbox" in i["block"]]
-        self.assertEqual(items, [("approximated", "several boxes move the send")] * 2)
+        self.assertEqual(items, [("approximated", "several controllers move the send")])
+
+    def test_two_boxes_of_one_knob_on_a_send_are_one_target(self):
+        perf = self.perf((8, 20, False), None)
+        box(perf["parts"][0], 1, 8, 50, -30)
+        fx.set_values(perf["parts"][0], ("p2",), "part.p2", _={"Assignable Knob 1 Value": 1023})
+        rep, doc, _, _ = convert(perf)
+        (t,) = doc["controls"][0]["targets"]
+        self.assertAlmostEqual(drive((t, 1.0)), effects.send_gain(80))  # 100 + 40 - 60
+        self.assertAlmostEqual(doc["parts"][0]["sends"][0]["level"], effects.send_gain(80))
+        self.assertFalse([i for i in rep.parts[0]["items"] if "ctrlbox" in i["block"]])
 
     def test_a_box_on_an_unbuilt_effect_has_no_send_no_target_and_no_bus(self):
         perf = self.perf()
