@@ -151,13 +151,13 @@ class Published(unittest.TestCase):
         _, version, _, entry = self.repository().find("org.oscairn.fm")
         self.assertEqual((version["version"], entry["version"]), ("0.6.1", "0.6.1"))
         _, version, _, entry = self.repository().find("org.oscairn.effects.eq")  # under its package's ID
-        self.assertEqual((version["version"], entry["version"]), ("0.6.0", "0.4.0"))
-        for plugin, want in (("chorus", "0.5.0"), ("amp-chain", "0.5.0"), ("dynamics", "0.6.0"), ("reverb", "0.10.0"),
-                             ("delay", "0.5.0"), ("tremolo-rotary", "0.5.0")):  # in the converter's series
+        self.assertEqual((version["version"], entry["version"]), ("0.7.1", "0.5.0"))
+        for plugin, want in (("chorus", "0.6.0"), ("amp-chain", "0.6.0"), ("dynamics", "0.7.0"), ("reverb", "0.11.0"),
+                             ("delay", "0.6.0"), ("tremolo-rotary", "0.6.0")):  # in the converter's series
             _, version, _, entry = self.repository().find("org.oscairn.effects." + plugin)
-            self.assertEqual((version["version"], entry["version"]), ("0.6.0", want))
+            self.assertEqual((version["version"], entry["version"]), ("0.7.1", want))
         _, version, _, entry = self.repository().find(effects.ROTARY)
-        self.assertEqual((version["version"], entry["version"]), ("0.6.0", "0.4.0"))
+        self.assertEqual((version["version"], entry["version"]), ("0.7.1", "0.5.0"))
 
     def test_a_pinned_version_is_taken(self):
         _, _, doc = self.archive(self.convert(fx.part(2, "FM"), args=("--plugin-version", "org.oscairn.fm=0.6.0")))
@@ -218,7 +218,7 @@ class Published(unittest.TestCase):
                 used = {n["plugin"]["id"] for n in doc["nodes"]}
                 self.assertIn(effects.REVERB, used)  # the default Reverb type: two plugins from one package, named once
                 self.assertEqual(manifest["dependencies"], {"assets": [], "packages": [
-                    {"id": "org.oscairn.effects", "version": "0.6.0"}, {"id": "org.oscairn.fm", "version": "0.6.1"}]})
+                    {"id": "org.oscairn.effects", "version": "0.7.1"}, {"id": "org.oscairn.fm", "version": "0.6.1"}]})
 
     def test_pack_published_carries_every_platform_s_signed_build(self):
         args = ("--pack-published", "--device", "macos-arm64", "--device", "linux-arm64")
@@ -580,7 +580,7 @@ def _build_fm_v2_repo(dest, manifest_edit=None, version_edit=None, index_version
         version_edit(fm_ver, put, blobs)
 
     # Effects: two plugins sharing one direct-blob macOS build
-    eff_data = b"org.oscairn.effects.reverb@0.10.0,org.oscairn.effects.eq@0.4.0 0.6.0 macos-arm64\n"
+    eff_data = b"org.oscairn.effects.reverb@0.11.0,org.oscairn.effects.eq@0.5.0 0.7.1 macos-arm64\n"
     eff_ref = put(eff_data)
     eff_listing = put(json.dumps({
         "format": "oscairn.part", "version": 1,
@@ -588,25 +588,25 @@ def _build_fm_v2_repo(dest, manifest_edit=None, version_edit=None, index_version
     }).encode())
     eff_manifest = {
         "format": "oscairn.package", "version": 4, "id": "org.oscairn.effects", "name": "Oscairn Effects",
-        "release": "0.6.0", "license": "MIT",
+        "release": "0.7.1", "license": "MIT",
         "plugins": [
-            {"format": "clap", "id": "org.oscairn.effects.reverb", "version": "0.10.0", "name": "Reverb"},
-            {"format": "clap", "id": "org.oscairn.effects.eq", "version": "0.4.0", "name": "EQ"},
+            {"format": "clap", "id": "org.oscairn.effects.reverb", "version": "0.11.0", "name": "Reverb"},
+            {"format": "clap", "id": "org.oscairn.effects.eq", "version": "0.5.0", "name": "EQ"},
         ],
         "parts": [
             {"kind": "build", "role": "required", "platform": "macos-arm64", "listing": eff_listing,
              "installed": len(eff_data),
              "builds": [
-                 {"format": "clap", "id": "org.oscairn.effects.reverb", "version": "0.10.0",
+                 {"format": "clap", "id": "org.oscairn.effects.reverb", "version": "0.11.0",
                   "path": "oscairn-effects-macos-arm64.clap", "sha256": eff_ref["sha256"],
-                  "signatures": [_sign_build("org.oscairn.effects.reverb", "0.10.0", "macos-arm64", eff_ref["sha256"])]},
-                 {"format": "clap", "id": "org.oscairn.effects.eq", "version": "0.4.0",
+                  "signatures": [_sign_build("org.oscairn.effects.reverb", "0.11.0", "macos-arm64", eff_ref["sha256"])]},
+                 {"format": "clap", "id": "org.oscairn.effects.eq", "version": "0.5.0",
                   "path": "oscairn-effects-macos-arm64.clap", "sha256": eff_ref["sha256"],
-                  "signatures": [_sign_build("org.oscairn.effects.eq", "0.4.0", "macos-arm64", eff_ref["sha256"])]},
+                  "signatures": [_sign_build("org.oscairn.effects.eq", "0.5.0", "macos-arm64", eff_ref["sha256"])]},
              ]},
         ],
     }
-    eff_ver = sign_pkg("org.oscairn.effects", "0.6.0", eff_manifest)
+    eff_ver = sign_pkg("org.oscairn.effects", "0.7.1", eff_manifest)
 
     pub_info = {"id": "org.example", "name": "Example", "key": published.key_id(PUB[3])}
     packages = [
@@ -636,8 +636,8 @@ class Format4(unittest.TestCase):
         self.assertEqual(plugins.hint("org.oscairn.fm"), "oscairn-fm-macos-arm64.clap")
         self.assertEqual(sorted(plugins.chosen["org.oscairn.fm"].builds), ["linux-arm64", "macos-arm64"])
         # Shared build part for two plugins
-        self.assertEqual(plugins.version("org.oscairn.effects.reverb"), "0.10.0")
-        self.assertEqual(plugins.version("org.oscairn.effects.eq"), "0.4.0")
+        self.assertEqual(plugins.version("org.oscairn.effects.reverb"), "0.11.0")
+        self.assertEqual(plugins.version("org.oscairn.effects.eq"), "0.5.0")
         # Asset libraries declared on format 4 plugin entries are surfaced in packages()
         fm_pkg = next(p for p in plugins.packages() if p["id"] == "org.oscairn.fm")
         self.assertEqual(fm_pkg["assets"], [{"id": "org.oscairn.fm.models", "version": "1.0.0"}])
@@ -650,8 +650,8 @@ class Format4(unittest.TestCase):
         plugins.version("org.oscairn.effects.eq")
         packed, files = plugins.packer({
             ("clap", "org.oscairn.fm", "0.6.13"),
-            ("clap", "org.oscairn.effects.reverb", "0.10.0"),
-            ("clap", "org.oscairn.effects.eq", "0.4.0"),
+            ("clap", "org.oscairn.effects.reverb", "0.11.0"),
+            ("clap", "org.oscairn.effects.eq", "0.5.0"),
         })
         fm = next(p for p in packed if p["id"] == "org.oscairn.fm")
         self.assertNotIn("assets", fm)
@@ -666,7 +666,7 @@ class Format4(unittest.TestCase):
             self.assertEqual(f.read(), b"https://example.invalid/fm v0.6.13\n")
         # Both effects plugins share one archive path (no duplicate blob)
         eff_paths = {b["path"] for p in packed if p["id"].startswith("org.oscairn.effects.") for b in p["builds"]}
-        self.assertEqual(eff_paths, {"Plugins/clap/org.oscairn.effects@0.6.0/macos-arm64/oscairn-effects-macos-arm64.clap"})
+        self.assertEqual(eff_paths, {"Plugins/clap/org.oscairn.effects@0.7.1/macos-arm64/oscairn-effects-macos-arm64.clap"})
 
     def test_unused_pack_is_not_fetched_when_only_build_is_needed(self):
         dest, pack1_sha = _build_fm_v2_repo(os.path.join(self.tmp.name, "lazy"))

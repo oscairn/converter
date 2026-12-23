@@ -193,22 +193,22 @@ DYNAMICS = "org.oscairn.effects.dynamics"
 REVERB = "org.oscairn.effects.reverb"
 TREMOLO_ROTARY = "org.oscairn.effects.tremolo-rotary"
 CHORUS = "org.oscairn.effects.chorus"
-# The chorus plugin's own version series the converter writes (its descriptor says 0.5.0, in bundle package 0.6.0).
+# The chorus plugin's own version series the converter writes (its descriptor says 0.6.0, in bundle package 0.7.1).
 # On the next bundle: if the plugin's own version moves out of this series, change this constant (performance.SUPPORTED
 # and the test repository's packages in tests/make_repository.sh follow it by hand); nothing else names it.
-CHORUS_SERIES = "0.5"
+CHORUS_SERIES = "0.6"
 AMP_CHAIN_PLUGIN = "org.oscairn.effects.amp-chain"
-# The amp chain plugin's own version series (its descriptor says 0.5.0, in bundle package 0.6.0). On the next bundle: if its
+# The amp chain plugin's own version series (its descriptor says 0.6.0, in bundle package 0.7.1). On the next bundle: if its
 # version moves out of this series, change this constant (performance.SUPPORTED and tests/make_repository.sh follow by hand).
-AMP_CHAIN_SERIES = "0.5"
+AMP_CHAIN_SERIES = "0.6"
 AMP_CHAIN_A_MODE = 1
 FIVE_BAND, TWO_BAND, THREE_BAND, MASTER_EQ = 1, 2, 3, 4  # the EQ plugin's modes
 TEMPO_CROSS, CROSS, TEMPO_STEREO, LR, LCR, TEMPO_MONO = 1, 2, 3, 4, 5, 6  # the delay plugin's modes
 CIRCUIT_COMPRESSOR, COMPRESSOR_A_MODE = 1, 2  # the dynamics plugin's modes
-# The dynamics plugin's own version series the converter writes (its descriptor says 0.6.0, in bundle package 0.6.0).
+# The dynamics plugin's own version series the converter writes (its descriptor says 0.7.0, in bundle package 0.7.1).
 # On the next bundle: if its version moves out of this series, change this constant (performance.SUPPORTED
 # and the test repository's packages in tests/make_repository.sh follow it by hand); nothing else names it.
-DYNAMICS_SERIES = "0.6"
+DYNAMICS_SERIES = "0.7"
 HALL_A, HALL_B, STAGE_A, HALL_C = 3, 4, 5, 6  # the reverb plugin's modes (4-6 from Reverb 0.6.0, with a Mix from 0.6.1)
 HD_HALL, HD_ROOM, HD_PLATE = 7, 8, 9  # Hall D, Room A and Plate A, from Reverb 0.7.0 (no Mix)
 ROTARY_A, AUTO_PAN_MODE, TREMOLO_MODE = 1, 2, 3  # the tremolo & rotary plugin's modes
@@ -338,7 +338,7 @@ WAVE_FOLDER = 0x0D * 128 + 0x28
 VCM_MINI_FILTER = 0x0D * 128 + 0x29
 VCM_MINI_BOOSTER = 0x0D * 128 + 0x2A
 ROTARY = "org.oscairn.rotary"  # Oscairn Rotary (oscairn/effects): its own plugin, the SDK's binary state
-ROTARY_SERIES = "0.4"
+ROTARY_SERIES = "0.5"
 ROTARY_STATE_VERSION = 4
 MODE_PARAM_ID = 1  # legacy Mode parameter id (hidden from effects 0.5.0)
 TYPE_PARAM_ID = 2  # Effect Type parameter id (0-based stepped selector, effects >= 0.5.0)
