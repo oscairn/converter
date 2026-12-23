@@ -159,14 +159,14 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
     for n in range(1, 9):
         c1.skip(f"Assignable Knob{n} Link Switch")  # read with the Super Knob (controls.common)
     rotary_ab = False
-    mode_models = type_models = False
+    mode_models, type_models = False, ()
     if with_effects:
         ev = plugins.package_version(effects.ROTARY)
         if ev is not None and effects._version(ev) >= effects.ROTARY_AB_FROM:
             rotary_ab = effects.rotary_ab_enabled(plugins.available(effects.ROTARY), ev)
         mode_models = effects.mode_models_enabled(ev)
         # by their own plugins' packages: published plugins are chosen one by one, so these may be older than the rotary's
-        type_models = all(effects.type_models_enabled(plugins.package_version(m[0])) for m in effects.TYPE_MODELS.values())
+        type_models = frozenset.intersection(*(effects.type_models_enabled(plugins.package_version(m[0])) for m in effects.TYPE_MODELS.values()))
     fx = effects.common(common, c, c1, c2, rotary_ab=rotary_ab, mode_models=mode_models, type_models=type_models) if with_effects else None
     if fx:
         off = next((kind for kind in ("reverb", "variation") if fx[kind] and not fx[kind][1]), None)

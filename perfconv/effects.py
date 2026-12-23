@@ -113,6 +113,13 @@ plan measured (section 15), written again for this converter:
   degrees, high damp v / 10; wave, depth and analog feel as stored; the EQ as the tremolo's, dry/wet v - 64.
   TEMPO FLANGER: speed as Table #13's note index, delay offset Table #2, feedback v - 64, phase difference 3 (v - 64) degrees;
   depth, EQ and dry/wet as Classic Flanger's. As the Variation the three flangers are taken as wet only, as the chorus family is.
+  TEMPO PHASER (this and the next four from 0.6.1): speed as Table #13's note index; depth, phase shift offset, stage and
+  diffusion as stored; feedback and dry/wet v - 64; low and high shelf as the delays'.
+  DYNAMIC PHASER and DYNAMIC FLANGER: attack 10 v / 11 ms to 4, then 20 (v - 2) / 11 (Table #15 prints it cut short; 0 is
+  0.3 ms), release Table #16, the flanger's delay offset Table #2, feedback, dry/wet and shelves as Tempo Phaser's, the rest as
+  stored. As the Variation all three are taken as wet only.
+  CONTROL DELAY: time v / 10 ms, transition rate as stored, high damp v / 10, the rest as the delays'.
+  GS1 ENSEMBLE & TREMOLO: speeds v / 10 Hz, the rest as stored.
   DAMPER RESONANCE: Damper Control as stored, dry/wet v - 64. Measured: the reference adds the sustain pedal (CC 64) to the
   stored Damper Control, up to 127; the plugin takes no MIDI, so the Part's own pedal assignment adds it (controls.pedal_target).
   On the Reverb and Variation buses the reverbs are fully wet.
@@ -160,6 +167,7 @@ VCM_FLANGER_SET, CLASSIC_FLANGER_SET, TEMPO_FLANGER_SET, PHASER_STEREO_SET, PHAS
 LO_FI_SET, ENHANCER_SET, PITCH_SHIFTER_SET = 3, 4, 11  # the amp chain plugin's two, the chorus plugin's
 SCOOPED_COMBO_SET, TWO_CHANNEL_COMBO_SET, LEAD_STACK_SET, STEREO_PREAMP_SET, AMP_SIMULATOR_SET = 5, 6, 7, 8, 9  # the amp chain plugin's
 CONTROL_FILTER_SET, TECH_MODULATION_SET, DISTORTION_DELAY_SET = 6, 12, 10  # the EQ, chorus and amp chain plugins'
+TEMPO_PHASER_SET, DYNAMIC_SET, ENSEMBLE_TREMOLO_SET, CONTROL_DELAY_SET = 16, 17, 18, 8  # the chorus plugin's three, the delay plugin's
 REV_X_ROOM_SET, ROOM_SET, R3_PLATE_SET, SPACE_SET, GATED_SET, REVERSE_SET, SHIMMER_SET, DAMPER_SET = 10, 11, 12, 13, 14, 15, 16, 17  # the reverb plugin's
 DAMPER_PARAM = DAMPER_SET << 8  # Damper Resonance's Damper, 0-127
 CHORUS_A_MODE, CHORUS_B_MODE, DUAL_MODULATOR_MODE, CHORUS_C_MODE, ENSEMBLE_DETUNE_MODE = 1, 2, 3, 4, 5  # the chorus plugin's
@@ -170,6 +178,7 @@ TEMPO_DELAY_MONO = 0x02 * 128 + 0x20
 TEMPO_DELAY_STEREO = 0x02 * 128 + 0x28
 DELAY_LR = 0x02 * 128 + 0x40
 DELAY_LCR = 0x02 * 128 + 0x50
+CONTROL_DELAY = 0x02 * 128 + 0x30
 ANALOG_DELAY_RETRO = 0x02 * 128 + 0x60
 ANALOG_DELAY_MODERN = 0x02 * 128 + 0x68
 AUTO_PAN = 0x06 * 128 + 0x00
@@ -181,13 +190,18 @@ DUAL_MODULATOR = 0x03 * 128 + 0x10  # 2 MODULATOR
 CHORUS_B = 0x03 * 128 + 0x20  # SPX CHORUS
 CHORUS_C = 0x03 * 128 + 0x30  # SYMPHONIC
 ENSEMBLE_DETUNE = 0x03 * 128 + 0x40
+GS1_ENSEMBLE = 0x03 * 128 + 0x50
 CHORUS_FAMILY = (CHORUS_A, DUAL_MODULATOR, CHORUS_B, CHORUS_C, ENSEMBLE_DETUNE)
 VCM_FLANGER = 0x04 * 128 + 0x00
 CLASSIC_FLANGER = 0x04 * 128 + 0x10
 TEMPO_FLANGER = 0x04 * 128 + 0x20
+DYNAMIC_FLANGER = 0x04 * 128 + 0x30
 VCM_PHASER_MONO = 0x05 * 128 + 0x00
 VCM_PHASER_STEREO = 0x05 * 128 + 0x10
-FLANGERS_PHASERS = (VCM_FLANGER, CLASSIC_FLANGER, TEMPO_FLANGER, VCM_PHASER_MONO, VCM_PHASER_STEREO)
+TEMPO_PHASER = 0x05 * 128 + 0x20
+DYNAMIC_PHASER = 0x05 * 128 + 0x30
+FLANGERS_PHASERS = (VCM_FLANGER, CLASSIC_FLANGER, TEMPO_FLANGER, DYNAMIC_FLANGER, VCM_PHASER_MONO, VCM_PHASER_STEREO, TEMPO_PHASER,
+                    DYNAMIC_PHASER)
 AMP_SIMULATOR_1 = 0x07 * 128 + 0x00
 US_COMBO = 0x07 * 128 + 0x40
 JAZZ_COMBO = 0x07 * 128 + 0x41
@@ -234,6 +248,8 @@ ROTARY_AB_FROM = (0, 4, 2)  # org.oscairn.effects 0.4.2 adds Yamaha Rotary Speak
 ROTARY_MODEL_ITEMS_FROM = (0, 4, 5)  # org.oscairn.effects 0.4.5 ships RFC 0052 rotary-model items (org.oscairn.rotary 0.2.1)
 MODE_MODELS_FROM = (0, 5, 0)  # org.oscairn.effects 0.5.0 splits Mode -> Type + Model (MDL2, RFC 0052 item types)
 TYPE_MODELS_FROM = (0, 6, 0)  # org.oscairn.effects 0.6.0 adds the models that never were Modes (TYPE_MODELS)
+TYPE_MODELS_061_FROM = (0, 6, 1)  # org.oscairn.effects 0.6.1 adds those of TYPES_061
+TYPES_061 = (TEMPO_PHASER, DYNAMIC_PHASER, DYNAMIC_FLANGER, GS1_ENSEMBLE, CONTROL_DELAY)
 ROTARY_MODEL_ITEM_TYPE = "org.oscairn.effects.rotary-model"
 REVERB_MODEL_ITEM_TYPE = "org.oscairn.effects.reverb-model"
 DELAY_MODEL_ITEM_TYPE = "org.oscairn.effects.delay-model"
@@ -385,6 +401,16 @@ TYPE_MODELS = {
                      "543bf524531840df28f8beaeee21ed2ca68b6dcb30b88f177660a6bf1cd13f64"),
     TECH_MODULATION: (CHORUS, 6, "org.oscairn.chorus.yamaha-tech-modulation", CHORUS_MODEL_ITEM_TYPE, "model",
                       "ac15d1c019ffdbf18a2babe465fb8c3a9c2d0015e9934a56258b1b8f477efb8d"),
+    TEMPO_PHASER: (CHORUS, 4, "org.oscairn.chorus.yamaha-tempo-phaser", CHORUS_MODEL_ITEM_TYPE, "model",
+                   "90a8d0294592ebd61b60c8b498cdb6d44d8ff07863a7e1b62f640099c1adfc0f"),
+    DYNAMIC_PHASER: (CHORUS, 4, "org.oscairn.chorus.yamaha-dynamic-phaser", CHORUS_MODEL_ITEM_TYPE, "model",
+                     "2b4cdefe59c0594de78f4e281db35d1b788e12d74231e03ba1e4551335a27de0"),
+    DYNAMIC_FLANGER: (CHORUS, 3, "org.oscairn.chorus.yamaha-dynamic-flanger", CHORUS_MODEL_ITEM_TYPE, "model",
+                      "44d0fde4c7eb96fbb087e74a9fbe989fff0c5c0ba1cfcd79bfe38137e0e9e782"),
+    GS1_ENSEMBLE: (CHORUS, 10, "org.oscairn.chorus.yamaha-gs1-ensemble-tremolo", CHORUS_MODEL_ITEM_TYPE, "model",
+                   "ce94952d95a7fce7ab34ae3698eca614477f3aba9525f3f137ca76245aa5012f"),
+    CONTROL_DELAY: (DELAY, 5, "org.oscairn.delay.yamaha-control-delay", DELAY_MODEL_ITEM_TYPE, "model",
+                    "e1a752d21fdec353020ecbeb05f5b4b1f00ffa887155be2b0b18b3dacb866492"),
 }
 _MODE_MODEL_INFO = {model_id: (plugin_id, effect_type, item_type, picker_id, sha256)
                     for plugin_id, effect_type, model_id, item_type, picker_id, sha256 in
@@ -425,14 +451,15 @@ def mode_models_enabled(effects_version=None):
 
 
 def type_models_enabled(effects_version=None):
-    """Whether the effects plugins have the models that never were Modes (TYPE_MODELS, org.oscairn.effects >= 0.6.0)."""
-    return effects_version is not None and _version(effects_version) >= TYPE_MODELS_FROM
+    """The types of TYPE_MODELS, the models that never were Modes, that the effects plugins have at this org.oscairn.effects version."""
+    version = _version(effects_version)
+    return frozenset(t for t in TYPE_MODELS if version >= (TYPE_MODELS_061_FROM if t in TYPES_061 else TYPE_MODELS_FROM))
 
 
-def is_built(t, rotary_ab=False, type_models=False):
-    """Whether effect type `t` can be built given `rotary_ab` (>= 0.4.2) and `type_models` (>= 0.6.0)."""
+def is_built(t, rotary_ab=False, type_models=()):
+    """Whether effect type `t` can be built given `rotary_ab` (>= 0.4.2) and `type_models` (type_models_enabled)."""
     if t in TYPE_MODELS:
-        return type_models
+        return t in type_models
     return t in BUILT or (rotary_ab and t == ROTARY_SPEAKER_2)
 
 
@@ -1511,7 +1538,58 @@ def comp_distortion_delay(p):
             _signed(c, "Mix", p[9])], c.out
 
 
-# Where a model is only a likeness of the reference (oscairn/effects data/measurements/amp-types and filter-mod-distortion):
+# Tempo Phaser, Dynamic Phaser and Flanger, GS1 Ensemble & Tremolo and Control Delay (oscairn/effects#85, from effects 0.6.1)
+DYNA_RELEASE_MS = (  # the Data List's Table #16, indices 0-127
+    2.6, 3.0, 3.4, 3.9, 4.3, 4.7, 5.2, 5.6, 6.0, 6.5, 6.9, 7.3, 7.8, 8.2, 8.6, 13, 17, 22, 26, 30, 35, 39, 43, 48, 52, 56, 61, 65,
+    69, 74, 78, 83, 87, 91, 96, 100, 104, 109, 113, 117, 122, 126, 130, 135, 139, 143, 148, 152, 156, 161, 165, 169, 174, 178, 182,
+    187, 195, 217, 239, 261, 282, 304, 326, 347, 369, 391, 413, 434, 456, 478, 499, 521, 543, 565, 586, 608, 630, 651, 673, 695,
+    717, 738, 760, 782, 803, 825, 847, 869, 890, 912, 934, 955, 977, 999, 1021, 1042, 1064, 1086, 1107, 1129, 1151, 1173, 1194,
+    1216, 1238, 1259, 1281, 1303, 1346, 1390, 1433, 1477, 1520, 1563, 1607, 1650, 1694, 1737, 1781, 1824, 1867, 1911, 1954, 1998,
+    2041, 2085, 2128, 2171)
+
+
+def dyna_attack_ms(v):
+    """Table #15, which prints these cut short (10.9 as 10)."""
+    v = min(127, max(0, v))
+    return min(227, (10 * v if v < 5 else 20 * (v - 2)) / 11) if v else 0.3
+
+
+def tempo_phaser(p):
+    """05 20: speed (note index), depth, phase shift offset, feedback, stage, diffusion, the shelves, mix."""
+    c = Clamp()
+    return [c("LFO Speed", p[0], 5, 29), c("LFO Depth", p[1], 0, 127), c("Phase Shift Offset", p[2], 0, 127), _signed(c, "Feedback", p[3]),
+            c("Stage", p[10], 4, 22), min(1, max(0, p[11])), *delay_eq(c, [0] * 12 + p[5:9]), _signed(c, "Mix", p[9])], c.out
+
+
+def dynamic_sweep(flanger):
+    """05 30 and 04 30: sensitivity, level offset, feedback, attack, release, release curve, direction, threshold, stage, delay
+    offset, the shelves, mix. The two have one parameter set; the one the type does not have is at the plugin's default."""
+    def law(p):
+        c = Clamp()
+        return [c("Sensitivity", p[0], 0, 127), c("Dyna Level Offset", p[8 if flanger else 1], 0, 127), _signed(c, "Feedback", p[2]),
+                dyna_attack_ms(p[3]), _entry(DYNA_RELEASE_MS, p[4]), c("Release Curve", p[5], 0, 127), min(1, max(0, p[6])),
+                c("Threshold", p[7], 0, 127), 6 if flanger else c("Stage", p[10], 4, 6), _offset_ms(p[1]) if flanger else 0.2,
+                *delay_eq(c, p), _signed(c, "Mix", p[9])], c.out
+    return law
+
+
+def gs1_ensemble(p):
+    """03 50: ensemble depth, speed, pan, drive, mix; tremolo switch, phase, depth, speed."""
+    c = Clamp()
+    return [c("Ensemble Depth", p[0], 0, 200), c("Ensemble Speed", p[1] / 10, 0.1, 20), c("Ensemble Pan", p[2], 0, 100),
+            c("Drive", p[3], 0, 100), c("Ensemble Mix", p[4], 0, 100), min(1, max(0, p[5])), min(1, max(0, p[6])),
+            c("Tremolo Depth", p[7], 0, 100), c("Tremolo Speed", p[8] / 10, 0.1, 20)], c.out
+
+
+def control_delay(p):
+    """02 30: time, transition rate, feedback, high damp, mix, the shelves."""
+    c = Clamp()
+    return [c("Delay Time", p[0] / 10, 0.1, 1486), c("Transition Rate", p[1], 1, 48), _signed(c, "Feedback", p[2]), _damping(c, p[3]),
+            _signed(c, "Mix", p[9]), *delay_eq(c, [0] * 12 + p[5:9])], c.out
+
+
+# Where a model is only a likeness of the reference (oscairn/effects data/measurements/amp-types, filter-mod-distortion and
+# tempo-dynamic-control):
 # type -> ((raw parameter number, raw parameters -> whether it is so at them, what is said), ...)
 LIKENESSES = {
     US_COMBO: ((1, lambda p: p[0], "with Gain Boost the power stage is a likeness"),
@@ -1526,7 +1604,8 @@ LIKENESSES = {
     TECH_MODULATION: ((2, lambda p: p[1] and p[3] > 1, "the modulator is a likeness: it runs free, so no two takes are the same, and a loud "
                        "input drives it differently from the reference's"),),
     COMP_DISTORTION_DELAY: ((1, lambda p: p[1] == 4 and p[0] > 70, "the Fuzz device is a likeness at this much overdrive"),
-                            (13, lambda p: p[12] < 90, "below -37 dB the compressor is a likeness on loud steady sounds"))}
+                            (13, lambda p: p[12] < 90, "below -37 dB the compressor is a likeness on loud steady sounds")),
+    DYNAMIC_PHASER: ((3, lambda p: p[2] <= 1 and p[1] == 0, "with this feedback and no Dyna Level Offset the sweep is a likeness"),)}
 
 
 # Lo-Fi, Harmonic Enhancer and Pitch Change (from effects 0.6.0)
@@ -1572,7 +1651,8 @@ def unbuilt(t, b, prefix):
     """The reason a built type's block still cannot convert (an option value the plugin lacks), or None."""
     if t == CLASSIC_COMPRESSOR and prefix == "Master Effect":
         return "classic compressor: the type has no Master Effect use"
-    if t in (*AMPS, *ANALOG_DELAYS, *FLANGERS_PHASERS, HARMONIC_ENHANCER, PITCH_CHANGE, CONTROL_FILTER, TECH_MODULATION) and prefix == "Master Effect":
+    if t in (*AMPS, *ANALOG_DELAYS, *FLANGERS_PHASERS, HARMONIC_ENHANCER, PITCH_CHANGE, CONTROL_FILTER, TECH_MODULATION, GS1_ENSEMBLE,
+             CONTROL_DELAY) and prefix == "Master Effect":
         return f"{display_name(t)}: the type has no Master Effect use"
     if t in REVERB_USES and not prefix.startswith(REVERB_USES[t]):
         return f"{display_name(t)}: the type has no {prefix} use"
@@ -1583,14 +1663,15 @@ SIDE_CHAIN_OFF = 127
 
 
 def side_chain(sec, block, key, t):
-    """Reports a compressor's side-chain source (Part 1-16, A/D or Master), which the plugin has
-    no input for yet: it compresses on its own input."""
+    """Reports a side-chain source (Part 1-16, A/D or Master) of a compressor or a dynamic flanger or phaser, which the
+    plugins have no input for yet: they follow their own input."""
     v = block.peek(key)
-    level = {CLASSIC_COMPRESSOR: 11, MULTI_BAND_COMP: 16}.get(t)
-    if t in (VCM_COMPRESSOR_376, CLASSIC_COMPRESSOR, MULTI_BAND_COMP) and v != SIDE_CHAIN_OFF:
+    level = {CLASSIC_COMPRESSOR: 11, MULTI_BAND_COMP: 16, DYNAMIC_FLANGER: 12, DYNAMIC_PHASER: 12}.get(t)
+    sweep = t in (DYNAMIC_FLANGER, DYNAMIC_PHASER)
+    if (sweep or t in (VCM_COMPRESSOR_376, CLASSIC_COMPRESSOR, MULTI_BAND_COMP)) and v != SIDE_CHAIN_OFF:
         source = f"Part {v + 1}" if v < 16 else {16: "A/D", 17: "Master"}.get(v, str(v))
-        add(sec, APPROXIMATED, block.label, key, f"side-chain from {source}: the dynamics plugin has no side-chain "
-            "input yet, so it compresses on its own input" +
+        add(sec, APPROXIMATED, block.label, key, f"side-chain from {source}: the {'chorus' if sweep else 'dynamics'} plugin has no side-chain "
+            f"input yet, so it {'follows' if sweep else 'compresses on'} its own input" +
             (f"; its Side Chain Input Level (parameter {level}) has no target" if level else ""), v)
 
 
@@ -1635,6 +1716,12 @@ BUILT = {VCM_EQ_501: (EQ, FIVE_BAND, range(1, 15), lambda p: five_band(p[:14])),
          COMP_DISTORTION_DELAY: (AMP_CHAIN_PLUGIN, DISTORTION_DELAY_SET, range(1, 14), comp_distortion_delay),
          CONTROL_FILTER: (EQ, CONTROL_FILTER_SET, (1, 2, 3, 4, 10), control_filter),
          TECH_MODULATION: (CHORUS, TECH_MODULATION_SET, range(1, 15), tech_modulation),
+         # from effects 0.6.1 (TYPES_061)
+         TEMPO_PHASER: (CHORUS, TEMPO_PHASER_SET, range(1, 13), tempo_phaser),
+         DYNAMIC_PHASER: (CHORUS, DYNAMIC_SET, (*range(1, 9), *range(10, 17)), dynamic_sweep(False)),
+         DYNAMIC_FLANGER: (CHORUS, DYNAMIC_SET, (*range(1, 11), *range(12, 17)), dynamic_sweep(True)),
+         GS1_ENSEMBLE: (CHORUS, ENSEMBLE_TREMOLO_SET, range(1, 10), gs1_ensemble),
+         CONTROL_DELAY: (DELAY, CONTROL_DELAY_SET, (1, 2, 3, 4, *range(6, 12)), control_delay),
          REV_X_HALL: (REVERB, HALL_A, range(1, 10), rev_x_hall),
          REVERB_01_02: (REVERB, HALL_B, (1, 2, 3, 4, 5, 10, 11, 12, 13, 14), tank_reverb),
          REVERB_01_30: (REVERB, STAGE_A, (1, 2, 3, 4, 5, 10, 11, 12, 13, 14), tank_reverb),
@@ -1656,7 +1743,7 @@ BUILT = {VCM_EQ_501: (EQ, FIVE_BAND, range(1, 15), lambda p: five_band(p[:14])),
 BUILT_060 = {REVERB_01_02: (REVERB, HALL_B, (*BUILT[REVERB_01_02][2], 15), spx_hall)}
 
 
-def built(t, type_models=False):
+def built(t, type_models=()):
     """BUILT's entry of type `t`, as the effects plugins have it given `type_models` (>= 0.6.0)."""
     return BUILT_060[t] if type_models and t in BUILT_060 else BUILT[t]
 
@@ -1670,7 +1757,7 @@ REVERB_USES = {REV_X_ROOM: ("Reverb",), R3_ROOM: ("Reverb",), SPX_ROOM: ("Reverb
                SHIMMER_REVERB: ("Reverb",), DAMPER_RESONANCE: ("Insertion", "Variation")}
 
 
-def build(sec, b, prefix, t, rotary_ab=False, mode_models=False, type_models=False):
+def build(sec, b, prefix, t, rotary_ab=False, mode_models=False, type_models=()):
     """A built type's state from its block's parameters (the block is finished here)."""
     if rotary_ab and t == ROTARY_SPEAKER_1:
         for n in (*range(1, 10), *range(11, 17)):
@@ -1696,13 +1783,13 @@ def build(sec, b, prefix, t, rotary_ab=False, mode_models=False, type_models=Fal
     for n in read:
         b[f"{prefix} Parameter {n}"]
     raw = [b.peek(f"{prefix} Parameter {n}") for n in range(1, max(16, *read) + 1)]
-    if prefix == "Variation" and t in DELAYS + ANALOG_DELAYS and raw[9] == 0:
+    if prefix == "Variation" and t in (*DELAYS, *ANALOG_DELAYS, CONTROL_DELAY) and raw[9] == 0:
         # measured on DELAYS: a stored Dry/Wet of 0 plays as wet only, like 127 (the printed range starts at 1)
         raw[9] = 127
     if prefix == "Variation" and t in CHORUS_FAMILY:
         raw[9] = 127  # measured: the family plays wet only on the Variation bus, whatever is stored
     if prefix == "Variation" and t in (VCM_FLANGER, CLASSIC_FLANGER, TEMPO_FLANGER, LO_FI, PITCH_CHANGE, AMP_SIMULATOR_1,
-                                      CONTROL_FILTER, TECH_MODULATION, COMP_DISTORTION_DELAY):
+                                      CONTROL_FILTER, TECH_MODULATION, COMP_DISTORTION_DELAY, TEMPO_PHASER, DYNAMIC_PHASER, DYNAMIC_FLANGER):
         # taken as the chorus family's, not measured: nearly every factory one stores 0 (Amp Simulator 1 has none there)
         raw[6 if t == VCM_FLANGER else 9] = 127
     if prefix in ("Reverb", "Variation") and t in (*TANK_REVERBS, *REVERB_USES):
@@ -1736,8 +1823,10 @@ def build(sec, b, prefix, t, rotary_ab=False, mode_models=False, type_models=Fal
     if t == CLASSIC_FLANGER and raw[2] == 2:
         add(sec, APPROXIMATED, b.label, f"{prefix} Parameter 3", "the random wave has the reference's rate and reach, not its "
             "distribution", raw[2])
-    if t == TEMPO_FLANGER and raw[4]:
+    if t in (TEMPO_FLANGER, TEMPO_PHASER) and raw[4]:
         add(sec, APPROXIMATED, b.label, f"{prefix} Parameter 5", "the LFO Phase Reset has no target: the plugin's LFO runs free", raw[4])
+    if t == CONTROL_DELAY and raw[10]:
+        add(sec, APPROXIMATED, b.label, f"{prefix} Parameter 11", "the Scratch type has no target: the delay plays as Normal", raw[10])
     if t == LO_FI and raw[3] <= 22:
         add(sec, APPROXIMATED, b.label, f"{prefix} Parameter 4", "the reference's low-pass strays from its printed frequency at 250 Hz "
             "and below; the model keeps it", raw[3])
@@ -1937,6 +2026,12 @@ for _plugin, _set, _ranges in (
         (EQ, CONTROL_FILTER_SET, ((0.0, 4.0, True), _RAW, _RAW, (-12.0, 12.0, False), _BAL)),
         (CHORUS, TECH_MODULATION_SET, (_RAW, _RAW, (-12.0, 12.0, False), _BAL, _HPF, _LPF, (1.0, 12.0, False), (0.1, 740.0, False),
                                        (0.0, 884.0, True), _BAL, _BAL, _DAMP, (-0.9, 0.9, False), _BAL)),
+        (CHORUS, TEMPO_PHASER_SET, ((5.0, 29.0, True), _RAW, _RAW, _BAL, (4.0, 22.0, True), (0.0, 1.0, True), *_EQ3[:4], _BAL)),
+        (CHORUS, DYNAMIC_SET, (_RAW, _RAW, _BAL, (0.3, 227.0, False), (2.6, 2171.0, False), _RAW, (0.0, 1.0, True), _RAW, (4.0, 6.0, True),
+                               (0.0, 50.0, False), *_EQ3[:4], _BAL)),
+        (CHORUS, ENSEMBLE_TREMOLO_SET, ((0.0, 200.0, True), (0.1, 20.0, False)) + ((0.0, 100.0, True),) * 3 + ((0.0, 1.0, True),) * 2 + (
+            (0.0, 100.0, True), (0.1, 20.0, False))),
+        (DELAY, CONTROL_DELAY_SET, ((0.1, 1486.0, False), (1.0, 48.0, True), _BAL, _DAMP, _BAL, *_EQ3[:4])),
         # of the reverbs, those with an insertion use: only insertion parameters take boxes
         (REVERB, ROOM_SET, ((0.3, 30.0, False), _TEN, _MS, _HPF, _LPF, _MS, (0.0, 4.0, True), _BAL, _DAMP, _BAL, _BAL)),
         (REVERB, GATED_SET, _BURST), (REVERB, REVERSE_SET, _BURST), (REVERB, DAMPER_SET, ((0.0, 127.0, False), _BAL))):
@@ -1945,7 +2040,7 @@ PARAMS[REVERB][HALL_B << 8 | 10] = _BAL  # SPX Hall's Feedback, from 0.6.0 as we
 _PROBES = (*range(128), 1000, 16383)  # every 7-bit value (the option values too) and the delay times
 
 
-def plugin_param(t, n, raw, type_models=False):
+def plugin_param(t, n, raw, type_models=()):
     """(plugin parameter index, its values) Parameter n (1-based) of built type t moves, by the type's own mapping:
     the one value that changes as Parameter n does; None when none or several do."""
     _, _, read, fn = built(t, type_models)
@@ -1983,6 +2078,7 @@ _EQ_MID = {11: (14, 54), 12: (52, 76), 13: (1, 120)}
 _TIME, _FULL, _WET = (1, 16383), (0, 127), (1, 127)
 _TANK = {1: (0, 69), 2: (0, 10), 3: (0, 63), 4: (0, 52), 5: (34, 60), 10: _WET, 11: (0, 63), 12: (0, 4), 13: _WET, 14: (1, 10)}
 _TEMPO_DELAY = {1: (0, 19), 2: _WET, 3: (1, 10), 4: _WET, 5: _WET, 10: _WET, **_EQ_OUT}
+_DYNAMIC = {**{n: _FULL for n in (1, 2, 4, 5, 6, 8, 12)}, 3: _WET, 7: (0, 1), 10: _WET, **_EQ_OUT}
 _BANDS = {4 * b + n: span for b in range(3) for n, span in ((1, (0, 29)), (2, (73, 121)), (3, (0, 7)), (4, (0, 55)))}
 _ANALOG_DELAY = {1: _FULL, 2: _FULL, 3: _FULL, 4: (0, 4), 10: _WET}
 _BURST_RAW = {1: (0, 1), 2: _FULL, 3: (0, 10), 4: _FULL, 5: _WET, 6: (0, 52), 7: (34, 60), 10: _WET, 11: (0, 10), 12: (0, 3), 13: (1, 10)}
@@ -2032,6 +2128,10 @@ RAW_RANGES = {
     CONTROL_FILTER: {1: (0, 4), 2: _FULL, 3: _FULL, 4: (52, 76), 10: _WET},
     TECH_MODULATION: {1: _FULL, 2: _FULL, 3: (52, 76), 4: _WET, 5: (0, 52), 6: (34, 60), 7: (10, 120), 8: (1, 7400), 9: (0, 884),
                       10: _WET, 11: _WET, 12: _WET, 13: (1, 10), 14: (1, 19)},
+    TEMPO_PHASER: {1: (5, 29), 2: _FULL, 3: _FULL, 4: _WET, 5: (0, 2), 10: _WET, 11: (4, 22), 12: (0, 1), **_EQ_LOW_HIGH},
+    DYNAMIC_PHASER: {**_DYNAMIC, 11: (4, 6)}, DYNAMIC_FLANGER: {**_DYNAMIC, 9: _FULL},
+    GS1_ENSEMBLE: {1: (0, 200), 2: (1, 200), 3: (0, 100), 4: (0, 100), 5: (0, 100), 6: (0, 1), 7: (0, 1), 8: (0, 100), 9: (1, 200)},
+    CONTROL_DELAY: {1: (1, 14860), 2: (1, 48), 3: _WET, 4: (1, 10), 10: _WET, 11: (0, 1), **_EQ_LOW_HIGH},
     REVERB_01_02: {**_TANK, 15: _WET}, REVERB_01_30: _TANK, SPX_ROOM: {**_TANK, 15: _WET}, GATED_REVERB: _BURST_RAW,
     REVERSE_REVERB: _BURST_RAW, DAMPER_RESONANCE: {10: _WET, 16: _FULL}}
 # Slots the Data List prints as "-": a box on one moves nothing on the reference either (measured on SPX Hall 7 and 8 and VCM EQ 501 16,
@@ -2039,7 +2139,7 @@ RAW_RANGES = {
 UNUSED_SLOTS = {REVERB_01_02: range(6, 10), VCM_EQ_501: (15, 16)}
 
 
-def box_params(p, p1, vcm=False, rotary_ab=False, type_models=False):
+def box_params(p, p1, vcm=False, rotary_ab=False, type_models=()):
     """{controller box destination 1-48 (Insertion A and B Parameter 1-24): (effect name, parameter ID, min, max, stepped,
     raw value -> the parameter's, stored raw value, its raw range) or the reason a box on it is not converted}: the plugin parameter each
     insertion parameter maps to; only the destinations the Part's active boxes have."""
@@ -2086,7 +2186,7 @@ def box_params(p, p1, vcm=False, rotary_ab=False, type_models=False):
     return out
 
 
-def part(sec, p, pb, rotary=None, rotary_ab=False, mode_models=False, type_models=False):
+def part(sec, p, pb, rotary=None, rotary_ab=False, mode_models=False, type_models=()):
     """The Part's Insertion A and B and its Part EQs, in signal order (the insertions in the
     Part's connection order, then the 3-band and 2-band EQs): [(label, state, display name)]. Insertion
     types the plugins do not build yet are left out and reported."""
@@ -2177,7 +2277,7 @@ def return_gain(v):
     return 0.0 if db is None else 10 ** (db / 20)
 
 
-def common(sec, c, c1, c2, rotary_ab=False, mode_models=False, type_models=False):
+def common(sec, c, c1, c2, rotary_ab=False, mode_models=False, type_models=()):
     """The Performance's effects: {"master": master EQ state or None, "mfx": Master Effect state or
     None, "mfx_name": its display name, "reverb"/"variation": (type, state or None, return gain, pan value) or None}. Blocks are
     read and finished here."""
