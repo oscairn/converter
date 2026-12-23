@@ -129,6 +129,14 @@ plan measured (section 15), written again for this converter:
   M/S EQ COMPRESSOR: balance v - 100, mid and side gain Table #45, thresholds v / 2 - 60 dB, makeup gains v / 2 - 20 dB, EQ
   frequencies Table #39, gains v / 10 - 20 dB, Q 0 for a shelf, then 0.1 to 16 in equal ratios, the rest as stored.
   NOISE GATE+COMP+EQ: gate and compressor by CLASSIC COMPRESSOR's tables, thresholds v - 127 dB, the EQ as the tremolo's.
+  VCM AUTO, TOUCH and PEDAL WAH (this and the rest of the EQ plugin's from 0.7.0): the auto wah's speed by Table #22;
+  resonance offset and output level (v - 64) / 2, overdrive v / 2 dB, the touch wah's attack offset v - 64, the rest as stored.
+  VCM MINI FILTER: cutoff v / 100, resonance v / 500, input level v / 2 - 36 dB, output level v / 2 - 40 dB, dry/wet v - 64.
+  DYNAMIC FILTER: attack, release, shelves and dry/wet as DYNAMIC PHASER's, the rest as stored. As the Variation it and the
+  mini filter are taken as wet only.
+  TALKING MODULATOR: as stored. PRESENCE: output level v / 10 - 6 dB, the rest as stored.
+  ISOLATOR: levels v - 64. STEREOPHONIC OPTIMIZER: gains (v - 7201) / 100 dB, widths v / 100. The switch of each is 1 for on;
+  off, the reference passes the sound as it is (measured on an insertion), so the model is set flat.
   DAMPER RESONANCE: Damper Control as stored, dry/wet v - 64. Measured: the reference adds the sustain pedal (CC 64) to the
   stored Damper Control, up to 127; the plugin takes no MIDI, so the Part's own pedal assignment adds it (controls.pedal_target).
   On the Reverb and Variation buses the reverbs are fully wet.
@@ -177,6 +185,8 @@ LO_FI_SET, ENHANCER_SET, PITCH_SHIFTER_SET = 3, 4, 11  # the amp chain plugin's 
 SCOOPED_COMBO_SET, TWO_CHANNEL_COMBO_SET, LEAD_STACK_SET, STEREO_PREAMP_SET, AMP_SIMULATOR_SET = 5, 6, 7, 8, 9  # the amp chain plugin's
 CONTROL_FILTER_SET, TECH_MODULATION_SET, DISTORTION_DELAY_SET = 6, 12, 10  # the EQ, chorus and amp chain plugins'
 TEMPO_PHASER_SET, DYNAMIC_SET, ENSEMBLE_TREMOLO_SET, CONTROL_DELAY_SET = 16, 17, 18, 8  # the chorus plugin's three, the delay plugin's
+MINI_FILTER_SET, AUTO_WAH_SET, TOUCH_WAH_SET, PEDAL_WAH_SET, DYNAMIC_FILTER_SET = 7, 8, 9, 10, 11  # the EQ plugin's
+TALKING_SET, ISOLATOR_SET, OPTIMIZER_SET, PRESENCE_SET = 12, 13, 14, 15  # the EQ plugin's
 REV_X_ROOM_SET, ROOM_SET, R3_PLATE_SET, SPACE_SET, GATED_SET, REVERSE_SET, SHIMMER_SET, DAMPER_SET = 10, 11, 12, 13, 14, 15, 16, 17  # the reverb plugin's
 EARLY_SET = 18  # the reverb plugin's
 UNI_DOWN_SET, UNI_UP_SET, PARALLEL_SET, MID_SIDE_SET, CHANNEL_STRIP_SET = 4, 5, 6, 7, 8  # the dynamics plugin's
@@ -252,6 +262,15 @@ TECH_MODULATION = 0x0C * 128 + 0x60
 COMP_DISTORTION_DELAY = 0x07 * 128 + 0x30
 EARLY_REFLECTION = 0x0D * 128 + 0x50
 NOISE_GATE_COMP_EQ = 0x0D * 128 + 0x70
+VCM_AUTO_WAH = 0x0A * 128 + 0x00
+VCM_TOUCH_WAH = 0x0A * 128 + 0x10
+VCM_PEDAL_WAH = 0x0A * 128 + 0x20
+DYNAMIC_FILTER = 0x0C * 128 + 0x20
+ISOLATOR = 0x0C * 128 + 0x40
+PRESENCE = 0x0D * 128 + 0x08
+STEREOPHONIC_OPTIMIZER = 0x0D * 128 + 0x18
+TALKING_MODULATOR = 0x0D * 128 + 0x20
+VCM_MINI_FILTER = 0x0D * 128 + 0x29
 ROTARY = "org.oscairn.rotary"  # Oscairn Rotary (oscairn/effects): its own plugin, the SDK's binary state
 ROTARY_SERIES = "0.4"
 ROTARY_STATE_VERSION = 4
@@ -268,7 +287,8 @@ TYPE_MODELS_FROM = (0, 6, 0)  # org.oscairn.effects 0.6.0 adds the models that n
 TYPE_MODELS_061_FROM = (0, 6, 1)  # org.oscairn.effects 0.6.1 adds those of TYPES_061
 TYPES_061 = (TEMPO_PHASER, DYNAMIC_PHASER, DYNAMIC_FLANGER, GS1_ENSEMBLE, CONTROL_DELAY)
 TYPE_MODELS_070_FROM = (0, 7, 0)  # org.oscairn.effects 0.7.0 adds those of TYPES_070
-TYPES_070 = (EARLY_REFLECTION, UNI_COMP_DOWN, UNI_COMP_UP, PARALLEL_COMP, MS_EQ_COMPRESSOR, NOISE_GATE_COMP_EQ)
+TYPES_070 = (EARLY_REFLECTION, UNI_COMP_DOWN, UNI_COMP_UP, PARALLEL_COMP, MS_EQ_COMPRESSOR, NOISE_GATE_COMP_EQ, VCM_MINI_FILTER,
+             VCM_AUTO_WAH, VCM_TOUCH_WAH, VCM_PEDAL_WAH, DYNAMIC_FILTER, TALKING_MODULATOR, ISOLATOR, STEREOPHONIC_OPTIMIZER, PRESENCE)
 ROTARY_MODEL_ITEM_TYPE = "org.oscairn.effects.rotary-model"
 REVERB_MODEL_ITEM_TYPE = "org.oscairn.effects.reverb-model"
 DELAY_MODEL_ITEM_TYPE = "org.oscairn.effects.delay-model"
@@ -442,6 +462,24 @@ TYPE_MODELS = {
                        "762bd08f12f6db5b989172eacc372a789aa415b1e281d592c512b955bd0725b6"),
     NOISE_GATE_COMP_EQ: (DYNAMICS, 6, "org.oscairn.dynamics.yamaha-noise-gate-comp-eq", DYNAMICS_MODEL_ITEM_TYPE, "model",
                          "518967cedc0ff3331a36a3d498a5e95afe83cb26c64ca0d146ad604e934d0f84"),
+    VCM_MINI_FILTER: (EQ, 2, "org.oscairn.eq.yamaha-vcm-mini-filter", EQ_MODEL_ITEM_TYPE, "model",
+                      "3cfc742f08e33d6b74bb5f151184787df88addce4685f37a34fcfb08c3fb4e03"),
+    VCM_AUTO_WAH: (EQ, 3, "org.oscairn.eq.yamaha-vcm-auto-wah", EQ_MODEL_ITEM_TYPE, "model",
+                   "7e58996c711fc582083bf193fc7245497e3ae8aad1cb26145cfeacd243ffc9c4"),
+    VCM_TOUCH_WAH: (EQ, 4, "org.oscairn.eq.yamaha-vcm-touch-wah", EQ_MODEL_ITEM_TYPE, "model",
+                    "6e1a55725d07fa8c4ac1879f7b6f1e33a13ff28f59285e7bcca03cc877a61f11"),
+    VCM_PEDAL_WAH: (EQ, 5, "org.oscairn.eq.yamaha-vcm-pedal-wah", EQ_MODEL_ITEM_TYPE, "model",
+                    "897177045535b68776dbccf87055dd4646d74f08bea8d9bb57ff2d3c68f13dcc"),
+    DYNAMIC_FILTER: (EQ, 6, "org.oscairn.eq.yamaha-dynamic-filter", EQ_MODEL_ITEM_TYPE, "model",
+                     "5ac881c7d2887127c9654832f16fb448da08a41b0aec820b9bebb1dce6bed00c"),
+    TALKING_MODULATOR: (EQ, 7, "org.oscairn.eq.yamaha-talking-modulator", EQ_MODEL_ITEM_TYPE, "model",
+                        "428b97dc1fbd40c45b95fbeab7132f7d60078e464c078434d9a49bb47d0b2d7c"),
+    ISOLATOR: (EQ, 8, "org.oscairn.eq.yamaha-isolator", EQ_MODEL_ITEM_TYPE, "model",
+               "9c5203b8e713ba70af06d57470f41b85f21d7bfd125daf55203aff1e8efa1144"),
+    STEREOPHONIC_OPTIMIZER: (EQ, 9, "org.oscairn.eq.yamaha-stereophonic-optimizer", EQ_MODEL_ITEM_TYPE, "model",
+                             "6a3239eeb95c01f0b4fc94d0997547cf8c090bebbd1cd9554204d1f3a3e14737"),
+    PRESENCE: (EQ, 10, "org.oscairn.eq.yamaha-presence", EQ_MODEL_ITEM_TYPE, "model",
+               "22ca70cf420ff962d0ba2c4027e5296b2931fd3131b52c82167cb8943981ff5f"),
 }
 _MODE_MODEL_INFO = {model_id: (plugin_id, effect_type, item_type, picker_id, sha256)
                     for plugin_id, effect_type, model_id, item_type, picker_id, sha256 in
@@ -1710,8 +1748,86 @@ def _side_eq(p):
     return p[5] and abs(p[8] - 60) >= 30
 
 
+# The wahs, Mini Filter, Dynamic Filter, Talking Modulator, Isolator, Stereophonic Optimizer and Presence (oscairn/effects#87,
+# from effects 0.7.0)
+VCM_WAH_HZ = (  # the Data List's Table #22, indices 0-254
+    0.1, 0.103, 0.105, 0.108, 0.11, 0.113, 0.116, 0.118, 0.121, 0.124, 0.126, 0.129, 0.131, 0.134, 0.137, 0.139, 0.142,
+    0.145, 0.147, 0.152, 0.155, 0.157, 0.163, 0.166, 0.168, 0.173, 0.176, 0.179, 0.184, 0.187, 0.189, 0.195, 0.2, 0.202,
+    0.208, 0.21, 0.216, 0.221, 0.226, 0.231, 0.234, 0.239, 0.244, 0.25, 0.255, 0.26, 0.265, 0.271, 0.276, 0.284, 0.289,
+    0.294, 0.302, 0.308, 0.315, 0.321, 0.326, 0.334, 0.342, 0.347, 0.357, 0.363, 0.368, 0.379, 0.384, 0.394, 0.405,
+    0.41, 0.421, 0.426, 0.436, 0.447, 0.457, 0.463, 0.473, 0.484, 0.494, 0.505, 0.515, 0.526, 0.536, 0.547, 0.563,
+    0.573, 0.584, 0.599, 0.61, 0.62, 0.636, 0.652, 0.662, 0.673, 0.694, 0.704, 0.725, 0.736, 0.747, 0.768, 0.778, 0.799,
+    0.82, 0.831, 0.852, 0.873, 0.883, 0.904, 0.935, 0.946, 0.967, 0.988, 0.999, 1.02, 1.051, 1.072, 1.093, 1.115, 1.136,
+    1.157, 1.188, 1.209, 1.241, 1.262, 1.293, 1.314, 1.346, 1.367, 1.409, 1.43, 1.451, 1.493, 1.514, 1.556, 1.598,
+    1.619, 1.661, 1.703, 1.724, 1.766, 1.808, 1.851, 1.872, 1.914, 1.956, 1.999, 2.04, 2.082, 2.124, 2.166, 2.229, 2.25,
+    2.313, 2.355, 2.397, 2.46, 2.502, 2.566, 2.608, 2.671, 2.734, 2.776, 2.818, 2.902, 2.944, 3.028, 3.07, 3.154, 3.196,
+    3.28, 3.336, 3.407, 3.491, 3.575, 3.659, 3.701, 3.785, 3.869, 3.953, 4.037, 4.122, 4.206, 4.29, 4.374, 4.5, 4.584,
+    4.668, 4.795, 4.879, 4.963, 5.09, 5.173, 5.299, 5.383, 5.552, 5.636, 5.72, 5.888, 5.972, 6.14, 6.224, 6.393, 6.477,
+    6.665, 6.813, 6.897, 7.066, 7.234, 7.402, 7.57, 7.654, 7.823, 7.991, 8.159, 8.327, 8.496, 8.748, 8.916, 9.084,
+    9.253, 9.505, 9.673, 9.841, 10.09, 10.26, 10.51, 10.77, 10.93, 11.1, 11.44, 11.61, 11.94, 12.11, 12.45, 12.62,
+    12.95, 13.29, 13.46, 13.79, 13.96, 14.3, 14.64, 14.97, 15.31, 15.65, 15.98, 16.32, 16.65, 16.99, 17.33, 17.66, 18.0,
+    18.34, 18.84, 19.18, 19.51, 20.0)
+
+
+def vcm_wah(kind):
+    """0A 00, 0A 10 and 0A 20: speed, sensitivity or pedal, lower and upper range, resonance offset, wave or direction, voicing,
+    overdrive, output level, and the touch wah's attack offset."""
+    def law(p):
+        c = Clamp()
+        return [_entry(VCM_WAH_HZ, p[0]) if kind == VCM_AUTO_WAH else c("Sensitivity" if kind == VCM_TOUCH_WAH else "Pedal", p[0], 0, 127),
+                c("Lower Range", p[1], 0, 127), c("Upper Range", p[2], 0, 127), c("Resonance Offset", (p[3] - 64) / 2, -12, 12),
+                min(1, max(0, p[4])), min(3, max(0, p[5])), c("Overdrive", p[6] / 2, 0, 40), c("Output Level", (p[7] - 64) / 2, -20, 10),
+                *([c("Attack Offset", p[10] - 64, -5, 5)] if kind == VCM_TOUCH_WAH else [])], c.out
+    return law
+
+
+def mini_filter(p):
+    """0D 29: cutoff, resonance, filter type, texture, input level, output level, mix."""
+    c = Clamp()
+    return [c("Cutoff", p[0] / 100, 0, 100), c("Resonance", p[1] / 500, 0, 1), min(1, max(0, p[3])), min(2, max(0, p[4])),
+            c("Input Level", p[8] / 2 - 36, -36, 24), c("Output Level", p[10] / 2 - 40, -40, 20), _signed(c, "Mix", p[9])], c.out
+
+
+def dynamic_filter(p):
+    """0C 20: filter type, sensitivity, level offset, resonance, attack, release, release curve, direction, threshold, the
+    shelves, mix."""
+    c = Clamp()
+    return [min(5, max(0, p[0])), c("Sensitivity", p[1], 0, 127), c("Dyna Level Offset", p[2], 0, 127), c("Resonance", p[3], 0, 127),
+            dyna_attack_ms(p[4]), _entry(DYNA_RELEASE_MS, p[5]), c("Release Curve", p[6], 0, 127), min(1, max(0, p[7])),
+            c("Threshold", p[8], 0, 127), *delay_eq(c, p), _signed(c, "Mix", p[9])], c.out
+
+
+def talking_modulator(p):
+    """0D 20: vowel, move speed, drive, output level."""
+    c = Clamp()
+    return [min(4, max(0, p[0])), c("Move Speed", p[1], 1, 62), c("Drive", p[2], 0, 127), c("Output Level", p[3], 0, 127)], c.out
+
+
+def isolator(p):
+    """0C 40: the low, mid and high levels, then their mutes; flat with the switch (parameter 1) off."""
+    if not p[0]:
+        return [0] * 6, []
+    c = Clamp()
+    return [c(f"{band} Level", v - 64, -64, 63) for band, v in zip(("Low", "Mid", "High"), p[1:4])] + [min(1, max(0, v)) for v in p[4:7]], c.out
+
+
+def stereophonic_optimizer(p):
+    """0D 18: five bands' left and right gains, then their widths; flat with the switch (parameter 16) off."""
+    if not p[15]:
+        return [0] * 10 + [0.5] * 5, []
+    c = Clamp()
+    return [c(f"Gain {n}", (v - 7201) / 100, -14, 6) for n, v in enumerate(p[:10], 1)] + [
+        c(f"Width {n}", v / 100, 0, 1) for n, v in enumerate(p[10:15], 1)], c.out
+
+
+def presence(p):
+    """0D 08: presence, texture, output level."""
+    c = Clamp()
+    return [c("Presence", p[0], 0, 100), c("Texture", p[1], 0, 100), c("Output Level", p[2] / 10 - 6, -6, 6)], c.out
+
+
 # Where a model is only a likeness of the reference (oscairn/effects data/measurements/amp-types, filter-mod-distortion,
-# tempo-dynamic-control and early-reflection-dynamics):
+# tempo-dynamic-control, early-reflection-dynamics and filters-wahs):
 # type -> ((raw parameter number, raw parameters -> whether it is so at them, what is said), ...)
 LIKENESSES = {
     US_COMBO: ((1, lambda p: p[0], "with Gain Boost the power stage is a likeness"),
@@ -1735,7 +1851,16 @@ LIKENESSES = {
     MS_EQ_COMPRESSOR: tuple((n, lambda p, n=n: p[4] and p[n - 1] <= 30, "at -45 dB and below a sound near full scale is compressed up to "
                              "1.7 dB less than on the reference") for n in (6, 9)),
     NOISE_GATE_COMP_EQ: ((7, lambda p: p[5] in (4, 5) and p[6] > 64, "a low shelf boosted at 32 or 36 Hz leaves a constant offset in the "
-                          "reference, which fades here"),)}
+                          "reference, which fades here"),),
+    VCM_MINI_FILTER: ((1, lambda p: p[0] > 9000 if p[3] else p[0] <= 1000, "with the filter all but closed the reference is mostly its own noise, "
+                       "which the model does not have"),
+                      (2, lambda p: p[1] > 310, "at high resonances the model is a likeness: it needs a sound to start singing, and sings a little "
+                       "lower than the reference"),
+                      (9, lambda p: p[8] >= 108, "from +18 dB a loud sound is a likeness")),
+    DYNAMIC_FILTER: ((3, lambda p: p[0] < 3 and p[2] == 0 and p[7] == 0, "with no Dyna Level Offset the smallest levels move the model's low-pass, "
+                      "not the reference's"),
+                     (4, lambda p: p[0] == 3 and p[3] >= 104, "at the highest resonances the high-pass is a little off")),
+    ISOLATOR: ((1, lambda p: not p[0], "the switch is off: the model plays flat, but its crossovers still turn the phase"),)}
 
 
 # Lo-Fi, Harmonic Enhancer and Pitch Change (from effects 0.6.0)
@@ -1782,7 +1907,8 @@ def unbuilt(t, b, prefix):
     if t == CLASSIC_COMPRESSOR and prefix == "Master Effect":
         return "classic compressor: the type has no Master Effect use"
     if t in (*AMPS, *ANALOG_DELAYS, *FLANGERS_PHASERS, HARMONIC_ENHANCER, PITCH_CHANGE, CONTROL_FILTER, TECH_MODULATION, GS1_ENSEMBLE,
-             CONTROL_DELAY, NOISE_GATE_COMP_EQ) and prefix == "Master Effect":
+             CONTROL_DELAY, NOISE_GATE_COMP_EQ, VCM_AUTO_WAH, VCM_TOUCH_WAH, VCM_PEDAL_WAH, TALKING_MODULATOR,
+             STEREOPHONIC_OPTIMIZER) and prefix == "Master Effect":
         return f"{display_name(t)}: the type has no Master Effect use"
     if t in REVERB_USES and not prefix.startswith(REVERB_USES[t]):
         return f"{display_name(t)}: the type has no {prefix} use"
@@ -1793,15 +1919,15 @@ SIDE_CHAIN_OFF = 127
 
 
 def side_chain(sec, block, key, t):
-    """Reports a side-chain source (Part 1-16, A/D or Master) of a compressor or a dynamic flanger or phaser, which the
+    """Reports a side-chain source (Part 1-16, A/D or Master) of a compressor or a dynamic flanger, phaser or filter, which the
     plugins have no input for yet: they follow their own input."""
     v = block.peek(key)
     level = {CLASSIC_COMPRESSOR: 11, MULTI_BAND_COMP: 16, DYNAMIC_FLANGER: 12, DYNAMIC_PHASER: 12, UNI_COMP_DOWN: 17,
-             UNI_COMP_UP: 17}.get(t)
-    sweep = t in (DYNAMIC_FLANGER, DYNAMIC_PHASER)
+             UNI_COMP_UP: 17, DYNAMIC_FILTER: 12}.get(t)
+    sweep = {DYNAMIC_FLANGER: "chorus", DYNAMIC_PHASER: "chorus", DYNAMIC_FILTER: "EQ"}.get(t)
     if (sweep or t in (VCM_COMPRESSOR_376, CLASSIC_COMPRESSOR, MULTI_BAND_COMP, UNI_COMP_DOWN, UNI_COMP_UP)) and v != SIDE_CHAIN_OFF:
         source = f"Part {v + 1}" if v < 16 else {16: "A/D", 17: "Master"}.get(v, str(v))
-        add(sec, APPROXIMATED, block.label, key, f"side-chain from {source}: the {'chorus' if sweep else 'dynamics'} plugin has no side-chain "
+        add(sec, APPROXIMATED, block.label, key, f"side-chain from {source}: the {sweep or 'dynamics'} plugin has no side-chain "
             f"input yet, so it {'follows' if sweep else 'compresses on'} its own input" +
             (f"; its Side Chain Input Level (parameter {level}) has no target" if level else ""), v)
 
@@ -1860,6 +1986,15 @@ BUILT = {VCM_EQ_501: (EQ, FIVE_BAND, range(1, 15), lambda p: five_band(p[:14])),
          PARALLEL_COMP: (DYNAMICS, PARALLEL_SET, range(1, 6), parallel_comp),
          MS_EQ_COMPRESSOR: (DYNAMICS, MID_SIDE_SET, range(1, 25), ms_eq_compressor),
          NOISE_GATE_COMP_EQ: (DYNAMICS, CHANNEL_STRIP_SET, (*range(1, 10), *range(11, 17)), noise_gate_comp_eq),
+         VCM_MINI_FILTER: (EQ, MINI_FILTER_SET, (1, 2, 4, 5, 9, 10, 11), mini_filter),
+         VCM_AUTO_WAH: (EQ, AUTO_WAH_SET, range(1, 9), vcm_wah(VCM_AUTO_WAH)),
+         VCM_TOUCH_WAH: (EQ, TOUCH_WAH_SET, (*range(1, 9), 11), vcm_wah(VCM_TOUCH_WAH)),
+         VCM_PEDAL_WAH: (EQ, PEDAL_WAH_SET, range(1, 9), vcm_wah(VCM_PEDAL_WAH)),
+         DYNAMIC_FILTER: (EQ, DYNAMIC_FILTER_SET, (*range(1, 11), *range(12, 17)), dynamic_filter),
+         TALKING_MODULATOR: (EQ, TALKING_SET, range(1, 5), talking_modulator),
+         ISOLATOR: (EQ, ISOLATOR_SET, range(1, 8), isolator),
+         STEREOPHONIC_OPTIMIZER: (EQ, OPTIMIZER_SET, range(1, 17), stereophonic_optimizer),
+         PRESENCE: (EQ, PRESENCE_SET, range(1, 4), presence),
          REV_X_HALL: (REVERB, HALL_A, range(1, 10), rev_x_hall),
          REVERB_01_02: (REVERB, HALL_B, (1, 2, 3, 4, 5, 10, 11, 12, 13, 14), tank_reverb),
          REVERB_01_30: (REVERB, STAGE_A, (1, 2, 3, 4, 5, 10, 11, 12, 13, 14), tank_reverb),
@@ -1928,7 +2063,7 @@ def build(sec, b, prefix, t, rotary_ab=False, mode_models=False, type_models=())
         raw[9] = 127  # measured: the family plays wet only on the Variation bus, whatever is stored
     if prefix == "Variation" and t in (VCM_FLANGER, CLASSIC_FLANGER, TEMPO_FLANGER, LO_FI, PITCH_CHANGE, AMP_SIMULATOR_1,
                                       CONTROL_FILTER, TECH_MODULATION, COMP_DISTORTION_DELAY, TEMPO_PHASER, DYNAMIC_PHASER, DYNAMIC_FLANGER,
-                                      UNI_COMP_DOWN, UNI_COMP_UP):
+                                      UNI_COMP_DOWN, UNI_COMP_UP, DYNAMIC_FILTER, VCM_MINI_FILTER):
         # taken as the chorus family's, not measured: nearly every factory one stores 0 (Amp Simulator 1 has none there)
         raw[6 if t == VCM_FLANGER else 9] = 127
     if prefix == "Variation" and t in (UNI_COMP_DOWN, UNI_COMP_UP):
@@ -2138,6 +2273,7 @@ _RAW = (0.0, 127.0, True)
 _EQ3 = ((32.0, 2000.0, False), (-12.0, 12.0, False), (500.0, 16000.0, False), (-12.0, 12.0, False), (100.0, 10000.0, False),
         (-12.0, 12.0, False), (0.1, 12.0, False))
 _PHASER = ((0.1, 10.0, False), _RAW, _RAW, _RAW)
+_WAH = (_RAW, _RAW, (-12.0, 12.0, False), (0.0, 1.0, True), (0.0, 3.0, True), (0.0, 40.0, False), (-20.0, 10.0, False))
 _BURST = ((0.0, 1.0, True), (0.1, 20.0, False), _TEN, _MS, _BAL, _HPF, _LPF, _TEN, (0.0, 3.0, True), _DAMP, _BAL)
 _UNI = ((-60.0, 0.0, False), (0.0, 8.0, True), (0.01, 80.0, False), (6.25, 999.0, False), (1.0, 500.0, False), (0.0, 1.0, True),
         (0.1, 10.0, False), (11.89, 17780.0, False), (-30.0, 30.0, False), _BAL, (-20.0, 40.0, False))
@@ -2186,6 +2322,16 @@ for _plugin, _set, _ranges in (
                                   (0.0, 7.0, True), *_MS_EQ * 2)),
         (DYNAMICS, CHANNEL_STRIP_SET, (*_GATE, (-73.0, -30.0, False), *_GATE, (-48.0, -6.0, False), (1.0, 20.0, False), (-90.0, 0.0, False),
                                        *_EQ3[:2], *_EQ3[4:], *_EQ3[2:4])),
+        (EQ, MINI_FILTER_SET, ((0.0, 100.0, False), (0.0, 1.0, False), (0.0, 1.0, True), (0.0, 2.0, True), (-36.0, 24.0, False),
+                               (-40.0, 20.0, False), _BAL)),
+        (EQ, AUTO_WAH_SET, ((0.1, 20.0, False), *_WAH)), (EQ, TOUCH_WAH_SET, (_RAW, *_WAH, (-5.0, 5.0, True))),
+        (EQ, PEDAL_WAH_SET, (_RAW, *_WAH)),
+        (EQ, DYNAMIC_FILTER_SET, ((0.0, 5.0, True), _RAW, _RAW, _RAW, (0.3, 227.0, False), (2.6, 2171.0, False), _RAW, (0.0, 1.0, True), _RAW,
+                                  *_EQ3[:4], _BAL)),
+        (EQ, TALKING_SET, ((0.0, 4.0, True), (1.0, 62.0, True), _RAW, _RAW)),
+        (EQ, ISOLATOR_SET, ((-64.0, 63.0, True),) * 3 + ((0.0, 1.0, True),) * 3),
+        (EQ, OPTIMIZER_SET, ((-14.0, 6.0, False),) * 10 + ((0.0, 1.0, False),) * 5),
+        (EQ, PRESENCE_SET, ((0.0, 100.0, True),) * 2 + ((-6.0, 6.0, False),)),
         # of the reverbs, those with an insertion use: only insertion parameters take boxes
         (REVERB, ROOM_SET, ((0.3, 30.0, False), _TEN, _MS, _HPF, _LPF, _MS, (0.0, 4.0, True), _BAL, _DAMP, _BAL, _BAL)),
         (REVERB, GATED_SET, _BURST), (REVERB, REVERSE_SET, _BURST), (REVERB, EARLY_SET, ((0.0, 5.0, True), *_BURST[1:])),
@@ -2239,6 +2385,7 @@ _ANALOG_DELAY = {1: _FULL, 2: _FULL, 3: _FULL, 4: (0, 4), 10: _WET}
 _BURST_RAW = {1: (0, 1), 2: _FULL, 3: (0, 10), 4: _FULL, 5: _WET, 6: (0, 52), 7: (34, 60), 10: _WET, 11: (0, 10), 12: (0, 3), 13: (1, 10)}
 _UNI_RAW = {1: (0, 120), 2: (0, 8), 3: _FULL, 4: _FULL, 5: _FULL, 6: (0, 1), 7: (0, 126), 8: _FULL, 9: (0, 120), 10: _WET, 11: (0, 120),
             12: (0, 120), 13: _FULL, 14: (0, 100), 15: (0, 1), 17: _FULL}
+_WAH_RAW = {1: _FULL, 2: _FULL, 3: _FULL, 4: (40, 88), 5: (0, 1), 6: (0, 3), 7: (0, 80), 8: (24, 84)}
 _CABINET_RAW = {9: _FULL, 11: (0, 10), 12: (0, 2), 13: (0, 1)}
 RAW_RANGES = {
     VCM_EQ_501: {1: (12, 84), 2: (60, 300), 3: (0, 60), 4: (20, 124), 5: (0, 360), 6: (0, 60), 7: (20, 124), 8: (0, 360), 9: (0, 60),
@@ -2297,6 +2444,13 @@ RAW_RANGES = {
                        **{n: (20, 380) for n in (14, 17, 20, 23)}, **{n: (0, 140) for n in (15, 18, 21, 24)}},
     NOISE_GATE_COMP_EQ: {1: (0, 19), 2: (0, 15), 3: (79, 121), 4: (0, 7), 5: _FULL, 11: (0, 19), 12: (0, 15), 13: (54, 97), 14: (14, 54),
                          15: (52, 76), 16: (1, 120), **_EQ_LOW_HIGH},
+    VCM_MINI_FILTER: {1: (0, 10000), 2: (0, 500), 4: (0, 1), 5: (0, 2), 9: (0, 120), 10: _WET, 11: (0, 120)},
+    VCM_AUTO_WAH: {**_WAH_RAW, 1: (0, 254)}, VCM_TOUCH_WAH: {**_WAH_RAW, 11: (59, 69)}, VCM_PEDAL_WAH: _WAH_RAW,
+    DYNAMIC_FILTER: {1: (0, 5), **{n: _FULL for n in (2, 3, 4, 5, 6, 7, 9, 12)}, 8: (0, 1), 10: _WET, **_EQ_OUT},
+    TALKING_MODULATOR: {1: (0, 4), 2: (1, 62), 3: _FULL, 4: _FULL},
+    ISOLATOR: {1: (0, 1), 2: _FULL, 3: _FULL, 4: _FULL, 5: (0, 1), 6: (0, 1), 7: (0, 1)},
+    STEREOPHONIC_OPTIMIZER: {**{n: (5801, 7801) for n in range(1, 11)}, **{n: (0, 100) for n in range(11, 16)}, 16: (0, 1)},
+    PRESENCE: {1: (0, 100), 2: (0, 100), 3: (0, 120)},
     REVERB_01_02: {**_TANK, 15: _WET}, REVERB_01_30: _TANK, SPX_ROOM: {**_TANK, 15: _WET}, GATED_REVERB: _BURST_RAW,
     REVERSE_REVERB: _BURST_RAW, DAMPER_RESONANCE: {10: _WET, 16: _FULL}}
 # Slots the Data List prints as "-": a box on one moves nothing on the reference either (measured on SPX Hall 7 and 8 and VCM EQ 501 16,

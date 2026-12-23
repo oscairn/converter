@@ -2622,6 +2622,174 @@ class EarlyReflectionAndDynamicsFrom070(unittest.TestCase):
                                      "its Side Chain Input Level (parameter 17) has no target"] if t in self.UNI else [])
 
 
+class FiltersAndWahsFrom070(unittest.TestCase):
+    """Mini Filter, the wahs, Dynamic Filter, Talking Modulator, Isolator, Stereophonic Optimizer and Presence: effects >= 0.7.0
+    (oscairn/effects#87), all the EQ plugin's."""
+
+    insertion, bus = TypesWithoutAMode.insertion, TypesWithoutAMode.bus
+    node, said, assertValues = TypesFrom061.node, TypesFrom061.said, TypesFrom061.assertValues
+    ITEM = "org.oscairn.effects.eq-model"
+    # type: (raw, parameter set, Type, model, model hash, values, node name)
+    CASES = {
+        effects.VCM_MINI_FILTER: ([5800, 242, 0, 1, 2, 0, 0, 0, 89, 100, 64, 0, 0, 0, 0, 0], 7, 2, "org.oscairn.eq.yamaha-vcm-mini-filter",
+                                  "3cfc742f08e33d6b74bb5f151184787df88addce4685f37a34fcfb08c3fb4e03",
+                                  [58, 0.484, 1, 2, 8.5, -8, 36], "VCM Mini Filter"),
+        effects.VCM_AUTO_WAH: ([112, 10, 106, 55, 1, 2, 53, 71, 0, 0, 0, 0, 0, 0, 0, 0], 8, 3, "org.oscairn.eq.yamaha-vcm-auto-wah",
+                               "7e58996c711fc582083bf193fc7245497e3ae8aad1cb26145cfeacd243ffc9c4",
+                               [1.051, 10, 106, -4.5, 1, 2, 26.5, 3.5], "VCM Auto Wah"),
+        effects.VCM_TOUCH_WAH: ([63, 23, 124, 73, 1, 3, 65, 62, 0, 0, 69, 0, 0, 0, 0, 0], 9, 4, "org.oscairn.eq.yamaha-vcm-touch-wah",
+                                "6e1a55725d07fa8c4ac1879f7b6f1e33a13ff28f59285e7bcca03cc877a61f11",
+                                [63, 23, 124, 4.5, 1, 3, 32.5, -1, 5], "VCM Touch Wah"),
+        effects.VCM_PEDAL_WAH: ([105, 4, 124, 65, 0, 2, 62, 63, 0, 0, 0, 0, 0, 0, 0, 0], 10, 5, "org.oscairn.eq.yamaha-vcm-pedal-wah",
+                                "897177045535b68776dbccf87055dd4646d74f08bea8d9bb57ff2d3c68f13dcc",
+                                [105, 4, 124, 0.5, 0, 2, 31, -0.5], "VCM Pedal Wah"),
+        effects.DYNAMIC_FILTER: ([5, 65, 17, 27, 86, 64, 77, 1, 79, 96, 0, 79, 28, 60, 46, 67], 11, 6, "org.oscairn.eq.yamaha-dynamic-filter",
+                                 "5ac881c7d2887127c9654832f16fb448da08a41b0aec820b9bebb1dce6bed00c",
+                                 [5, 65, 17, 27, 1680 / 11, 369, 77, 1, 79, 500, -4, 4000, 3, 32], "Dynamic Filter"),
+        effects.TALKING_MODULATOR: ([4, 34, 105, 51, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], 12, 7, "org.oscairn.eq.yamaha-talking-modulator",
+                                    "428b97dc1fbd40c45b95fbeab7132f7d60078e464c078434d9a49bb47d0b2d7c",
+                                    [4, 34, 105, 51], "Talking Modulator"),
+        effects.ISOLATOR: ([1, 64, 73, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0], 13, 8, "org.oscairn.eq.yamaha-isolator",
+                           "9c5203b8e713ba70af06d57470f41b85f21d7bfd125daf55203aff1e8efa1144",
+                           [0, 9, -64, 1, 0, 1], "Isolator"),
+        effects.STEREOPHONIC_OPTIMIZER: ([7201, 6801, 7402, 6356, 7801, 5801, 7200, 7101, 7544, 6875, 79, 0, 100, 35, 50, 1], 14, 9,
+                                         "org.oscairn.eq.yamaha-stereophonic-optimizer",
+                                         "6a3239eeb95c01f0b4fc94d0997547cf8c090bebbd1cd9554204d1f3a3e14737",
+                                         [0, -4, 2.01, -8.45, 6, -14, -0.01, -1, 3.43, -3.26, 0.79, 0, 1, 0.35, 0.5], "Stereophonic Optimizer"),
+        effects.PRESENCE: ([80, 30, 89, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], 15, 10, "org.oscairn.eq.yamaha-presence",
+                           "22ca70cf420ff962d0ba2c4027e5296b2931fd3131b52c82167cb8943981ff5f",
+                           [80, 30, 2.9], "Presence"),
+    }
+    MASTER = (effects.VCM_MINI_FILTER, effects.DYNAMIC_FILTER, effects.ISOLATOR, effects.PRESENCE)  # those the instrument has there
+    SWITCH = {effects.ISOLATOR: 1, effects.STEREOPHONIC_OPTIMIZER: 16}
+
+    def convert(self, perf, version="0.7.0"):
+        return TypesWithoutAMode.convert(self, perf, version)
+
+    def test_type_numbers(self):
+        self.assertEqual([effects.type_name(t) for t in self.CASES], ["0D 29", "0A 00", "0A 10", "0A 20", "0C 20", "0D 20", "0C 40", "0D 18", "0D 08"])
+        self.assertLessEqual(set(self.CASES), set(effects.TYPES_070))
+
+    def test_each_insertion_is_its_type_and_model_at_070(self):
+        for t, (raw, pset, type_, model, sha, values, name) in self.CASES.items():
+            for version in ("0.7.0", "0.7.1", "0.10.0", "1.0.0"):
+                with self.subTest(name, version=version):
+                    _, doc, states, sounds = self.convert(self.insertion(t, raw), version)
+                    node = self.node(doc)
+                    self.assertEqual((node["plugin"]["id"], node["name"]), (effects.EQ, name))
+                    state = states[node["key"]].state
+                    self.assertValues(oscs(state)[1], pset, type_, values)
+                    self.assertEqual(effects.decode_mode_model_body(effects.decode_oscs_body(state)), (type_, model, sha))
+                    item = {"type": self.ITEM, "id": model, "sha256": sha}
+                    self.assertEqual(node["itemChoices"], [{"picker": "model", "value": type_, **item}])
+                    self.assertEqual(node["assets"], [oscairn.model_asset(self.ITEM, model, sha)])
+                    self.assertIn(item, doc["dependencies"]["items"])
+                    self.assertEqual(sounds[0][0]["dependencies"]["items"], [item])
+            self.assertEqual(self.said(t), {})
+
+    def test_before_070_they_stay_not_built(self):
+        for t, (raw, _, _, model, _, _, name) in self.CASES.items():
+            for version in (None, "0.5.2", "0.6.0", "0.6.1", "0.6.99"):
+                for perf in (self.insertion(t, raw, box=2), self.bus("Variation", t, raw), self.bus("Master Effect", t, raw)):
+                    with self.subTest(name, version=version):
+                        rep, doc, _, _ = self.convert(perf, version)
+                        self.assertNotIn(name, [n["name"] for n in doc["nodes"]])
+                        self.assertNotIn(model, [i["id"] for i in doc["dependencies"].get("items", [])])
+                        self.assertFalse([c for c in doc["controls"] if c["targets"]])
+                        self.assertTrue(any(i["note"].startswith(f"type {effects.type_name(t)} is not built in the effects plugins yet")
+                                            for i in rep.items + rep.parts[0]["items"]))
+
+    def test_the_gate(self):
+        self.assertEqual(effects.type_models_enabled("0.7.0"), set(effects.TYPE_MODELS))
+        self.assertLessEqual(set(self.CASES), effects.type_models_enabled("0.7.0") - effects.type_models_enabled("0.6.99"))
+
+    def test_a_070_package_beside_an_older_plugin_does_not_open_them(self):
+        class Mixed(performance.Plugins):
+            def package_version(self, plugin_id):
+                return "0.6.1" if plugin_id == effects.EQ else "0.7.0"
+        for t, (raw, *_) in self.CASES.items():
+            _, (doc, _), _, _ = performance.convert(pfm.write(self.insertion(t, raw)), "x.pfm", Waves(None, None, []), Mixed(), None, None)
+            self.assertIsNone(self.node(doc))
+
+    def test_law_ends(self):
+        for t, (_, pset, *_, values, _) in self.CASES.items():
+            for end in (0, 1):  # the printed ends are the plugin's, and none is clamped
+                raw = [effects.RAW_RANGES[t].get(n, (0, 0))[end] for n in range(1, 17)]
+                if t in self.SWITCH:
+                    raw[self.SWITCH[t] - 1] = 1
+                got, out = effects.BUILT[t][3](raw)
+                self.assertEqual((len(got), out), (len(values), []))
+                for i, v in enumerate(got):
+                    self.assertAlmostEqual(v, effects.PARAMS[effects.EQ][pset << 8 | i][end], msg=f"{effects.type_name(t)} {i}")
+
+    def test_wah_speeds(self):
+        table = effects.VCM_WAH_HZ
+        self.assertEqual((len(table), list(table)), (255, sorted(set(table))))
+        self.assertEqual([table[v] for v in (0, 86, 132, 138, 254)], [0.1, 0.61, 1.598, 1.808, 20])
+
+    def test_boxes_move_the_insertions(self):
+        # Assignable Knob 1 at the top, +32: half the parameter's values
+        for t, n, pid, want in ((effects.VCM_MINI_FILTER, 2, 1793, 0.984), (effects.VCM_AUTO_WAH, 1, 2048, effects.VCM_WAH_HZ[239]),
+                                (effects.VCM_TOUCH_WAH, 4, 2307, 12), (effects.VCM_PEDAL_WAH, 1, 2560, 127), (effects.DYNAMIC_FILTER, 3, 2818, 81),
+                                (effects.TALKING_MODULATOR, 2, 3073, 62), (effects.ISOLATOR, 4, 3330, 0),
+                                (effects.STEREOPHONIC_OPTIMIZER, 2, 3585, 6), (effects.PRESENCE, 2, 3841, 80)):
+            with self.subTest(t=effects.type_name(t), n=n):
+                _, doc, states, _ = self.convert(self.insertion(t, self.CASES[t][0], box=n, knob=1023))
+                (target,) = [c for c in doc["controls"] if c["name"] == "Assign 1"][0]["targets"]
+                self.assertEqual(target["param"], pid)
+                self.assertAlmostEqual(oscs(states[target["node"]].state)[1][pid], want, places=3)
+        lacks = {effects.DYNAMIC_FILTER: 12, **self.SWITCH}
+        for t, (raw, *_, values, name) in self.CASES.items():
+            moved = [effects.plugin_param(t, n, raw)[0] for n in effects.RAW_RANGES[t] if n != lacks.get(t)]
+            self.assertEqual(sorted(moved), list(range(len(values))))  # each parameter moves its own
+            if t in lacks:
+                rep, _, _, _ = self.convert(self.insertion(t, raw, box=lacks[t]))
+                self.assertIn(f"Insertion Effect A Parameter {lacks[t]}: the {name} plugin has no parameter for it",
+                              [i["note"] for i in rep.parts[0]["items"]])
+
+    def test_variation_and_master_effect(self):
+        for t, (raw, pset, type_, model, _, values, name) in self.CASES.items():
+            with self.subTest(name):
+                stored, want = raw, values
+                if t in (effects.VCM_MINI_FILTER, effects.DYNAMIC_FILTER):  # a stored Dry/Wet of 0 plays wet only
+                    stored, want = raw[:9] + [0] + raw[10:], values[:-1] + [63]
+                rep, doc, states, _ = self.convert(self.bus("Variation", t, stored))
+                state = states[self.node(doc, "variation")["key"]].state
+                self.assertEqual(effects.decode_mode_model_body(effects.decode_oscs_body(state))[1], model)
+                self.assertValues(oscs(state)[1], pset, type_, want)
+                self.assertTrue(any(f"{name} is measured as an insertion only, not as the Variation" in i["note"] for i in rep.items))
+                rep, doc, states, _ = self.convert(self.bus("Master Effect", t, raw))
+                node = self.node(doc, "master-effect")
+                if t in self.MASTER:
+                    self.assertValues(oscs(states[node["key"]].state)[1], pset, type_, values)
+                    self.assertTrue(any(f"{name} is measured as an insertion only, not as the Master Effect" in i["note"] for i in rep.items))
+                else:
+                    self.assertIsNone(node)
+                    self.assertTrue(any(f"{name}: the type has no Master Effect use" in i["note"] for i in rep.items))
+
+    def test_a_switch_that_is_off_plays_flat(self):
+        for t, flat, reported in ((effects.ISOLATOR, [0] * 6, ["Insertion-A Parameter 1"]),
+                                  (effects.STEREOPHONIC_OPTIMIZER, [0] * 10 + [0.5] * 5, [])):
+            raw, pset, type_, *_ = self.CASES[t]
+            raw = [0 if n == self.SWITCH[t] else v for n, v in enumerate(raw, 1)]
+            _, doc, states, _ = self.convert(self.insertion(t, raw))
+            self.assertValues(oscs(states[self.node(doc)["key"]].state)[1], pset, type_, flat)
+            self.assertEqual(list(self.said(t, {self.SWITCH[t]: 0})), reported)
+
+    def test_what_the_models_lack_is_reported(self):
+        mini, dynamic = effects.VCM_MINI_FILTER, effects.DYNAMIC_FILTER
+        for t, change, param in (
+                (mini, {1: 1000, 4: 0}, 1), (mini, {1: 1001, 4: 0}, None), (mini, {1: 10000, 4: 0}, None), (mini, {1: 9001}, 1), (mini, {1: 9000}, None),
+                (mini, {2: 311}, 2), (mini, {2: 310}, None), (mini, {9: 108}, 9), (mini, {9: 107}, None),
+                (dynamic, {1: 2, 3: 0, 8: 0}, 3), (dynamic, {1: 2, 3: 1, 8: 0}, None), (dynamic, {1: 2, 3: 0}, None), (dynamic, {3: 0, 8: 0}, None),
+                (dynamic, {1: 3, 4: 104}, 4), (dynamic, {1: 3, 4: 103}, None), (dynamic, {4: 127}, None)):
+            with self.subTest(effects.display_name(t), change=change):
+                self.assertEqual(list(self.said(t, change)), [f"Insertion-A Parameter {param}"] if param else [])
+        (note,) = self.said(dynamic, side_chain=3).values()
+        self.assertEqual(note, "side-chain from Part 4: the EQ plugin has no side-chain input yet, so it follows its own input; "
+                               "its Side Chain Input Level (parameter 12) has no target")
+
+
 class UnusedSlots(unittest.TestCase):
     """Boxes on the slots SPX Hall and VCM EQ 501 do not use (oscairn/effects#24): dropped, and nothing is lost."""
 
