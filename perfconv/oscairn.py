@@ -1,11 +1,12 @@
-"""Oscairn documents: Performances (format 14), Sounds (format 9) and library archives (format 3).
+"""Oscairn documents: Performances (format 14), Sounds (format 9) and library archives (format 4).
 
-Formats: oscairn/docs/performance-format.md and docs/library-archive.md (RFC 0021, RFC 0006).
+Formats: oscairn/docs/performance-format.md and docs/library-archive.md (RFC 0021, RFC 0006, RFC 0050).
 Documents are written compactly, as Oscairn writes them; `info.hash` is computed as Oscairn
 computes it: SHA-256 over the document without its info object, a newline, then each file
 under nodes/ as "<path> <sha256>\\n" in path order.
 """
 import hashlib
+import io
 import json
 import os
 import platform
@@ -15,7 +16,7 @@ import zipfile
 
 PERFORMANCE_VERSION = 14
 SOUND_VERSION = 9
-LIBRARY_VERSION = 3
+LIBRARY_VERSION = 4
 MAJOR = {"root": 0, "scale": [0, 2, 4, 5, 7, 9, 11]}  # a Performance's key, C major by default
 
 
@@ -295,10 +296,17 @@ def folder_name(name, item_id, suffix):
     return f"{base[:80]} {item_id}{suffix}"
 
 
-MANIFEST_LIMIT = 64 << 20  # Oscairn refuses a larger library.json
-ENTRY_LIMIT = 1 << 20  # or more entries
-SIZE_LIMIT = 8 << 30  # or more bytes in all (docs/library-archive.md)
-FILE_LIMIT = 2 << 30  # or an entry over this
+MANIFEST_LIMIT = 16 << 20  # Oscairn refuses a larger library.json (format 4)
+LISTING_LIMIT = 64 << 20  # or a larger part listing
+ENTRY_LIMIT = 1 << 20  # or more files in a part listing
+SIZE_LIMIT = 8 << 30  # default per-archive split budget for write_archives
+MAX_INSTALLED = 256 << 30  # format 4 maximum installed bytes per package
+MIN_BLOB = 1 << 20  # files under 1 MiB go in packs; up to CHUNK_SIZE each is one blob
+CHUNK_SIZE = 16 << 20  # files larger than 16 MiB travel as 16 MiB chunks
+MAX_CHUNKS_PER_FILE = 4096
+FILE_LIMIT = MAX_CHUNKS_PER_FILE * CHUNK_SIZE  # 64 GiB max single file
+MAX_PACK = 64 << 20  # max pack zip size
+MAX_PACK_ENTRIES = 65_536  # max files per pack
 
 
 def _item_files(root, item_path, packs=()):
@@ -386,70 +394,278 @@ def _used(root, items):
 
 
 def _plugin_entries(used, builds):
-    """The manifest's `plugins` and {archive path: file} for each CLAP plugin in `used` that
+    """Format 4 plugin declarations and build parts for each CLAP plugin in `used` that
     `builds` ({plugin ID: path}) has, as this device's build."""
-    plugins, files, here = [], {}, _platform()
+    plugins, by_bundle, here = [], {}, _platform()
     for fmt, pid, version in sorted(used):
         build = (builds or {}).get(pid)
         if fmt != "clap" or not build:
             continue
         leaf = os.path.basename(os.path.normpath(build))
-        at = f"Plugins/clap/{re.sub(r'[^A-Za-z0-9.@_-]', '_', pid + '@' + version)}/{here}/{leaf}"
-        for r, f in _build_files(build):
-            files[at + ("/" + r if r else "")] = f
-        plugins.append({"format": fmt, "id": pid, "version": version, "name": os.path.splitext(leaf)[0],
-                        "builds": [{"platform": here, "path": at, "sha256": build_digest(build)}]})
-    return plugins, files
+        plugins.append({"format": fmt, "id": pid, "version": version, "name": os.path.splitext(leaf)[0]})
+        part_rec = by_bundle.get((here, leaf))
+        if part_rec is None:
+            part_files = {leaf + ("/" + r if r else ""): f for r, f in _build_files(build)}
+            part_rec = {"platform": here, "license": "NOASSERTION", "source": None, "builds": [], "files": part_files}
+            by_bundle[(here, leaf)] = part_rec
+        part_rec["builds"].append({"format": fmt, "id": pid, "version": version, "path": leaf,
+                                   "sha256": build_digest(build), "signatures": []})
+    return plugins, list(by_bundle.values()), {}
+
+
+def _read_source(src):
+    if isinstance(src, bytes):
+        return src
+    if isinstance(src, tuple):
+        path, offset, length = src
+        with open(path, "rb") as f:
+            f.seek(offset)
+            return f.read(length)
+    with open(src, "rb") as f:
+        return f.read()
+
+
+def _source_size(src):
+    return len(src) if isinstance(src, bytes) else os.path.getsize(src)
+
+
+def _group_key(path, item_paths):
+    for item_path in item_paths:
+        if path.startswith(item_path + "/"):
+            return item_path
+    return path.split("/", 1)[0] if "/" in path else ""
+
+
+def _write_part(entries, blobs, item_paths=()):
+    """Packs one format 4 part's files into `blobs` ({sha256: (source, compress_type)}) and
+    returns (listing_ref, installed_bytes). `entries`: [(rel_path, file_path_or_bytes)]."""
+    if len(entries) > ENTRY_LIMIT:
+        raise ValueError(f"too many files for one part ({len(entries)} > {ENTRY_LIMIT})")
+    listed = []  # [(rel_path, sha256, size, travel_kind, travel_data)]
+    small = {}  # {group_key: [(rel_path, size, source)]}
+    for rel, src in entries:
+        size = _source_size(src)
+        if size > FILE_LIMIT:
+            raise ValueError(f"Oscairn reads no file over {FILE_LIMIT} bytes: {rel}")
+        if size < MIN_BLOB:
+            sha = hashlib.sha256(src).hexdigest() if isinstance(src, bytes) else _sha256_file(src)
+            small.setdefault(_group_key(rel, item_paths), []).append((rel, size, src))
+            listed.append((rel, sha, size, "pack", None))
+        elif size <= CHUNK_SIZE:
+            sha = hashlib.sha256(src).hexdigest() if isinstance(src, bytes) else _sha256_file(src)
+            blobs.setdefault(sha, (src, zipfile.ZIP_DEFLATED))
+            listed.append((rel, sha, size, "whole", None))
+        else:
+            file_hash = hashlib.sha256()
+            chunks = []
+            offset = 0
+            if isinstance(src, bytes):
+                while offset < size:
+                    piece = src[offset:offset + CHUNK_SIZE]
+                    file_hash.update(piece)
+                    ch = hashlib.sha256(piece).hexdigest()
+                    blobs.setdefault(ch, (piece, zipfile.ZIP_DEFLATED))
+                    chunks.append(ch)
+                    offset += len(piece)
+            else:
+                with open(src, "rb") as f:
+                    while offset < size:
+                        piece = f.read(CHUNK_SIZE)
+                        if not piece:
+                            break
+                        file_hash.update(piece)
+                        ch = hashlib.sha256(piece).hexdigest()
+                        blobs.setdefault(ch, ((src, offset, len(piece)), zipfile.ZIP_DEFLATED))
+                        chunks.append(ch)
+                        offset += len(piece)
+            listed.append((rel, file_hash.hexdigest(), size, "chunks", chunks))
+
+    packs = []
+    pack_index = {}  # {pack_sha256: index}
+    pack_of = {}  # {rel_path: pack_index}
+
+    def flush(batch):
+        if not batch:
+            return
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as pz:
+            for rel, _, src in batch:
+                pz.writestr(zipfile.ZipInfo(rel, _EPOCH), _read_source(src), zipfile.ZIP_DEFLATED)
+        pack_bytes = buf.getvalue()
+        if len(pack_bytes) > MAX_PACK:
+            raise ValueError(f"pack exceeds {MAX_PACK} bytes")
+        psha = hashlib.sha256(pack_bytes).hexdigest()
+        idx = pack_index.get(psha)
+        if idx is None:
+            idx = len(packs)
+            pack_index[psha] = idx
+            packs.append({"sha256": psha, "size": len(pack_bytes)})
+            blobs.setdefault(psha, (pack_bytes, zipfile.ZIP_STORED))
+        for rel, _, _ in batch:
+            pack_of[rel] = idx
+
+    for key in sorted(small):
+        batch, est = [], 22
+        for item in small[key]:
+            rel, size, _ = item
+            entry_cost = 76 + 2 * len(rel.encode("utf-8")) + size
+            if batch and (est + entry_cost > MAX_PACK or len(batch) >= MAX_PACK_ENTRIES):
+                flush(batch)
+                batch, est = [], 22
+            batch.append(item)
+            est += entry_cost
+        flush(batch)
+
+    files_json = []
+    installed = 0
+    for rel, sha, size, kind, data in listed:
+        installed += size
+        rec = {"path": rel, "sha256": sha, "size": size}
+        if kind == "pack":
+            rec["pack"] = pack_of[rel]
+        elif kind == "chunks":
+            rec["chunks"] = data
+        files_json.append(rec)
+
+    listing = {"format": "oscairn.part", "version": 1, "files": files_json}
+    if packs:
+        listing["packs"] = packs
+    listing_bytes = (_compact(listing) + "\n").encode("utf-8")
+    if len(listing_bytes) > LISTING_LIMIT:
+        raise ValueError(f"part listing exceeds {LISTING_LIMIT} bytes")
+    lsha = hashlib.sha256(listing_bytes).hexdigest()
+    blobs.setdefault(lsha, (listing_bytes, zipfile.ZIP_DEFLATED))
+    return {"sha256": lsha, "size": len(listing_bytes)}, installed
+
+
+def read_part(z, part):
+    """Reads every file of a format 4 part from an open ZipFile `z`, verifying its listing and
+    blob SHA-256 digests. Returns {rel_path: bytes} in listing order."""
+    def blob(sha, size=None):
+        data = z.read(f"blobs/{sha[:2]}/{sha}")
+        if hashlib.sha256(data).hexdigest() != sha:
+            raise ValueError(f"blob digest mismatch: {sha}")
+        if size is not None and len(data) != size:
+            raise ValueError(f"blob size mismatch: {sha}")
+        return data
+
+    listing = json.loads(blob(part["listing"]["sha256"], part["listing"]["size"]))
+    pack_zips = []
+    for p in listing.get("packs", []):
+        pack_zips.append(zipfile.ZipFile(io.BytesIO(blob(p["sha256"], p["size"]))))
+    try:
+        out = {}
+        for f in listing["files"]:
+            if "pack" in f:
+                data = pack_zips[f["pack"]].read(f["path"])
+            elif "chunks" in f:
+                data = b"".join(blob(c) for c in f["chunks"])
+            else:
+                data = blob(f["sha256"], f["size"])
+            if len(data) != f["size"] or hashlib.sha256(data).hexdigest() != f["sha256"]:
+                raise ValueError(f"file digest or size mismatch: {f['path']}")
+            out[f["path"]] = data
+        return out
+    finally:
+        for pz in pack_zips:
+            pz.close()
+
+
+def read_archive(path):
+    """Opens a format 4 `.olib` archive and returns (manifest, library_files) where
+    `library_files` is {rel_path: bytes} for the library part."""
+    with zipfile.ZipFile(path) as z:
+        manifest = json.loads(z.read("library.json"))
+        lib_part = next(p for p in manifest["parts"] if p["kind"] == "library")
+        return manifest, read_part(z, lib_part)
 
 
 def write_archive(path, library_id, name, root, items, plugins=None, packer=None, repositories=None, packs=None, dependencies=None):
-    """Packs the given items (folders under `root`) into one library archive. items:
-    [(kind, id, name, path in the archive)]. `plugins`: {plugin ID: build path} of builds to carry,
-    each one the items use (shortcut: as this device's platform only, even for a universal binary;
-    add builds per platform when one is converted for another device). `packer`, instead: a function
-    from {(format, ID, version)} used to (manifest `plugins`, {archive path: file}), such as
-    published.Plugins.packer. `repositories`: a function from those to the manifest's
-    `pluginRepositories` (written when it gives any). `packs`: {item path: the sample and waveform files it uses, in order}.
-    `dependencies`: a function from those to the packages the plugins need, for `dependencies.packages` (with the sample
-    types package when the archive holds samples or waveforms; written when there are any)."""
+    """Packs the given items (folders under `root`) into one format 4 library archive (RFC 0050).
+    items: [(kind, id, name, path in the archive)]. `plugins`: {plugin ID: build path} of builds
+    to carry, each one the items use. `packer`, instead: a function from {(format, ID, version)}
+    used to (manifest `plugins`, build_parts, license_files), such as published.Plugins.packer.
+    `repositories`: accepted for compatibility (format 4 carries repository URLs on
+    `dependencies.packages`). `packs`: {item path: the sample and waveform files it uses, in order}.
+    `dependencies`: a function from those to the packages the plugins need, for
+    `dependencies.packages` (with the sample types package when the archive holds samples or
+    waveforms; written when there are any)."""
     rel = _in_order([f for it in items for f in _item_files(root, it[3], (packs or {}).get(it[3], ()))])
     used = _used(root, items)
-    packed, builds = packer(used) if packer else _plugin_entries(used, plugins)
+    packed, build_parts, license_files = packer(used) if packer else _plugin_entries(used, plugins)
     types = SAMPLE_TYPES if any(r.startswith((SAMPLES, WAVEFORMS)) for r in rel) else {}
-    files = {r: _sha256_file(os.path.join(root, r)) for r in rel}
-    files.update({r: hashlib.sha256(t).hexdigest() for r, t in types.items()})
-    files.update({r: _sha256_file(f) for r, f in builds.items()})
-    manifest = {"format": "oscairn.library", "version": LIBRARY_VERSION, "id": library_id, "name": name,
-                "kind": "library",
-                "items": [{"kind": k, "id": i, "name": n, "path": p, **({"signatures": []} if k == "setlist" else {})}
-                          for k, i, n, p in items],
-                "plugins": packed, "files": files}
-    hints = repositories(used) if repositories else []
-    if hints:
-        manifest["pluginRepositories"] = hints
+
+    blobs = {}
+    lib_entries = [(r, os.path.join(root, r)) for r in rel] + list(types.items())
+    item_paths = tuple(it[3] for it in items)
+    lib_listing, lib_installed = _write_part(lib_entries, blobs, item_paths=item_paths)
+
+    safe_name = name[:128]
+    parts = [{
+        "kind": "library",
+        "role": "required",
+        "id": library_id,
+        "version": "1",
+        "name": safe_name,
+        "listing": lib_listing,
+        "installed": lib_installed,
+        "items": [{"kind": k, "id": i, "name": n, "path": p, "signatures": []} for k, i, n, p in items],
+    }]
+
+    total_installed = lib_installed
+    for bp in build_parts:
+        bp_entries = sorted(bp["files"].items(), key=lambda e: e[0].split("/"))
+        bp_listing, bp_installed = _write_part(bp_entries, blobs)
+        total_installed += bp_installed
+        part_doc = {
+            "kind": "build",
+            "role": "required",
+            "platform": bp["platform"],
+            **({"license": bp["license"]} if bp.get("license") else {}),
+            **({"source": bp["source"]} if bp.get("source") else {}),
+            "listing": bp_listing,
+            "installed": bp_installed,
+            "builds": bp["builds"],
+        }
+        parts.append(part_doc)
+
+    if license_files:
+        lic_entries = sorted(license_files.items(), key=lambda e: e[0].split("/"))
+        lic_listing, lic_installed = _write_part(lic_entries, blobs)
+        total_installed += lic_installed
+        parts.append({
+            "kind": "licenses",
+            "role": "required",
+            "listing": lic_listing,
+            "installed": lic_installed,
+        })
+
+    if total_installed > MAX_INSTALLED:
+        raise ValueError(f"{path}: over Oscairn's 256 GiB for one package; split it (write_archives)")
+
+    manifest = {
+        "format": "oscairn.package",
+        "version": LIBRARY_VERSION,
+        "id": library_id,
+        "name": safe_name,
+        "release": "1",
+    }
     needs = (dependencies(used) if dependencies else []) + ([SAMPLE_TYPES_PACKAGE] if types else [])
     if needs:
-        manifest["dependencies"] = {"assets": [], "packages": sorted(needs, key=lambda d: d["id"])}
-    text = _compact(manifest) + "\n"
-    if len(text.encode()) > MANIFEST_LIMIT or len(rel) + 1 > ENTRY_LIMIT:
-        raise ValueError(f"{path}: too many files for one archive; split it (write_archives)")
-    sizes = {r: os.path.getsize(os.path.join(root, r)) for r in rel} | {r: os.path.getsize(f) for r, f in builds.items()}
-    big = [r for r, n in sizes.items() if n > FILE_LIMIT]
-    if big:
-        raise ValueError(f"{path}: Oscairn reads no archive entry over 2 GiB: {big[0]}")
-    if sum(sizes.values()) + len(text) > SIZE_LIMIT:
-        raise ValueError(f"{path}: over Oscairn's 8 GiB for one archive; split it (write_archives)")
+        manifest["dependencies"] = {"packages": sorted(needs, key=lambda d: d["id"])}
+    manifest["plugins"] = packed
+    manifest["parts"] = parts
+
+    text = (_compact(manifest) + "\n").encode("utf-8")
+    if len(text) > MANIFEST_LIMIT:
+        raise ValueError(f"{path}: manifest exceeds 16 MiB; split it (write_archives)")
+
     tmp = path + ".tmp"
     with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr(zipfile.ZipInfo("library.json", _EPOCH), text, zipfile.ZIP_DEFLATED)
-        for r, f in [(r, os.path.join(root, r)) for r in rel] + list(types.items()) + list(builds.items()):
-            if isinstance(f, bytes):
-                z.writestr(zipfile.ZipInfo(r, _EPOCH), f, zipfile.ZIP_DEFLATED)
-                continue
-            entry = zipfile.ZipInfo.from_file(f, r)
-            entry.date_time, entry.compress_type = _EPOCH, zipfile.ZIP_DEFLATED
-            with open(f, "rb") as src, z.open(entry, "w") as dst:
-                shutil.copyfileobj(src, dst)
+        for h in sorted(blobs):
+            src, comp = blobs[h]
+            z.writestr(zipfile.ZipInfo(f"blobs/{h[:2]}/{h}", _EPOCH), _read_source(src), comp)
     os.replace(tmp, path)
     return manifest
 
@@ -457,7 +673,7 @@ def write_archive(path, library_id, name, root, items, plugins=None, packer=None
 _EPOCH = (1980, 1, 1, 0, 0, 0)  # every entry's time: the same content gives the same archive
 
 
-def write_archives(base, library_id, name, root, groups, budget=MANIFEST_LIMIT * 3 // 4, plugins=None,
+def write_archives(base, library_id, name, root, groups, budget=LISTING_LIMIT * 3 // 4, plugins=None,
                    byte_budget=SIZE_LIMIT * 7 // 8, packer=None, repositories=None, packs=None, dependencies=None):
     """Packs groups of items (a Performance with its Sounds, kept together) into as few archives
     as fit Oscairn's manifest and size limits: `base.olib`, or `base 1.olib`, `base 2.olib` ...

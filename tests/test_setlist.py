@@ -8,7 +8,7 @@ import unittest
 import zipfile
 from contextlib import redirect_stdout
 
-from perfconv import cli, pfm, setlist
+from perfconv import cli, oscairn, pfm, setlist
 from tests import fixtures as fx
 from tests.test_liveset import build
 
@@ -43,10 +43,9 @@ class Export(unittest.TestCase):
                              "--plugin-dir", self.tmp.name, "--liveset", self.live,
                              "--liveset-performances", self.user, "--liveset-factory", self.factory, *args])
         self.assertEqual(code, 0)
-        with zipfile.ZipFile(os.path.join(out, "Converted Performances.olib")) as z:
-            manifest = json.loads(z.read("library.json"))
-            text = z.read("Setlists/T Street.osetlist/setlist.json").decode()
-            names = z.namelist()
+        manifest, files = oscairn.read_archive(os.path.join(out, "Converted Performances.olib"))
+        text = files["Setlists/T Street.osetlist/setlist.json"].decode()
+        names = list(files)
         with open(os.path.join(out, "summary.txt")) as f:
             return manifest, text, names, f.read()
 
@@ -58,12 +57,11 @@ class Export(unittest.TestCase):
         self.assertEqual(doc["display"], {"mode": "grid", "columns": 4, "rows": 4})
         self.assertEqual(doc["info"]["name"], "T Street")
         self.assertEqual([i for i in names if i.startswith("Setlists/")], ["Setlists/T Street.osetlist/setlist.json"])
-        entry = [i for i in manifest["items"] if i["kind"] == "setlist"]
+        lib_part = next(p for p in manifest["parts"] if p["kind"] == "library")
+        entry = [i for i in lib_part["items"] if i["kind"] == "setlist"]
         self.assertEqual(entry, [{"kind": "setlist", "id": doc["info"]["id"], "name": "T Street",
                                   "path": "Setlists/T Street.osetlist", "signatures": []}])
-        self.assertEqual(manifest["kind"], "library")
-        self.assertEqual(manifest["version"], 3)
-        self.assertEqual(manifest["files"]["Setlists/T Street.osetlist/setlist.json"], hashlib.sha256(text.encode()).hexdigest())
+        self.assertEqual((manifest["format"], manifest["version"]), ("oscairn.package", 4))
 
     def test_slots_dependencies_placeholders(self):
         manifest, text, _, summary = self.run_cli()
@@ -71,7 +69,8 @@ class Export(unittest.TestCase):
         self.assertEqual([p["name"] for p in doc["pages"]], ["Set A", "Live Set Page 2"])  # unused trailing pages dropped
         a, b = doc["pages"]
         self.assertEqual((len(a["slots"]), len(b["slots"])), (16, 16))
-        perfs = {i["id"]: i["name"] for i in manifest["items"] if i["kind"] == "performance"}
+        lib_part = next(p for p in manifest["parts"] if p["kind"] == "library")
+        perfs = {i["id"]: i["name"] for i in lib_part["items"] if i["kind"] == "performance"}
         self.assertEqual(sorted(perfs.values()), ["Bank One Two", "Dependency Seven", "Input One"])  # presets off
         s = a["slots"]
         self.assertEqual((perfs[s[0]["id"]], s[0]["name"], s[0]["label"], s[0]["color"]), ("Input One", "Input One", "Opener", setlist.COLORS[4]))
@@ -89,7 +88,8 @@ class Export(unittest.TestCase):
 
     def test_presets_are_included_on_request(self):
         manifest, text, _, _ = self.run_cli("--liveset-include-presets")
-        perfs = {i["id"]: i["name"] for i in manifest["items"] if i["kind"] == "performance"}
+        lib_part = next(p for p in manifest["parts"] if p["kind"] == "library")
+        perfs = {i["id"]: i["name"] for i in lib_part["items"] if i["kind"] == "performance"}
         slot = json.loads(text)["pages"][0]["slots"][4]
         self.assertEqual(perfs[slot["id"]], "Preset Three")
 

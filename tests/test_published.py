@@ -143,8 +143,10 @@ class Published(unittest.TestCase):
         z = zipfile.ZipFile(os.path.join(out, "Converted Performances.olib"))
         self.addCleanup(z.close)
         manifest = json.loads(z.read("library.json"))
-        item = next(i for i in manifest["items"] if i["kind"] == "performance")
-        return z, manifest, json.loads(z.read(item["path"] + "/performance.json"))
+        lib_part = next(p for p in manifest["parts"] if p["kind"] == "library")
+        files = oscairn.read_part(z, lib_part)
+        item = next(i for i in lib_part["items"] if i["kind"] == "performance")
+        return z, manifest, json.loads(files[item["path"] + "/performance.json"])
 
     def test_the_newest_stable_supported_version_is_taken(self):
         # 0.6.2 is yanked, 0.6.3 beta and 0.7.0 past the series the converter writes
@@ -217,26 +219,29 @@ class Published(unittest.TestCase):
                 _, manifest, doc = self.archive(self.convert(fx.part(2, "FM"), args=args))
                 used = {n["plugin"]["id"] for n in doc["nodes"]}
                 self.assertIn(effects.REVERB, used)  # the default Reverb type: two plugins from one package, named once
-                self.assertEqual(manifest["dependencies"], {"assets": [], "packages": [
+                self.assertEqual(manifest["dependencies"], {"packages": [
                     {"id": "org.oscairn.effects", "version": "0.7.1"}, {"id": "org.oscairn.fm", "version": "0.6.1"}]})
 
     def test_pack_published_carries_every_platform_s_signed_build(self):
         args = ("--pack-published", "--device", "macos-arm64", "--device", "linux-arm64")
         z, manifest, doc = self.archive(self.convert(fx.part(2, "FM"), args=args))
-        fm = next(p for p in manifest["plugins"] if p["id"] == "org.oscairn.fm")
-        self.assertEqual(sorted(b["platform"] for b in fm["builds"]), ["linux-arm64", "macos-arm64"])
+        fm_parts = [p for p in manifest["parts"] if p["kind"] == "build" and any(b["id"] == "org.oscairn.fm" for b in p["builds"])]
+        self.assertEqual(sorted(p["platform"] for p in fm_parts), ["linux-arm64", "macos-arm64"])
         key = None
-        for b in fm["builds"]:
-            data = z.read(b["path"])
-            self.assertEqual(data.decode().split(), ["org.oscairn.fm", "0.6.1", b["platform"]])
+        for part in fm_parts:
+            b = next(x for x in part["builds"] if x["id"] == "org.oscairn.fm")
+            part_files = oscairn.read_part(z, part)
+            data = part_files[b["path"]]
+            self.assertEqual(data.decode().split(), ["org.oscairn.fm", "0.6.1", part["platform"]])
             self.assertEqual(oscairn.hashlib.sha256(data).hexdigest(), b["sha256"])
-            self.assertEqual(manifest["files"][b["path"]], b["sha256"])
-            message = b"oscairn-build-1\0" + b"".join(x.encode() + b"\0" for x in ("clap", "org.oscairn.fm", "0.6.1", b["platform"], b["sha256"]))
+            message = b"oscairn-build-1\0" + b"".join(x.encode() + b"\0" for x in ("clap", "org.oscairn.fm", "0.6.1", part["platform"], b["sha256"]))
             key = b["signatures"][0]["key"]
             self.assertTrue(ed25519.verify(bytes.fromhex(key), message, bytes.fromhex(b["signatures"][0]["signature"])))
         self.assertEqual(published.key_id(key), next(p for p in self.repository().index["packages"] if p["id"] == "org.oscairn.fm")["publisher"]["key"])
-        self.assertEqual(z.read("Licenses/org.oscairn.fm/LICENSE"), b"test licence\n")
-        self.assertEqual(z.read("Licenses/org.oscairn.fm/SOURCE"), b"https://example.invalid/src v0.6.1\n")
+        lic_part = next(p for p in manifest["parts"] if p["kind"] == "licenses")
+        lic_files = oscairn.read_part(z, lic_part)
+        self.assertEqual(lic_files["org.oscairn.fm/LICENSE"], b"test licence\n")
+        self.assertEqual(lic_files["org.oscairn.fm/SOURCE"], b"https://example.invalid/src v0.6.1\n")
         self.assertTrue(all(n["plugin"]["pathHint"] == n["plugin"]["pathHint"].rsplit("/", 1)[-1] for n in doc["nodes"]))
 
     def test_a_package_left_out_of_the_carried_builds_is_named_as_when_not_carried(self):
@@ -247,9 +252,12 @@ class Published(unittest.TestCase):
         self.assertIn("org.oscairn.fm", carried)
         self.assertTrue(carried - {"org.oscairn.fm"})  # the others stay carried
         self.assertEqual(manifest["plugins"], [p for p in packed["plugins"] if p["id"] != "org.oscairn.fm"])
-        self.assertFalse([n for n in z.namelist() if "org.oscairn.fm@" in n or n.startswith("Licenses/org.oscairn.fm/")])
+        self.assertFalse([p for p in manifest["parts"] if p["kind"] == "build" and any(b["id"] == "org.oscairn.fm" for b in p["builds"])])
+        lic_part = next((p for p in manifest["parts"] if p["kind"] == "licenses"), None)
+        if lic_part:
+            self.assertFalse([n for n in oscairn.read_part(z, lic_part) if n.startswith("org.oscairn.fm/")])
         self.assertEqual((doc["nodes"], doc["lock"]), (plain_doc["nodes"], plain_doc["lock"]))
-        self.assertEqual(manifest.get("pluginRepositories"), plain.get("pluginRepositories"))
+        self.assertEqual(manifest.get("dependencies"), plain.get("dependencies"))
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
             self.convert(fx.part(2, "FM"), args=("--no-carry", "org.oscairn.fm"))
 
@@ -387,9 +395,10 @@ class Published(unittest.TestCase):
         with self.assertRaisesRegex(published.Unavailable, "its linux-arm64 build is not among its pieces"):
             published.Plugins(self.remade(edit)).version("org.oscairn.fm")
         # packing carries the builds there are
-        z, manifest, _ = self.archive(self.convert(fx.part(0), args=("--pack-published",)))
-        sampler = next(p for p in manifest["plugins"] if p["id"] == "org.oscairn.sfizz")
-        self.assertEqual([b["platform"] for b in sampler["builds"]], ["macos-arm64"])
+        _, manifest, _ = self.archive(self.convert(fx.part(0), args=("--pack-published",)))
+        sampler_platforms = [p["platform"] for p in manifest["parts"]
+                             if p["kind"] == "build" and any(b["id"] == "org.oscairn.sfizz" for b in p["builds"])]
+        self.assertEqual(sampler_platforms, ["macos-arm64"])
 
     def test_the_library_names_the_repository_of_each_plugin_on_the_web(self):
         web = "https://packages.example.org/test"
@@ -404,15 +413,15 @@ class Published(unittest.TestCase):
             for args in ((), ("--pack-published",)):
                 with self.subTest(args=args):
                     _, manifest, doc = self.archive(self.convert(fx.part(2, "FM"), args=("--repository", web, *args)))
-                    used = sorted({n["plugin"]["id"] for n in doc["nodes"]})
-                    self.assertIn("org.oscairn.fm", used)
-                    self.assertEqual(manifest["pluginRepositories"],
-                                     [{"format": "clap", "id": i, "repository": {"address": web, "key": ROOT_KEY}} for i in used])
-                    self.assertNotIn("pluginRepositories", doc)  # Performance 13 refuses it
+                    self.assertNotIn("pluginRepositories", manifest)  # format 4 carries repository on dependencies.packages
+                    self.assertEqual(manifest["dependencies"], {"packages": [
+                        {"id": "org.oscairn.effects", "version": "0.7.1", "repository": web},
+                        {"id": "org.oscairn.fm", "version": "0.6.1", "repository": web}]})
+                    self.assertNotIn("pluginRepositories", doc)
             with self.assertRaisesRegex(published.Unavailable, "not a repository address"):
                 self.repository(address="https://Packages.example.org/test")
         _, manifest, _ = self.archive(self.convert(fx.part(2, "FM")))  # a folder is never named
-        self.assertNotIn("pluginRepositories", manifest)
+        self.assertTrue(all("repository" not in d for d in manifest["dependencies"]["packages"]))
 
     def test_local_builds_are_marked_for_testing(self):
         with open(os.path.join(self.src, "400001-Performance.pfm"), "wb") as f:
@@ -648,25 +657,28 @@ class Format4(unittest.TestCase):
         plugins.version("org.oscairn.fm")
         plugins.version("org.oscairn.effects.reverb")
         plugins.version("org.oscairn.effects.eq")
-        packed, files = plugins.packer({
+        packed, build_parts, license_files = plugins.packer({
             ("clap", "org.oscairn.fm", "0.6.13"),
             ("clap", "org.oscairn.effects.reverb", "0.11.0"),
             ("clap", "org.oscairn.effects.eq", "0.5.0"),
         })
         fm = next(p for p in packed if p["id"] == "org.oscairn.fm")
-        self.assertNotIn("assets", fm)
-        self.assertEqual(sorted(b["platform"] for b in fm["builds"]), ["linux-arm64", "macos-arm64"])
-        self.assertIn("Plugins/clap/org.oscairn.fm@0.6.13/macos-arm64/oscairn-fm-macos-arm64.clap", files)
-        self.assertIn("Plugins/clap/org.oscairn.fm@0.6.13/linux-arm64/oscairn-fm-linux-arm64.clap", files)
+        self.assertNotIn("builds", fm)
+        fm_parts = [p for p in build_parts if any(b["id"] == "org.oscairn.fm" for b in p["builds"])]
+        self.assertEqual(sorted(p["platform"] for p in fm_parts), ["linux-arm64", "macos-arm64"])
+        self.assertTrue(all(any(k.endswith(".clap") for k in p["files"]) for p in fm_parts))
         # Layouts/ is not pulled into the build path
-        self.assertFalse(any("Layouts" in k for k in files))
-        with open(files["Licenses/org.oscairn.fm/LICENSE"], "rb") as f:
+        self.assertFalse(any("Layouts" in k for p in build_parts for k in p["files"]))
+        with open(license_files["org.oscairn.fm/LICENSE"], "rb") as f:
             self.assertEqual(f.read(), b"MIT test license\n")
-        with open(files["Licenses/org.oscairn.fm/SOURCE"], "rb") as f:
+        with open(license_files["org.oscairn.fm/SOURCE"], "rb") as f:
             self.assertEqual(f.read(), b"https://example.invalid/fm v0.6.13\n")
-        # Both effects plugins share one archive path (no duplicate blob)
-        eff_paths = {b["path"] for p in packed if p["id"].startswith("org.oscairn.effects.") for b in p["builds"]}
-        self.assertEqual(eff_paths, {"Plugins/clap/org.oscairn.effects@0.7.1/macos-arm64/oscairn-effects-macos-arm64.clap"})
+        # Both effects plugins share one build part (no duplicate blob)
+        eff_parts = [p for p in build_parts if any(b["id"].startswith("org.oscairn.effects.") for b in p["builds"])]
+        self.assertEqual(len(eff_parts), 1)
+        self.assertEqual(sorted(b["id"] for b in eff_parts[0]["builds"]),
+                         ["org.oscairn.effects.eq", "org.oscairn.effects.reverb"])
+        self.assertEqual({b["path"] for b in eff_parts[0]["builds"]}, {"oscairn-effects-macos-arm64.clap"})
 
     def test_unused_pack_is_not_fetched_when_only_build_is_needed(self):
         dest, pack1_sha = _build_fm_v2_repo(os.path.join(self.tmp.name, "lazy"))
@@ -720,8 +732,9 @@ class Format4(unittest.TestCase):
                 self.assertEqual(plugins.version("org.example.foo"), "0.1.0")
                 with open(os.path.join(plugins.chosen["org.example.foo"].builds["macos-arm64"], "Contents/MacOS/foo"), "rb") as f:
                     self.assertEqual(f.read(), payload)
-                _, files = plugins.packer({("clap", "org.example.foo", "0.1.0")})
-                self.assertIn("Plugins/clap/org.example.foo@0.1.0/macos-arm64/foo.clap/Contents/MacOS/foo", files)
+                _, build_parts, _ = plugins.packer({("clap", "org.example.foo", "0.1.0")})
+                self.assertEqual(len(build_parts), 1)
+                self.assertIn("foo.clap/Contents/MacOS/foo", build_parts[0]["files"])
 
     def test_refuses_invalid_index_v2_and_format4_packages(self):
         # Unsupported index version
