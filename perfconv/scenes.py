@@ -105,16 +105,20 @@ def convert(sec, c, master, parts, buses, super_knob, arp_control=None, docs=Non
             if not on[kind]:
                 continue
             for p, pb in zip(parts, pblocks):
-                for k, (param, own, steps, lo, hi) in keys.items():
+                for k in keys:
                     pb[i][k], b[COMMON_OFFSET.get(k, k)]
                     if (p["id"], k) not in moved:
                         continue
                     value = offset(i, p, pb, k)
-                    if not p["sampler"]:
+                    target = p.get("scene_offsets") or (
+                        (p["sampler"][0], pcm.SCENE_OFFSETS, p["sampler"][1]) if p.get("sampler") else None
+                    )
+                    if not target:
                         if value != p["own"][k]:
-                            add(p["sec"], DROPPED, pb[i].label, k, "a scene's AEG and filter offsets are converted for Parts on Oscairn Sampler only", value)
+                            add(p["sec"], DROPPED, pb[i].label, k, "a scene's AEG and filter offsets are converted for Parts on Oscairn Sampler and Oscairn VA (0.18.2+) only", value)
                         continue
-                    node, sound = p["sampler"]
+                    node, offset_map, sound = target
+                    param, own, steps, lo, hi = offset_map[kind][k]
                     x = steps * (value - (sound[own] if own else 0))
                     if not lo <= x <= hi:
                         add(p["sec"], APPROXIMATED, pb[i].label, k, f"the engine's parameter takes {lo}..{hi}; limited", x)

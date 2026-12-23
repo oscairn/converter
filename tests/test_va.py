@@ -140,7 +140,7 @@ class Choice(unittest.TestCase):
         for held in ("PartVolume", "PartPan", "PartNoteLimitLow"):  # the Part's level, pan and limits are Oscairn's, not the engine's
             self.assertNotIn(held, v)
         self.assertEqual(doc["parts"][0]["level"], performance.levels.part_level(90, pfm.defaults("part.p2")["Dry Level"], 20)[0])
-        self.assertEqual(doc["nodes"][0]["plugin"]["version"], "0.17.0")
+        self.assertEqual(doc["nodes"][0]["plugin"]["version"], "0.18.2")
 
     def test_a_build_with_its_own_contexts_gets_the_contexts_snapshot(self):
         _, ns, _ = convert(analog(Voltage_Drift=0), contexts=True)
@@ -312,12 +312,12 @@ class Controls(unittest.TestCase):
 
 class Switch(unittest.TestCase):
     def test_the_version_is_pinned_to_the_one_tested(self):
-        self.assertEqual(performance.SUPPORTED[va.PLUGIN_ID], "0.17.0")
-        self.assertTrue(published.supported(va.PLUGIN_ID, "0.17.0"))
+        self.assertEqual(performance.SUPPORTED[va.PLUGIN_ID], "0.18.2")
+        self.assertTrue(published.supported(va.PLUGIN_ID, "0.18.2"))
         self.assertFalse(published.supported(va.PLUGIN_ID, "0.8.0"))
-        self.assertFalse(published.supported(va.PLUGIN_ID, "0.12.0"))
-        self.assertEqual(cli.pins(["org.oscairn.va=0.17.0"]), {va.PLUGIN_ID: "0.17.0"})
-        self.assertEqual(va.TABLE["plugin"], "0.17.0")
+        self.assertFalse(published.supported(va.PLUGIN_ID, "0.17.0"))
+        self.assertEqual(cli.pins(["org.oscairn.va=0.18.2"]), {va.PLUGIN_ID: "0.18.2"})
+        self.assertEqual(va.TABLE["plugin"], "0.18.2")
 
     def test_va_needs_the_engines_coverage_tool_and_auto_is_gone(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -338,6 +338,73 @@ class Switch(unittest.TestCase):
                           "--sample-engine", "sfizz", "--fm-engine", "fm"])
             rep = json.load(open(os.path.join(tmp, "out", "report.json")))
             self.assertEqual(rep["performances"][0]["parts"][0]["target"], "Oscairn Analog")
+
+    def test_0_18_2_part_scene_offsets_and_motion_lanes(self):
+        # VA 0.18.2 adds Part Scene offset parameters 79-85 (Cutoff, Resonance, FEG Depth, AEG A/D/S/R)
+        # and Motion Lane parameters 86-89 (box sources 18-21).
+        self.assertEqual([va.motion_lane_param(s) for s in (17, 18, 19, 20, 21, 22)],
+                         [None, 86, 87, 88, 89, None])
+        perf = fx.performance(analog())
+        fx.set_values(perf["common"], ("scenes", 0, "s1"), "common.scene1",
+                      Scene_Mixing_Memorize_Switch=1, Scene_AEG_Memorize_Switch=1)
+        fx.set_values(perf["parts"][0], ("scenes", 0), "part.scene",
+                      _={"Filter Cutoff Frequency": 74, "Filter Resonance/ Width": 60, "FEG Depth": 70,
+                         "AEG Attack Time": 68, "AEG Decay Time": 62, "AEG Sustain Level": 66, "AEG Release Time": 58})
+        raw = pfm.write(perf)
+        # On 0.18.2: all 7 offsets become scene parameter values (ids 79-85)
+        plugins = performance.Plugins(versions={va.PLUGIN_ID: "0.18.2"})
+        rep, (doc, _), _, _ = performance.convert(raw, "t.pfm", Waves(None, None, []), plugins, None, None,
+                                                  analog_engine="va", va_coverage=COVERED)
+        node_key = next(n["key"] for n in doc["nodes"] if n["plugin"]["id"] == va.PLUGIN_ID)
+        scene1 = doc["scenes"][0]
+        self.assertIn("parameters", scene1["scope"])
+        got = {v["param"]: v["value"] for v in scene1["values"] if v["node"] == node_key}
+        self.assertEqual(got, {79: 10, 80: -4, 81: 6, 82: 4, 83: -2, 84: 2, 85: -6})
+        # On 0.17.0: offsets are dropped, not emitted as scene parameters
+        old_plugins = performance.Plugins(versions={va.PLUGIN_ID: "0.17.0"})
+        old_rep, (old_doc, _), _, _ = performance.convert(raw, "t.pfm", Waves(None, None, []), old_plugins, None, None,
+                                                          analog_engine="va", va_coverage=COVERED)
+        self.assertEqual([v for v in old_doc["scenes"][0]["values"] if v["param"] in range(79, 86)], [])
+        self.assertTrue(any(i["status"] == "dropped" and i["param"] == "Filter Cutoff Frequency"
+                            for i in old_rep.parts[0]["items"]))
+
+    def test_va_coverage_counts_and_ranks_anx_parts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tool = os.path.join(tmp, "vcbench")
+            with open(tool, "w") as f:
+                f.write("#!/bin/sh\n"
+                        "rc=0\n"
+                        "if grep -q 'Filter1FilterType=2' \"$2\"; then echo 'not covered: Filter1FilterType=2: band-pass'; rc=1; fi\n"
+                        "if grep -q 'Box1ControllerSetSwitch=1' \"$2\" && grep -q 'Box1ControllerSetDestination=99' \"$2\"; then echo 'not covered: Box1ControllerSetDestination=99: unknown dest'; rc=1; fi\n"
+                        "exit $rc\n")
+            os.chmod(tool, 0o755)
+            p_ok = analog()
+            p_bp = analog()
+            fx.set_values(p_bp, ("anx", "filt", 0, "filt"), "anx.filt", Filter_Type=2)
+            p_both = analog({1: {"Controller_Set_Source": 1, "Controller_Set_Destination": 99, "Controller_Set_Ratio": 192}})
+            fx.set_values(p_both, ("anx", "filt", 0, "filt"), "anx.filt", Filter_Type=2)
+            src = os.path.join(tmp, "400001-Performance.pfm")
+            with open(src, "wb") as f:
+                f.write(pfm.write(fx.performance(p_ok, p_bp, p_both)))
+            lst = os.path.join(tmp, "list.txt")
+            with open(lst, "w") as f:
+                f.write(src + "\n")
+            out = os.path.join(tmp, "va-cov.json")
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc = cli.main(["va-coverage", "@" + lst, "--va-coverage", tool, "--json", out])
+            self.assertEqual(rc, 0)
+            with open(out) as f:
+                data = json.load(f)
+            s = data["summary"]
+            self.assertEqual((s["parts"], s["covered"], s["best_effort"]), (3, 1, 2))
+            self.assertEqual(s["reasons"], [
+                ["Filter1FilterType=2", 2, 1],
+                ["BoxNControllerSetDestination=99", 1, 0],
+            ])
+            self.assertEqual(s["combinations"], [[["BoxNControllerSetDestination=99", "Filter1FilterType=2"], 1]])
+            self.assertIn("1 / 3 fully covered, 2 best effort", buf.getvalue())
+            self.assertIn("Filter1FilterType=2", buf.getvalue())
 
 
 class mock_env:
