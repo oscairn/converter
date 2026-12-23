@@ -18,9 +18,8 @@ target on it adds an offset, and the sum is clamped. What a converted Performanc
 - each box as a target of its source's control, on the destination: an engine parameter by a
   relative target (start 0.5, end 0.5 + u unipolar; 0.5 - u to 0.5 + u bipolar; u the box's
   reach as a fraction of the range, signed by the ratio), the parameter's value without the
-  boxes as the base; Part Volume as the part's level, through a power curve fitted to the
-  Part Volume law (about 40 log10(v / 127) dB, so the gain is close to (v / 127) squared) between
-  the box's ends;
+  boxes as the base; Part Volume as the part's level, through a table of the level at each source value
+  (the Part Volume law on the volume the box gives);
 - a box reaching further than a relative target can (half the range) as an absolute target,
   which offsets by its point less the base and so sums alike over the whole range;
 - every box's effect at its source's stored or resting position already in the converted state
@@ -33,14 +32,18 @@ target on it adds an offset, and the sum is clamped. What a converted Performanc
 - the Performance's Assignable Knobs and the Super Knob as Performance controls driving the
   Parts' knobs (`common`). Measured on the reference: the Super Knob (CC 95) sets a linked common knob to
   Left + (Right - Left) x position, or through the Mid value (two lines, joined at the Mid Position when it is
-  not Off); a common knob's +64 unipolar box sets the Part knob to the common knob's position, replacing its
-  stored one (it does not add), and nothing moves at load: the stored Super Knob, common knob and Part knob
-  values all stay as stored. The Super Knob is the Performance's first control (devices lay those out in order);
-  a common box into a Part knob that moves nothing converted is reported;
-- each box on an insertion effect's parameter (effects.box_params: the plugin parameter the type's mapping moves) and on a send
+  not Off: a table curve). A common box from an Assignable Knob into a Part knob sets the Part knob to the common knob's
+  position whatever its ratio (0 and negative ones too), polarity and curve, replacing the stored one, and one from the mod wheel
+  moves nothing (data/measurements/common-boxes-2026-12-23); nothing moves at load: the stored Super Knob, common knob
+  and Part knob values all stay as stored. The Super Knob is the Performance's first control (devices lay those out in order);
+  a common box into a Part knob whose boxes are not converted is reported;
+- the Performance's boxes on a Reverb, Variation or Master Effect parameter (effects.system_box_params) and on the Reverb and Variation
+  Return (the bus part's level): the insertion parameters' law below, and unlike the knob links they act at load (measured, the same folder);
+- each box on an insertion effect's parameter (effects.box_params: the plugin parameters the type's mapping moves) and on a send
   as an absolute target whose 128-point table is the parameter's value or the send's level at each source value: the reference adds
-  whole raw steps, the number of the parameter's values x ratio / 64 at the top (effects.box_offsets), and the type's own law then
-  gives the plugin's value. A box on a switch, and several boxes on one insertion parameter (reported), are relative targets instead
+  whole raw steps, the number of the parameter's values x ratio / 64 at the top (effects.boxes_offsets), and the type's own law then
+  gives the plugin's value. Several boxes from one source are one table; from several sources they are relative targets
+  that add, the same sum where the type's law is straight and reported where it is not. A box on a switch is a relative target too
   (docs/performance-format.md, "Controller boxes": start 0.5 and end 0.5 + ratio / 64 unipolar, 0.5 -+ ratio / 128 bipolar, the
   stored value as the base);
 - an AN-X Part's boxes on Filter1-2 Cutoff, Cutoff EG Depth and Oscillator1-3 Pitch LFO Depth (anxcontrols.py: the same law with
@@ -53,7 +56,8 @@ import os
 import re
 
 from . import pfm
-from .effects import DAMPER_PARAM, box_offsets, send_gain as effects_send_gain
+from .effects import DAMPER_PARAM, boxes_offsets, return_gain, send_gain as effects_send_gain
+from .levels import pan
 from .report import APPROXIMATED, CONVERTED, DROPPED, Block, add
 
 # Destination number -> s (destination units per ratio unit at c = 1).
@@ -208,6 +212,89 @@ def fit_curve(fn):
     return best, max(abs(shape(best, x) - fn(x)) for x in xs)
 
 
+def by_control(boxes):
+    """[(control or source, its boxes)] of boxes (control, position at rest, ratio, bipolar, curve, points, label)."""
+    out = {}
+    for box in boxes:
+        out.setdefault(box[0] if isinstance(box[0], int) else id(box[0]), (box[0], []))[1].append(box)
+    return list(out.values())
+
+
+def moved_by(span, boxes):
+    """The raw steps the boxes of one control add at each of their curves' points."""
+    return boxes_offsets(span, [(ratio, bipolar, points) for _, _, ratio, bipolar, _, points, _ in boxes])
+
+
+def moved_at_rest(span, boxes):
+    """The raw steps the boxes add with their sources at rest (512 of 1023 is the middle: measured)."""
+    return boxes_offsets(span, [(ratio, bipolar, [cv(x)]) for _, x, ratio, bipolar, cv, _, _ in boxes])[0]
+
+
+def table_target(kind, base, values, **where):
+    """An absolute target setting its destination to values[v] (fractions of its range) at controller value v."""
+    lo, hi = min(values), max(values)
+    return target(kind, lo, hi, base=base, curve={"kind": "table", "points": [(v - lo) / (hi - lo) if hi > lo else 0.0 for v in values]}, **where)
+
+
+def effect_targets(spec, boxes):
+    """([(control, its target on the parameter: ("effect-table" or "effect", ...))], whether the sum of them is the reference's) for the
+    boxes on one effect parameter. `spec`: effects.box_params' (one of its list)."""
+    effect, param, lo, hi, _, law, stored, span = spec
+    groups = by_control(boxes)
+
+    def norm(v):
+        return _clamp01((law(v) - lo) / (hi - lo))
+    switch = span[1] - span[0] == 1 and (norm(span[0]), norm(span[1])) == (0.0, 1.0)
+    if len(groups) == 1 and param != DAMPER_PARAM and (len(boxes) > 1 or not switch):
+        moved = moved_by(span, boxes)
+        at = {d: norm(min(span[1], max(span[0], stored + d))) for d in set(moved)}
+        return [(groups[0][0], ("effect-table", effect, param, norm(stored), [at[d] for d in moved]))], True
+    if len(boxes) == 1:  # relative: a switch turns at the same point, and a box and the sustain pedal (on Damper Resonance) add
+        control, _, ratio, bipolar, _, points, _ = boxes[0]
+        return [(control, ("effect", effect, param, norm(stored), *box_ends(ratio, bipolar), points))], True
+    first, reach, size = norm(span[0]), norm(span[1]) - norm(span[0]), span[1] - span[0]
+    straight = all(abs(norm(v) - first - reach * (v - span[0]) / size) < 0.002 for v in range(span[0], span[1] + 1, max(1, size // 64)))
+    out = []
+    for control, own in groups:
+        moved = [d * reach / size for d in moved_by(span, own)]
+        most = min(2.5, max(map(abs, moved)))  # what a relative target can add
+        if most:
+            out.append((control, ("effect", effect, param, norm(stored), 0.5, 0.5 + most, [max(-1.0, min(1.0, d / most)) for d in moved])))
+    return out, straight
+
+
+def effect_target(t, node):
+    """effect_targets' target as the document's, on `node`."""
+    if t[0] == "effect-table":  # an absolute target whose table is the parameter's value (0-1) at each point
+        _, _, param, base, points = t
+        return target("parameter", 0.0, 1.0, base=base, curve={"kind": "table", "points": points}, node=node, param=param)
+    _, _, param, base, start, end, points = t
+    return target("parameter", start, end, relative=True, base=base, curve={"kind": "table", "points": points}, node=node, param=param)
+
+
+def rest_values(rests, spec, boxes):
+    """Notes in `rests` {(effect, parameter ID): ...} the parameter's value with its boxes' sources at rest."""
+    effect, param, lo, hi, stepped, law, stored, span = spec
+    if off := moved_at_rest(span, boxes):
+        rests.setdefault((effect, param), (lo, hi, stepped, law(stored), []))[-1].append(law(min(span[1], max(span[0], stored + off))))
+
+
+def rest_state(rests, effect, text, patch=None):
+    """An effect's state (effects.state, or an SDK state) with its boxes' offsets at their sources' rest positions (controls are not
+    applied when a Performance loads): a stepped parameter rounded as the host rounds it. `patch`: more values of an SDK state."""
+    out = dict(patch or {})
+    for (name, param), (lo, hi, stepped, stored, values) in rests.items():
+        if name == effect:  # one Parameter's boxes give its value; two Parameters on one plugin parameter add their changes
+            v = min(hi, max(lo, values[0] if len(values) == 1 else stored + sum(v - stored for v in values)))
+            out[param] = float(math.floor(v + 0.5) if stepped else v)
+    if isinstance(text, bytes):
+        from .effects import oscs_patch
+        return oscs_patch(text, out)
+    for param, v in out.items():
+        text = re.sub(rf"^{param}=.*$", f"{param}={v!r}", text, flags=re.M)
+    return text
+
+
 class Part:
     """One Part's boxes. `values`/`ranges`: the engine's parameters (Octet's values by ID) or None;
     `level_of(volume)`: the part's level at a Part Volume."""
@@ -220,12 +307,13 @@ class Part:
         become send targets on the part's own control (the bus is named by its kind until the buses exist)."""
         self.section, self.p2, self.values, self.ranges, self.level_of = section, p2, values, ranges, level_of
         fx_params = fx_params or {}
-        self.fx_rest = {}  # (effect, parameter ID) -> (min, max, stepped, raw value -> its value, stored raw value, raw range, the boxes' summed raw offset at rest)
+        self.fx_rest = {}  # rest_values: the insertion parameters its boxes move
         self.fx_rest_values = {}  # binary-state effect -> {parameter ID: its value with its boxes at rest}
         self.volume = p2.peek("Volume")
         self.controls = {}  # source -> control
         self.send_kinds = set()  # the buses its boxes reach
         self.send_rest = {}  # bus kind -> the boxes' summed offset at rest on the send's stored value
+        fx_boxes, send_boxes = {}, {}  # destination -> its boxes, as by_control takes them
         sends = sends or {}
         self.assignments = []  # (physical, source)
         # the source's mod wheel also reaches something the engine plays itself (a box it takes, or one dropped for an engine
@@ -236,7 +324,6 @@ class Part:
         self.level = level_of(self.volume)  # with the boxes at rest
         rest = {}  # param -> summed rest offset
         volume_boxes = []
-        active = [b["Controller Set Destination"] for b in (pfm.decode(raw, "part.ctrlbox") for raw in boxes) if b["Controller Set Switch"]]
         for k, raw in enumerate(boxes):
             b = Block(section, "part.ctrlbox", raw, f"part.ctrlbox[{k + 1}]")
             if not b["Controller Set Switch"]:
@@ -251,6 +338,9 @@ class Part:
             b.skip("Controller Set Curve Parameter 2")
             if (src, dst) in handled:  # the engine takes this box itself
                 self.wheel_engine |= src == MOD_WHEEL
+                add(section, CONVERTED, b.label, "box")
+                continue
+            if ratio == 0:  # moves nothing (each law above is times the ratio)
                 add(section, CONVERTED, b.label, "box")
                 continue
             if analog is not None and dst in analog.destinations:
@@ -283,8 +373,9 @@ class Part:
                     points = self._points(curve, b)
                     states = vcm_speed_states(stored, ratio, bipolar, points)
                     add(section, CONVERTED, b.label, "box")
-                    control["targets"].append(("effect-table", effect, 24, [1.0 if v == 2 else 0.0 for v in states]))
-                    control["targets"].append(("effect-table", effect, 25, [1.0 if v == 1 else 0.0 for v in states]))
+                    for pid, on in ((24, 2), (25, 1)):
+                        at = [1.0 if v == on else 0.0 for v in states]
+                        control["targets"].append(("effect-table", effect, pid, at[0], at))
                     if x is not None:
                         at = vcm_speed_states(stored, ratio, bipolar, [table_at(points, x)])[0]
                         self._rest_state(effect, {24: 1.0 if at == 2 else 0.0, 25: 1.0 if at == 1 else 0.0, 2: (1.0, 0.0, 2.0)[at]})
@@ -299,27 +390,13 @@ class Part:
                     if any(t[0] == "effect-table" and t[1] == effect and t[2] == pid for c in self.controls.values() for t in c["targets"]):
                         add(section, APPROXIMATED, b.label, "Controller Set Destination", f"{pcm.host_name(dst)}: another box moves it "
                             "too; each control sets it on its own (how the reference adds two is not measured)", dst)
-                    control["targets"].append(("effect-table", effect, pid, [norm(v) for v in vcm_boxed(n, raw[n - 1], ratio, bipolar, points)]))
+                    at = [norm(v) for v in vcm_boxed(n, raw[n - 1], ratio, bipolar, points)]
+                    control["targets"].append(("effect-table", effect, pid, at[0], at))
                     if x is not None:
                         self._rest_state(effect, {pid: min(hi, max(lo, law(vcm_boxed(n, raw[n - 1], ratio, bipolar, [table_at(points, x)])[0])))})
                     continue
-                effect, param, lo, hi, _, law, stored, span = fx_params[dst]
-                points = self._points(curve, b)
+                fx_boxes.setdefault(dst, []).append((control, x, ratio, bipolar, box_curve(curve) or float, self._points(curve, b), b.label))
                 add(section, CONVERTED, b.label, "box")
-                raws = [min(span[1], max(span[0], stored + d)) for d in box_offsets(span, ratio, bipolar, points)]
-                norm = {v: min(1.0, max(0.0, (law(v) - lo) / (hi - lo))) for v in {stored, *raws}}
-                if active.count(dst) == 1 and span[1] - span[0] > 1 and param != DAMPER_PARAM:
-                    control["targets"].append(("effect-table", effect, param, [norm[v] for v in raws]))
-                else:  # relative: a switch turns at the same point, and several boxes (or a box and the sustain pedal, on Damper
-                    # Resonance) add before they are limited to the range, as on the reference
-                    control["targets"].append(("effect", effect, param, norm[stored], *box_ends(ratio, bipolar), points))
-                if active.count(dst) > 1:
-                    add(section, APPROXIMATED, b.label, "Controller Set Destination", f"{pcm.host_name(dst)}: several boxes move it: "
-                        "Oscairn adds them on the plugin parameter's scale, the reference on its own", dst)
-                off = self.fx_rest.get((effect, param), (0,))[-1]
-                if x is not None:
-                    off += box_offsets(span, ratio, bipolar, [(box_curve(curve) or float)(x)])[0]  # 512 of 1023 is the middle (measured)
-                self.fx_rest[(effect, param)] = (*fx_params[dst][2:], off)
                 continue
             if 151 <= dst <= 222:
                 add(section, DROPPED, b.label, "Controller Set Destination", f"{pcm.host_name(dst)}: a system effect's parameter "
@@ -347,15 +424,7 @@ class Part:
                     ":".join(map(str, curve)))
             add(section, CONVERTED, b.label, "box")
             if dst in sends:
-                kind = sends[dst][0]
-                self.send_kinds.add(kind)
-                points = self._points(curve, b)
-                control["targets"].append(("send", kind, box_offsets((0, 127), ratio, bipolar, points)))
-                if active.count(dst) > 1:
-                    add(section, APPROXIMATED, b.label, "Controller Set Destination", "several boxes move the send: Oscairn adds their levels, "
-                        "the reference their values", dst)
-                if x is not None:
-                    self.send_rest[kind] = self.send_rest.get(kind, 0) + box_offsets((0, 127), ratio, bipolar, [(box_curve(curve) or float)(x)])[0]
+                send_boxes.setdefault(dst, []).append((control, x, ratio, bipolar, box_curve(curve) or float, self._points(curve, b), b.label))
                 continue
             if dst == PART_VOLUME:
                 volume_boxes.append((control, x, ratio, bipolar, box_curve(curve) or (lambda t: t)))
@@ -363,11 +432,30 @@ class Part:
             for node_param, lo, hi in params:
                 p0 = values[node_param]
                 k_units = SCALE[dst] * ratio
-                if x is not None:
-                    rest[node_param] = rest.get(node_param, 0) + offset(SCALE[dst], ratio, x, bipolar)
+                rest[node_param] = rest.get(node_param, 0) + offset(SCALE[dst], ratio, x, bipolar)
                 control["targets"].append(("param", node_param, lo, hi, p0, k_units, bipolar, b.label))
         if analog is not None:
             analog.finish()
+        for dst, on in fx_boxes.items():
+            straight = True
+            for spec in fx_params[dst]:
+                targets, same = effect_targets(spec, on)
+                straight &= same
+                for control, t in targets:
+                    control["targets"].append(t)
+                rest_values(self.fx_rest, spec, on)
+            if not straight:
+                add(section, APPROXIMATED, on[-1][-1], "Controller Set Destination", f"{pcm.host_name(dst)}: several controllers move it: "
+                    "Oscairn adds them on the plugin parameter's scale, the reference on its own", dst)
+        for dst, on in send_boxes.items():
+            kind, groups = sends[dst][0], by_control(on)
+            self.send_kinds.add(kind)
+            for control, own in groups:
+                control["targets"].append(("send", kind, moved_by((0, 127), own)))
+            self.send_rest[kind] = moved_at_rest((0, 127), on)
+            if len(groups) > 1:
+                add(section, APPROXIMATED, on[-1][-1], "Controller Set Destination", "several controllers move the send: Oscairn adds their "
+                    "levels, the reference their values", dst)
         for param, d in rest.items():
             lo, hi = self.ranges(param)
             v = values[param] + d
@@ -407,25 +495,8 @@ class Part:
         self.fx_rest_values.setdefault(effect, {}).update(values)
 
     def effect_state(self, effect, text):
-        """An insertion's state (effects.state) with its boxes' offsets at their sources' rest positions (controls are not
-        applied when a Performance loads): each moved parameter at its base plus the offsets, clamped, a stepped one
-        rounded as the host rounds it. A binary state (the VCM Rotary's) takes its boxes' values at rest."""
-        if isinstance(text, bytes):
-            from .effects import oscs_patch
-            patch = dict(self.fx_rest_values.get(effect, {}))
-            return oscs_patch(text, {**patch, **self._rested(effect)})
-        for param, v in self._rested(effect).items():
-            text = re.sub(rf"^{param}=.*$", f"{param}={v!r}", text, flags=re.M)
-        return text
-
-    def _rested(self, effect):
-        """{parameter ID: value} of the effect's parameters whose boxes move them at rest."""
-        out = {}
-        for (name, param), (lo, hi, stepped, law, stored, span, off) in self.fx_rest.items():
-            if name == effect and off:
-                v = min(hi, max(lo, law(min(span[1], max(span[0], stored + off)))))
-                out[param] = float(math.floor(v + 0.5) if stepped else v)
-        return out
+        """An insertion's state with its boxes at rest (rest_state)."""
+        return rest_state(self.fx_rest, effect, text, self.fx_rest_values.get(effect))
 
     def _params(self, dst, box, opsw):
         """[(engine parameter, lo, hi)] a destination moves, or None."""
@@ -498,22 +569,20 @@ class Part:
         v0 = self.volume
         base = self.level_of(v0)
         self.volume = min(127, max(0, round(v0 + sum(offset(1.0, r, cv(x), bi) for _, x, r, bi, cv in boxes))))
-        if len(boxes) > 1:
+        groups = {}
+        for control, x, *box in boxes:
+            groups.setdefault(id(control), (control, x, []))[2].append(box)
+        if len(groups) > 1:
             add(self.section, APPROXIMATED, "part.ctrlbox", "Part Volume",
-                "several boxes move it: Oscairn adds their levels, the reference their volumes", len(boxes))
+                "several controllers move it: Oscairn adds their levels, the reference their volumes", len(groups))
         level = base
-        for control, x, ratio, bipolar, cv in boxes:
-            def f(t, ratio=ratio, bipolar=bipolar, cv=cv):  # the level this box adds at t
-                return self.level_of(min(127, max(0, round(v0 + offset(1.0, ratio, cv(t), bipolar))))) - base
-            lo, hi = f(0.0), f(1.0)
-            curve, worst = fit_curve((lambda t: (f(t) - lo) / (hi - lo)) if hi != lo else (lambda t: t))
-            if worst > 0.02:
-                add(self.section, APPROXIMATED, "part.ctrlbox", "Part Volume",
-                    f"moving it, the level follows Oscairn's {curve['kind']} curve "
-                    "between its ends", ratio)
-            control["targets"].append(("level", base, lo, hi, curve))
-            if x is not None:  # as Oscairn adds it, so moving a control continues from here
-                level += lo + (hi - lo) * shape(curve, x)
+        for control, x, own in groups.values():
+            added = [self.level_of(min(127, max(0, round(v0 + sum(offset(1.0, r, cv(v / 127), bi) for r, bi, cv in own))))) - base
+                     for v in range(128)]  # the level these boxes add at each controller value
+            lo, hi = min(added), max(added)
+            points = [(a - lo) / (hi - lo) if hi > lo else 0.0 for a in added]
+            control["targets"].append(("level", base, lo, hi, {"kind": "table", "points": points}))
+            level += table_at(added, x)  # as Oscairn adds it, so moving a control continues from here
         self.level = _clamp01(level)
 
     def documents(self, node, part_id, first_id, effects=None):
@@ -537,27 +606,15 @@ class Part:
                 elif t[0] == "switch":
                     pt.append(target("parameter", 0.0, 1.0, node=node[0], param=t[1]))
                     st.append({**pt[-1], "node": node[1]})
-                elif t[0] == "effect-table":  # an absolute target whose table is the parameter's value (0-1) at each point
-                    _, effect, param, points = t
-                    if not effects or effect not in effects:
-                        continue
-                    pt.append(target("parameter", 0.0, 1.0, base=points[0], curve={"kind": "table", "points": points},
-                                     node=effects[effect][0], param=param))
-                    st.append({**pt[-1], "node": effects[effect][1]})
-                elif t[0] == "effect":
-                    _, effect, param, base, start, end, points = t
-                    if not effects or effect not in effects:
+                elif t[0] in ("effect-table", "effect"):
+                    if not effects or t[1] not in effects:
                         continue  # the effect was left out (off, or not converted)
-                    pt.append(target("parameter", start, end, relative=True, base=base, curve={"kind": "table", "points": points},
-                                     node=effects[effect][0], param=param))
-                    st.append({**pt[-1], "node": effects[effect][1]})
+                    pt.append(effect_target(t, effects[t[1]][0]))
+                    st.append({**pt[-1], "node": effects[t[1]][1]})
                 elif t[0] == "send":
                     _, kind, offsets = t
                     # an absolute target: its curve is the send law over the box's travel (a table of the level at each controller value)
-                    gains = [self._send_level(kind, d) for d in offsets]
-                    lo, hi = min(gains), max(gains)
-                    pt.append(target("sendLevel", lo, hi, base=self.send_base[kind], part=part_id, bus=kind,
-                                     curve={"kind": "table", "points": [(g - lo) / (hi - lo) if hi > lo else 0.0 for g in gains]}))
+                    pt.append(table_target("sendLevel", self.send_base[kind], [self._send_level(kind, d) for d in offsets], part=part_id, bus=kind))
                 else:
                     _, base, lo, hi, curve = t
                     pt.append(summed_target("partLevel", base, lo, hi, curve=curve, part=part_id))
@@ -573,39 +630,117 @@ class Part:
 PART_KNOB_FIRST = 226  # common box destinations 226-353: Part 1-16 Assignable Knob 1-8
 
 
-def common(section, c, c1, parts, first_id, selected=0):
-    """The Performance's Assignable Knobs and the Super Knob. `parts`: {Part index in the file:
+RETURNS = {358: ("variation", "Variation"), 359: ("reverb", "Reverb")}  # common box destinations: the returns
+
+
+def _used_knobs(p):
+    """The Assignable Knobs (1-8) that move something in a Part of the file: those its switched-on boxes have, while it is on."""
+    if p["engine"] == 255 or not pfm.decode(p["p1"], "part.p1")["Part Switch"]:
+        return set()
+    return {b["Controller Set Source"] - KNOB_FIRST + 1 for b in (pfm.decode(raw, "part.ctrlbox") for raw in p["ctrlbox"])
+            if b["Controller Set Switch"] and b["Controller Set Ratio"] != 128}
+
+
+def _system_targets(section, c2, boxes, fx, fx_params, own):
+    """The Performance's boxes {destination: [as by_control takes them]} on system effects and returns: their targets into `own` {source:
+    [target]}, naming the effect (its node's) or the bus until those exist, and their offsets at rest into `fx` (they act at load: measured)."""
+    from . import pcm  # as in Part
+    rests = {}
+    for dst, on in boxes.items():
+        if dst in RETURNS:
+            kind, name = RETURNS[dst]
+            stored, (t, state, gain, pan_value) = c2.peek(f"{name} Return"), fx[kind]
+            loud = pan(pan_value)[0]
+
+            def level(d, stored=stored, loud=loud):
+                return _clamp01(return_gain(min(127, max(0, stored + d))) * loud)
+            groups = by_control(on)
+            for src, group in groups:
+                own.setdefault(src, []).append(table_target("partLevel", level(0), [level(d) for d in moved_by((0, 127), group)], part=kind))
+            fx[kind] = (t, state, return_gain(min(127, max(0, stored + moved_at_rest((0, 127), on)))), pan_value)
+            if len(groups) > 1:
+                add(section, APPROXIMATED, on[-1][-1], "Controller Set Destination", f"several controllers move the {name} Return: Oscairn "
+                    "adds their levels, the reference their values", dst)
+            if kind == "variation" and fx.get("variation_to_reverb"):
+                add(section, APPROXIMATED, on[-1][-1], "Controller Set Destination", "Oscairn's send of the Variation to the Reverb follows its "
+                    "return too", dst)
+            continue
+        straight = True
+        for spec in fx_params[dst]:
+            targets, same = effect_targets(spec, on)
+            straight &= same
+            for src, t in targets:
+                own.setdefault(src, []).append(effect_target(t, spec[0]))
+            rest_values(rests, spec, on)
+        if not straight:
+            add(section, APPROXIMATED, on[-1][-1], "Controller Set Destination", f"{pcm.host_name(dst)}: several controllers move it: "
+                "Oscairn adds them on the plugin parameter's scale, the reference on its own", dst)
+    for kind, name in (("reverb", "Reverb"), ("variation", "Variation")):
+        if fx and fx[kind] and fx[kind][1]:
+            t, state, *rest = fx[kind]
+            fx[kind] = (t, rest_state(rests, name, state), *rest)
+    if fx and fx["mfx"]:
+        fx["mfx"] = rest_state(rests, "Master Effect", fx["mfx"])
+
+
+def common(section, c, c1, c2, parts, first_id, selected=0, file_parts=(), fx=None, fx_params=None):
+    """The Performance's controllers and the Super Knob. `parts`: {Part index in the file:
     (Oscairn part ID, {"knob:n": control ID})}. `selected`: the scene (1-8) the Performance is stored on. A scene that
-    memorizes the Super Knob links has the ones off in it in their targets' `offIn`. Returns (controls, assignments)."""
+    memorizes the Super Knob links has the ones off in it in their targets' `offIn`. `file_parts`: the file's Parts. `fx`: the system effects
+    (effects.common), whose states and return levels take the boxes at rest here; `fx_params`: effects.system_box_params. Their targets name
+    the effect ("Reverb", "Variation", "Master Effect") as their node, a return's its bus' kind as its part. Returns (controls, assignments)."""
     ctrl = Block(section, "common.ctrl", c["ctrl"])
     sk = Block(section, "common.superknob", c["superknob"])
-    knobs = {}  # n -> [targets]
+    fx_params = fx_params or {}
+    driven = {}  # source -> [targets]
+    system = {}  # system effect destination or return -> its boxes
     for k, raw in enumerate(c["ctrlbox"]):
         b = Block(section, "common.ctrlbox", raw, f"common.ctrlbox[{k + 1}]")
         if not b["Controller Set Switch"]:
             for key in b.values:
                 b.skip(key)
             continue
-        src, dst = b["Controller Set Source"], b["Controller Set Destination"]
-        shape = (b["Controller Set Ratio"] - 128, b["Controller Set Polarity"], b["Controller Set Curve Bank"],
-                 b["Controller Set Curve Type"])
+        src, dst, ratio, bipolar = (b["Controller Set Source"], b["Controller Set Destination"], b["Controller Set Ratio"] - 128,
+                                    bool(b["Controller Set Polarity"]))
+        curve = (b["Controller Set Curve Bank"], b["Controller Set Curve Type"], b.peek("Controller Set Curve Parameter 1"),
+                 b.peek("Controller Set Curve Parameter 2"))
         b.skip("Controller Set Curve Parameter 1")
         b.skip("Controller Set Curve Parameter 2")
-        if not (KNOB_FIRST <= src < KNOB_FIRST + 8 and PART_KNOB_FIRST <= dst < PART_KNOB_FIRST + 128):
-            add(section, DROPPED, b.label, "Controller Set Destination", "only Assignable Knobs driving Part knobs are converted", dst)
+        a_knob = KNOB_FIRST <= src < KNOB_FIRST + 8
+        if PART_KNOB_FIRST <= dst < PART_KNOB_FIRST + 128:  # the box's ratio, polarity and curve do nothing here (measured)
+            part, knob = divmod(dst - PART_KNOB_FIRST, 8)
+            if src == MOD_WHEEL or part >= len(file_parts) or knob + 1 not in _used_knobs(file_parts[part]):
+                add(section, CONVERTED, b.label, "box")  # moves nothing on the reference either
+            elif not a_knob:
+                add(section, DROPPED, b.label, "Controller Set Source", "not measured from this source into a Part's knob", src)
+            elif part not in parts or f"knob:{knob + 1}" not in parts[part][1]:
+                add(section, DROPPED, b.label, "Controller Set Destination",
+                    f"Part {part + 1} Assignable Knob {knob + 1} moves nothing converted (its boxes are unmapped or the Part is not converted): "
+                    "the link does nothing", dst)
+            else:
+                add(section, CONVERTED, b.label, "box")
+                t = target("control", 0.0, 1.0, control=parts[part][1][f"knob:{knob + 1}"])
+                if t not in driven.setdefault(src, []):
+                    driven[src].append(t)
             continue
-        part, knob = divmod(dst - PART_KNOB_FIRST, 8)
-        if part not in parts or f"knob:{knob + 1}" not in parts[part][1]:
-            add(section, DROPPED, b.label, "Controller Set Destination",
-                f"Part {part + 1} Assignable Knob {knob + 1} moves nothing converted (its boxes are off, unmapped or the Part is not converted): "
-                "the link does nothing", dst)
-            continue
-        if shape != (64, 0, 0, 0):
-            # stored Part knob values equal the common knob's whatever the box, so its law is unknown
-            add(section, DROPPED, b.label, "Controller Set Ratio", "only the default +64 unipolar linear box is converted (as the knob itself)", shape[0])
-            continue
-        add(section, CONVERTED, b.label, "box")
-        knobs.setdefault(src - KNOB_FIRST + 1, []).append(target("control", 0.0, 1.0, control=parts[part][1][f"knob:{knob + 1}"]))
+        why = fx_params.get(dst, "no Oscairn control target stands for this destination") if dst not in RETURNS else \
+            None if fx and fx[RETURNS[dst][0]] and fx[RETURNS[dst][0]][1] else f"the {RETURNS[dst][1]} is off or not built yet"
+        if isinstance(why, str):
+            add(section, DROPPED, b.label, "Controller Set Destination", why, dst)
+        elif not a_knob and src not in PHYSICAL:
+            add(section, DROPPED, b.label, "Controller Set Source", source_reason(src), src)
+        else:
+            points = curve_points(curve)
+            if points is None:
+                add(section, APPROXIMATED, b.label, "Controller Set Curve Type", "the curve is not measured: taken as linear", ":".join(map(str, curve)))
+            rest = ctrl.peek(f"Assignable Knob {src - KNOB_FIRST + 1} Value") / 1023 if a_knob else PHYSICAL[src][2]
+            if rest is None:
+                add(section, APPROXIMATED, b.label, "Controller Set Source", "its resting position is not known: taken as 0", src)
+            add(section, CONVERTED, b.label, "box")
+            if ratio:
+                system.setdefault(dst, []).append((src, rest or 0.0, ratio, bipolar, box_curve(curve) or float, points or LINEAR_POINTS, b.label))
+    _system_targets(section, c2, system, fx, fx_params, driven)
+    knobs = {src - KNOB_FIRST + 1 for src in driven if KNOB_FIRST <= src < KNOB_FIRST + 8}
     in_scenes = {}  # the scenes that memorize the links -> the knobs linked in each
     for i, s in enumerate(c["scenes"], 1):
         s1 = pfm.decode(s["s1"], "common.scene1")
@@ -629,25 +764,30 @@ def common(section, c, c1, parts, first_id, selected=0):
     mid_pos = sk.peek("Super Knob Mid Position")
     sk.skip("Super Knob Mid Position")
     # measured: with a Mid Position the knob runs left -> mid value over 0..Mid Position, then mid -> right (two lines)
-    bent = [n for n in linked if mid_pos and abs(sk.peek(f"Assignable Knob {n} Destination Mid Value") -
-                                                 (ends[n][0] + (ends[n][1] - ends[n][0]) * mid_pos / 1023) * 1023) > 4]
+    middle = {n: sk.peek(f"Assignable Knob {n} Destination Mid Value") / 1023 for n in range(1, 9)}
     for n in range(1, 9):
         sk.skip(f"Assignable Knob {n} Destination Mid Value")
+
+    def link(n):
+        (left, right), at = ends[n], mid_pos / 1023
+        if not mid_pos or abs(middle[n] - (left + (right - left) * at)) * 1023 <= 4:
+            return target("control", left, right, control=ids[f"knob:{n}"])
+        return target("control", 0.0, 1.0, control=ids[f"knob:{n}"], curve={"kind": "table", "points": [
+            left + (middle[n] - left) * x / at if x < at else middle[n] + (right - middle[n]) * (x - at) / (1 - at)
+            for x in (v / 127 for v in range(128))]})
     # The Super Knob is the first of the Performance's own controls: a device lays those on its free knobs in order
     # (no role or order field exists in the format), so a device with one free knob gets the Super Knob.
-    sk_id = first_id if linked else None
     out, assignments, ids = [], [], {}
-    for n in sorted(knobs):
-        ids[n] = first_id + len(out) + (1 if linked else 0)
-        out.append({"id": ids[n], "part": 0, "name": f"Assign {n}", "value": ctrl[f"Assignable Knob {n} Value"] / 1023,
-                    "targets": knobs[n]})
-        assignments.append({"control": f"knob:{n}", "kind": "control", "id": ids[n], "part": 0})
+    for src in sorted(driven, key=lambda src: (src < KNOB_FIRST or src >= KNOB_FIRST + 8, src)):  # the knobs first
+        n = src - KNOB_FIRST + 1
+        physical, name, value = (f"knob:{n}", f"Assign {n}", ctrl.peek(f"Assignable Knob {n} Value") / 1023) if n in knobs else PHYSICAL[src]
+        ids[physical] = first_id + len(out) + (1 if linked else 0)
+        out.append({"id": ids[physical], "part": 0, "name": name, "value": value or 0.0, "targets": driven[src]})
+        # a wheel, pedal or switch keeps its own function for every Part
+        assignments.append({"control": physical, "kind": "control", "id": ids[physical], "part": 0, **({} if n in knobs else {"passes": True})})
     if linked:
-        links = [{**target("control", *ends[n], control=ids[n]), "offIn": [i for i, on in in_scenes.items() if n not in on]} for n in linked]
-        if bent:
-            add(section, APPROXIMATED, "common.superknob", "Super Knob Mid Position",
-                f"a target has one straight range: the mid value of knob(s) {', '.join(map(str, bent))} is left out", mid_pos)
-        out.insert(0, {"id": sk_id, "part": 0, "name": "Super Knob", "value": sk["Super Knob Value"] / 1023, "targets": links})
+        links = [{**link(n), "offIn": [i for i, on in in_scenes.items() if n not in on]} for n in linked]
+        out.insert(0, {"id": first_id, "part": 0, "name": "Super Knob", "value": sk["Super Knob Value"] / 1023, "targets": links})
     for n in range(1, 9):
         ctrl.skip(f"Assignable Knob {n} Value")
     return out, assignments, ctrl, sk

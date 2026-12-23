@@ -360,6 +360,24 @@ class InThePart(unittest.TestCase):
                 for v in ranges[n]:
                     fn([ranges.get(i, (0, 0))[0] if i != n else v for i in range(1, 25)][:18 if t == effects.ROTARY_SPEAKER_2 else max(16, *read)])
 
+    def test_every_boxed_parameter_has_its_range(self):
+        for t, ranges in {**effects.RAW_RANGES, **effects.REVERB_RAW_RANGES}.items():
+            raw = [ranges.get(n, (0, 0))[1] for n in range(1, 25)]
+            for n, found in effects._type_boxes(t, raw, ranges, "x", True, effects.TYPE_MODELS).items():
+                for _, pid, lo, hi, _, law, stored, span in found if not isinstance(found, str) else ():
+                    self.assertEqual((stored, span), (raw[n - 1], ranges[n]))
+                    for v in span:
+                        self.assertTrue(lo - 0.02 * (hi - lo) <= law(v) <= hi + 0.02 * (hi - lo), (effects.type_name(t), n, v, law(v), lo, hi))
+
+    def test_a_box_on_the_rotary_balance_moves_both_levels(self):
+        raw = [40, 50, 80, 90, 60, 60, 64, 64, 64, 0, 20, 64, 40, 64, 30, 0]
+        found = effects._type_boxes(effects.ROTARY_SPEAKER_1, raw, (5, 8, 9, 11), "Insertion A", True, effects.TYPE_MODELS)
+        self.assertEqual({n: [s[1] for s in f] for n, f in found.items() if n != 11}, {5: [11, 12], 8: [14, 15], 9: [3, 4]})
+        self.assertIn("has no parameter for it", found[11])
+        horn, drum = found[9]
+        for v in (1, 64, 127):
+            self.assertEqual((horn[5](v), drum[5](v)), effects._rotary_balance(v))
+
     def test_a_box_on_the_eqs_output_level_is_the_measured_one(self):
         # measured, the level of the same Output Level: stored 180 (0 dB) under a knob box at the top, and at the middle
         for ratio, bipolar, knob, want in ((16, False, 1023, 240), (-16, False, 1023, 120), (16, False, 512, 210), (16, True, 0, 150)):
@@ -383,10 +401,11 @@ class InThePart(unittest.TestCase):
         (w,), (k,) = ts["Mod Wheel"], ts["Assign 1"]
         self.assertEqual((w["param"], k["param"]), (263, 263))
         self.assertEqual(w["base"], k["base"])
-        self.assertEqual(((w["start"], w["end"]), (k["start"], k["end"])), ((0.5, 1.5), (0.5, 0.0)))
-        total = lambda x, y: min(1, max(0, w["base"] + (w["end"] - 0.5) * x + (k["end"] - 0.5) * y))  # noqa: E731
-        self.assertEqual((total(1, 0), total(0, 1)), (1, 0))
-        self.assertAlmostEqual(total(1, 1), min(1, w["base"] + 0.5))
+        # whole raw steps: 128 and 64 of the parameter's 0-127
+        moved = lambda t, x: (t["start"] + (t["end"] - t["start"]) * controls.table_at(t["curve"]["points"], x) - 0.5) * 127  # noqa: E731
+        for x, up, down in ((0, 0, 0), (64 / 127, 64, -32), (1, 128, -64)):
+            self.assertAlmostEqual(moved(w, x), up)
+            self.assertAlmostEqual(moved(k, x), down)
 
     def test_unbuilt_types_bus_effects_and_unconvertible_sources_stay_dropped(self):
         # an effect type not built, a system effect's parameter, a motion sequence lane and an envelope follower
@@ -2742,7 +2761,20 @@ class FiltersAndWahsFrom070(unittest.TestCase):
         for t, (raw, *_, values, name) in self.CASES.items():
             moved = [effects.plugin_param(t, n, raw)[0] for n in effects.RAW_RANGES[t] if n != lacks.get(t)]
             self.assertEqual(sorted(moved), list(range(len(values))))  # each parameter moves its own
-            if t in lacks:
+            if t in self.SWITCH:  # its switch, off: flat; the box turns it on: each parameter as stored
+                off, on = (raw[:lacks[t] - 1] + [v] + raw[lacks[t]:] for v in (0, 1))
+                rep, doc, _, _ = self.convert(self.insertion(t, off, box=lacks[t]))
+                targets = {x["param"] & 255: x for c in doc["controls"] for x in c["targets"]}
+                flat, want = effects.BUILT[t][3](off)[0], effects.BUILT[t][3](on)[0]
+                self.assertEqual(set(targets), {i for i, (a, b) in enumerate(zip(flat, want)) if a != b})
+                for i, x in targets.items():
+                    lo, hi, _ = effects.PARAMS[effects.EQ][x["param"]]
+                    for q, v in ((0, flat[i]), (1, want[i])):  # a mute, 0 or 1 itself, is a relative target that a stepped one rounds
+                        at = x["start"] + (x["end"] - x["start"]) * controls.table_at(x["curve"]["points"], q)
+                        at = math.floor(x["base"] + at - 0.5 + 0.5) if x["relative"] else at
+                        self.assertAlmostEqual(lo + (hi - lo) * at, v)
+                self.assertFalse([i for i in rep.parts[0]["items"] if "ctrlbox" in i["block"]])
+            elif t in lacks:
                 rep, _, _, _ = self.convert(self.insertion(t, raw, box=lacks[t]))
                 self.assertIn(f"Insertion Effect A Parameter {lacks[t]}: the {name} plugin has no parameter for it",
                               [i["note"] for i in rep.parts[0]["items"]])

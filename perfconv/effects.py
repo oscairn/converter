@@ -1253,12 +1253,19 @@ VCM_PARAM_SPAN = {1: (0, 127), 2: (0, 127), 3: (0, 2), 4: (0, 127), 5: (0, 127),
 
 
 def box_offsets(span, ratio, bipolar, points):
-    """What a box adds to an effect parameter's or a send's raw value at each of its source points (fractions of the source): N x ratio / 64
+    """boxes_offsets of one box."""
+    return boxes_offsets(span, [(ratio, bipolar, points)])
+
+
+def boxes_offsets(span, boxes):
+    """What the boxes of one source (ratio, bipolar, points) add to an effect parameter's or a send's raw value at each of its source points (fractions of the source): N x ratio / 64
     of the source (less a half when bipolar), truncated toward zero, N the number of values in `span` (least, greatest). Measured on the
     VCM Rotary at ratios +127, +64, +63, +60, +32, -48 and -64, and bipolar +64 (oscairn/effects data/measurements/vcm-rotary-gaps), and on
-    a Part's Reverb Send at +8, +16, +32, +64, -16 and bipolar +16."""
-    swing = (span[1] - span[0] + 1) * (128 if ratio == 127 else ratio) / 64
-    offsets = [swing * ((q - 0.5) if bipolar else q) for q in points]
+    a Part's Reverb Send at +8, +16, +32, +64, -16 and bipolar +16; common boxes on Reverb, Variation and Master Effect parameters and the
+    returns follow it too (data/measurements/common-boxes-2026-12-23)."""
+    n = span[1] - span[0] + 1
+    offsets = [sum(n * (128 if ratio == 127 else ratio) / 64 * ((q - 0.5) if bipolar else q) for (ratio, bipolar, _), q in zip(boxes, at))
+               for at in zip(*(points for _, _, points in boxes))]
     return [math.trunc(y + math.copysign(1e-9, y)) for y in offsets]
 
 
@@ -2706,6 +2713,8 @@ _DAMP = (0.1, 1.0, False)
 _RAW = (0.0, 127.0, True)
 _EQ3 = ((32.0, 2000.0, False), (-12.0, 12.0, False), (500.0, 16000.0, False), (-12.0, 12.0, False), (100.0, 10000.0, False),
         (-12.0, 12.0, False), (0.1, 12.0, False))
+_ROOM = ((0.3, 30.0, False), _TEN, _MS, _HPF, _LPF, _MS, (0.0, 4.0, True), _BAL, _DAMP, _BAL, _BAL)
+_UNIT = (0.0, 1.0, False)
 _PHASER = ((0.1, 10.0, False), _RAW, _RAW, _RAW)
 _WAH = (_RAW, _RAW, (-12.0, 12.0, False), (0.0, 1.0, True), (0.0, 3.0, True), (0.0, 40.0, False), (-20.0, 10.0, False))
 _BURST = ((0.0, 1.0, True), (0.1, 20.0, False), _TEN, _MS, _BAL, _HPF, _LPF, _TEN, (0.0, 3.0, True), _DAMP, _BAL)
@@ -2802,10 +2811,18 @@ for _plugin, _set, _ranges in (
                                   (0.0, 2.0, True), _SWITCH, _WHOLE, _WHOLE, _WHOLE, (0.0, 2.0, True), (14.1, 21100.0, False),
                                   (0.0, 12.7, False), _BAL, (-19.5, 12.0, False))),
         (DELAY, VINYL_BREAK_SET, (_SWITCH, (0.0, 4.0, True), (-30.0, 30.0, False), _BAL, (-19.5, 12.0, False))),
-        # of the reverbs, those with an insertion use: only insertion parameters take boxes
-        (REVERB, ROOM_SET, ((0.3, 30.0, False), _TEN, _MS, _HPF, _LPF, _MS, (0.0, 4.0, True), _BAL, _DAMP, _BAL, _BAL)),
+        (REVERB, ROOM_SET, _ROOM),
         (REVERB, GATED_SET, _BURST), (REVERB, REVERSE_SET, _BURST), (REVERB, EARLY_SET, ((0.0, 5.0, True), *_BURST[1:])),
-        (REVERB, DAMPER_SET, ((0.0, 127.0, False), _BAL))):
+        (REVERB, DAMPER_SET, ((0.0, 127.0, False), _BAL)),
+        # and those of the Reverb block, which common boxes reach
+        *((REVERB, _hd, ((0.3, 30.0, False), (0.0, 2.0 if _hd == HD_PLATE else 4.0, True), _MS, (1000.0, 20000.0, False), _UNIT, (22.0, 1000.0, False),
+                         (-12.0, 12.0, False), (500.0, 18000.0, False), (-12.0, 12.0, False))) for _hd in (HD_HALL, HD_ROOM, HD_PLATE)),
+        (REVERB, REV_X_ROOM_SET, ((0.3, 10.0, False), _TEN, _MS, _HPF, _LPF, (0.0, 31.0, True), _DAMP, (0.1, 1.4, False), (0.0, 63.0, True))),
+        (REVERB, R3_PLATE_SET, _ROOM), (REVERB, SPACE_SET, (*_ROOM, *((0.5, 30.2, False),) * 3, (0.0, 30.0, True), _SWITCH)),
+        (REVERB, SHIMMER_SET, ((-60.5, 0.0, False), (0.0, 0.99, False), (-24.0, 24.0, True), (-100.0, 100.0, True), (-24.0, 24.0, True),
+                               (-100.0, 100.0, True), _UNIT, _UNIT, _UNIT, _BAL, (500.0, 20000.0, False), (20.0, 2000.0, False),
+                               (0.0, 500.0, False), (0.1, 101.0, False), (0.1, 500.0, False), _UNIT, _TEN, _UNIT, _UNIT, _UNIT, _UNIT,
+                               (0.01, 5470.0, False), (0.0, 6.0, True), _SWITCH))):
     PARAMS[_plugin].update({_set << 8 | _i: _r for _i, _r in enumerate(_ranges)})
 PARAMS[REVERB][HALL_B << 8 | 10] = _BAL  # SPX Hall's Feedback, from 0.6.0 as well
 _PROBES = (*range(128), 1000, 16383)  # every 7-bit value (the option values too) and the delay times
@@ -2813,11 +2830,17 @@ _PROBES = (*range(128), 1000, 16383)  # every 7-bit value (the option values too
 
 def plugin_param(t, n, raw, type_models=()):
     """(plugin parameter index, its values) Parameter n (1-based) of built type t moves, by the type's own mapping:
-    the one value that changes as Parameter n does; None when none or several do."""
+    the one value that changes as Parameter n does; None when none or several do (plugin_params has them all)."""
+    moved, values = plugin_params(t, n, raw, type_models)
+    return (moved[0], values) if len(moved) == 1 else None
+
+
+def plugin_params(t, n, raw, type_models=()):
+    """(the plugin parameter indices Parameter n (1-based) of built type t moves, the type's values)."""
     _, _, read, fn = built(t, type_models)
-    if n not in read:
-        return None
     values = fn(raw)[0]
+    if n not in read:
+        return [], values
     moved = set()
     for v in _PROBES + (raw[n - 1] - 1, raw[n - 1] + 1):
         r = list(raw)
@@ -2826,7 +2849,7 @@ def plugin_param(t, n, raw, type_models=()):
             moved |= {i for i, (a, b) in enumerate(zip(values, fn(r)[0])) if a != b}
         except (KeyError, IndexError, ValueError, ArithmeticError):  # a value the type cannot take
             pass
-    return (moved.pop(), values) if len(moved) == 1 else None
+    return sorted(moved), values
 
 
 # org.oscairn.rotary parameter ranges (min, max, stepped) matching plugin/src/rotary.rs
@@ -2838,8 +2861,10 @@ ROTARY_PARAM_RANGES = {
     19: (0.0, 1.0, False), 20: (-60.0, 12.0, False), 21: (0.0, 1.0, False), 24: (0.0, 1.0, True),
     25: (0.0, 1.0, True), 26: (-120.0, 0.0, False),
 }
-RS1_ROTARY_BOX = {1: 9, 2: 5, 3: 10, 4: 6, 15: 17, 16: 24}
-RS2_ROTARY_BOX = {1: 24, 2: 21, 3: 18, 5: 20, 6: 17, 11: 7, 12: 8, 13: 9, 14: 5, 15: 10, 16: 6, 17: 11, 18: 12}
+# Parameter number -> the plugin parameters it moves (the ramps and depths of both rotors, and the balance as the two levels)
+RS1_ROTARY_BOX = {1: (9,), 2: (5,), 3: (10,), 4: (6,), 5: (11, 12), 6: (7, 8), 7: (14, 15), 8: (14, 15), 9: (3, 4), 15: (17,), 16: (24,)}
+RS2_ROTARY_BOX = {1: (24,), 2: (21,), 3: (18,), 4: (3, 4), 5: (20,), 6: (17,), 7: (20,), 8: (14, 15), 11: (7,), 12: (8,), 13: (9,), 14: (5,),
+                  15: (10,), 16: (6,), 17: (11,), 18: (12,)}
 
 
 # The insertion types' parameters: number -> (least, greatest) raw value, as documented (the Effect Parameter List). A box's reach is their count.
@@ -2951,55 +2976,99 @@ RAW_RANGES = {
     **{t: {**_BEAT_REPEAT_RAW, 2: (0, len(lengths) - 1)} for t, lengths in BEAT_REPEAT_LENGTHS.items()},
     REVERB_01_02: {**_TANK, 15: _WET}, REVERB_01_30: _TANK, SPX_ROOM: {**_TANK, 15: _WET}, GATED_REVERB: _BURST_RAW,
     REVERSE_REVERB: _BURST_RAW, DAMPER_RESONANCE: {10: _WET, 16: _FULL}}
+# The Reverb block's own types, which common boxes reach
+_HD_RAW = {1: (0, 69), 2: (0, 4), 3: _FULL, 4: (34, 60), 6: (0, 10), 13: (1, 34), 14: (52, 76), 15: (28, 59), 16: (52, 76)}
+_REV_X_RAW = {1: (0, 69), 2: (0, 10), 3: _FULL, 4: (0, 52), 5: (34, 60), 6: (0, 31), 7: (1, 10), 8: (1, 14), 9: (0, 63)}
+_ROOM_RAW = {1: (0, 69), 2: (0, 10), 3: _FULL, 4: (0, 52), 5: (34, 60), 11: _FULL, 12: (0, 4), 13: _WET, 14: (1, 10), 15: _WET}
+REVERB_RAW_RANGES = {
+    REV_X_HALL: _REV_X_RAW, REV_X_ROOM: _REV_X_RAW, REVERB_01_03: _HD_RAW, REVERB_01_13: _HD_RAW, REVERB_01_21: {**_HD_RAW, 2: (0, 2)},
+    REVERB_01_01: _ROOM_RAW, R3_ROOM: _ROOM_RAW, R3_PLATE: _ROOM_RAW,
+    SPACE_SIMULATOR: {**_ROOM_RAW, 6: (0, 104), 7: (0, 104), 8: (0, 104), 9: (0, 30), 16: (0, 1)},
+    SHIMMER_REVERB: {1: (0, 536), 2: (0, 990), 3: (0, 48), 4: (0, 200), 5: (0, 48), 6: (0, 200), 7: (0, 1000), 8: (0, 1000), 9: (0, 1000),
+                     11: (120, 248), 12: (8, 168), 13: (0, 1000), 14: (0, 280), 15: (0, 965), 16: (100, 1000), 17: (0, 10), 18: (0, 1000),
+                     19: (0, 1000), 20: (100, 1000), 21: (0, 1000), 22: (4, 1023), 23: (0, 6), 24: (0, 1)}}
 # Slots the Data List prints as "-": a box on one moves nothing on the reference either (measured on SPX Hall 7 and 8 and VCM EQ 501 16,
 # oscairn/effects#24)
 UNUSED_SLOTS = {REVERB_01_02: range(6, 10), VCM_EQ_501: (15, 16)}
 
 
+def _type_boxes(t, raw, numbers, label, rotary_ab=False, type_models=()):
+    """{n: [(effect name `label`, parameter ID, min, max, stepped, raw value -> the parameter's, stored raw value, its raw range)] or the
+    reason a box on it is not converted} for Parameters `numbers` of a built type with the stored values `raw`: the plugin parameters each
+    moves (several: the balance of a rotary, a switch that flattens the whole effect)."""
+    rotary_fn, rotary_box = {ROTARY_SPEAKER_1: (rotary_speaker_1, RS1_ROTARY_BOX), ROTARY_SPEAKER_2: (rotary_speaker_2, RS2_ROTARY_BOX)}.get(
+        t, (None, None)) if rotary_ab else (None, None)
+    ranges = RAW_RANGES.get(t) or REVERB_RAW_RANGES.get(t, {})
+
+    def law(fn, n, index):  # Parameter n's raw value -> the plugin parameter's
+        return lambda x: fn(raw[:n - 1] + [x] + raw[n:])[0][index]
+    out = {}
+    for n in numbers:
+        if t == AMP_CHAIN and t not in type_models and n in AMP_OPTIONS:
+            out[n] = f"amp chain: the plugin builds only some {AMP_OPTIONS[n][0]} values"
+            continue
+        if rotary_fn:
+            moved = [(pid, ROTARY_PARAM_RANGES[pid], law(rotary_fn, n, pid)) for pid in rotary_box.get(n, ())]
+        elif n in ranges:
+            plugin, mode, _, fn = built(t, type_models)
+            moved = [(mode << 8 | i, PARAMS[plugin][mode << 8 | i], law(fn, n, i)) for i in plugin_params(t, n, raw, type_models)[0]]
+        else:
+            moved = []
+        out[n] = [(label, pid, *limits, fn, raw[n - 1], ranges[n]) for pid, limits, fn in moved] or (
+            "unused by this type, so the box moves nothing" if n in UNUSED_SLOTS.get(t, ()) else
+            f"the {display_name(t)} plugin has no parameter for it")
+    return out
+
+
 def box_params(p, p1, vcm=False, rotary_ab=False, type_models=()):
-    """{controller box destination 1-48 (Insertion A and B Parameter 1-24): (effect name, parameter ID, min, max, stepped,
-    raw value -> the parameter's, stored raw value, its raw range) or the reason a box on it is not converted}: the plugin parameter each
-    insertion parameter maps to; only the destinations the Part's active boxes have."""
+    """{controller box destination 1-48 (Insertion A and B Parameter 1-24): _type_boxes' value}; only the destinations the Part's
+    active boxes have."""
     boxed = {b["Controller Set Destination"] for b in (pfm.decode(raw, "part.ctrlbox") for raw in p["ctrlbox"])
              if b["Controller Set Switch"]}
     out = {}
     for i, letter in enumerate("AB"):
+        first, prefix = INS_PARAM_FIRST[i], f"Insertion-{letter}"
+        numbers = [n for n in range(1, 25) if first + n - 1 in boxed]
         v = pfm.decode(p["ins"][i], f"part.ins.{i}")
-        t, prefix = v[f"Insertion-{letter} Type"], f"Insertion-{letter}"
+        t = v[f"{prefix} Type"]
         why = (f"Insertion {letter} is off" if not t or not p1.peek(f"Insertion FX {letter} Switch") else
                "Part 1's Insertion B plays the VCM Rotary, not its own type" if vcm and letter == "B" else
-               f"type {type_name(t)} is not built in the effects plugins yet" if not is_built(t, rotary_ab, type_models) else
-               amp_chain_unbuilt(prefix, v.__getitem__) if t == AMP_CHAIN and t not in type_models else None)
-        nmax = 18 if (rotary_ab and t == ROTARY_SPEAKER_2) else 16 if why else max(16, *built(t, type_models)[2])
-        raw = None if why else [v[f"{prefix} Parameter {n}"] for n in range(1, nmax + 1)]
-        rotary_fn = {ROTARY_SPEAKER_1: rotary_speaker_1, ROTARY_SPEAKER_2: rotary_speaker_2}.get(t) if not why and rotary_ab else None
+               _box_blocker(t, prefix, v, rotary_ab, type_models))
+        found = {n: why for n in numbers} if why else _type_boxes(t, _raws(v, prefix), numbers, f"Insertion {letter}", rotary_ab, type_models)
+        out.update({first + n - 1: x for n, x in found.items()})
+    return out
 
-        def law(fn, n, index, raw=raw):  # Parameter n's raw value -> the plugin parameter's
-            return lambda x: fn(raw[:n - 1] + [x] + raw[n:])[0][index]
-        for n in range(1, 25):
-            if INS_PARAM_FIRST[i] + n - 1 not in boxed:
-                continue
-            if not why and t == AMP_CHAIN and t not in type_models and n in AMP_OPTIONS:
-                out[INS_PARAM_FIRST[i] + n - 1] = f"amp chain: the plugin builds only some {AMP_OPTIONS[n][0]} values"
-                continue
-            if rotary_fn:
-                pid = (RS1_ROTARY_BOX if t == ROTARY_SPEAKER_1 else RS2_ROTARY_BOX).get(n)
-                if pid is None:
-                    out[INS_PARAM_FIRST[i] + n - 1] = f"the {display_name(t)} plugin has no parameter for it"
-                else:
-                    out[INS_PARAM_FIRST[i] + n - 1] = (f"Insertion {letter}", pid, *ROTARY_PARAM_RANGES[pid], law(rotary_fn, n, pid),
-                                                    raw[n - 1], RAW_RANGES[t][n])
-                continue
-            found = None if why or n not in RAW_RANGES.get(t, {}) else plugin_param(t, n, raw, type_models)
-            if found is None:
-                out[INS_PARAM_FIRST[i] + n - 1] = why or ("unused by this type, so the box moves nothing" if n in UNUSED_SLOTS.get(t, ()) else
-                                                          f"the {display_name(t)} plugin has no parameter for it")
-                continue
-            index, _ = found
-            plugin, mode, _, fn = built(t, type_models)
-            pid = mode << 8 | index
-            out[INS_PARAM_FIRST[i] + n - 1] = (f"Insertion {letter}", pid, *PARAMS[plugin][pid], law(fn, n, index), raw[n - 1],
-                                                RAW_RANGES[t][n])
+
+def _raws(v, prefix):
+    return [v[f"{prefix} Parameter {n}"] for n in range(1, 25)]
+
+
+def _box_blocker(t, prefix, v, rotary_ab, type_models):
+    """Why no box on a type's parameters is converted, or None."""
+    return (f"type {type_name(t)} is not built in the effects plugins yet" if not is_built(t, rotary_ab, type_models) else
+            amp_chain_unbuilt(prefix, v.__getitem__) if t == AMP_CHAIN and t not in type_models else None)
+
+
+# The first common box destination of each system effect's Parameter 1-24, its block, its name there and its node's
+SYSTEM_BOXES = ((151, "reverb", "Reverb", "Reverb"), (175, "variation", "Variation", "Variation"), (199, "mfx", "Master Effect", "Master Effect"))
+
+
+def system_box_params(c, c1, fx, rotary_ab=False, type_models=()):
+    """{common box destination 151-222: _type_boxes' value}, only the destinations the Performance's active boxes have. `fx`: `common`'s
+    effects, or None without them."""
+    numbers = {b["Controller Set Destination"] for b in (pfm.decode(raw, "common.ctrlbox") for raw in c["ctrlbox"]) if b["Controller Set Switch"]}
+    out = {}
+    for first, key, prefix, label in SYSTEM_BOXES:
+        ns = [d - first + 1 for d in numbers if first <= d < first + 24]
+        if not ns:
+            continue
+        v = pfm.decode(c[key], "common." + key)
+        t = v[f"{prefix} Type"]
+        why = ("system effects were not converted" if not fx else f"the {prefix} is off" if not t or not c1[f"{prefix} Switch"] else
+               _box_blocker(t, prefix, v, rotary_ab, type_models) or
+               (None if (fx[key] if key == "mfx" else fx[key][1]) else f"the {prefix} was not converted"))
+        found = {n: why for n in ns} if why else _type_boxes(t, _raws(v, prefix), ns, label, rotary_ab, type_models)
+        out.update({first + n - 1: x for n, x in found.items()})
     return out
 
 
