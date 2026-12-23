@@ -2298,6 +2298,160 @@ class ControlFilterTechModulationAndDistortionDelay(unittest.TestCase):
                 self.assertEqual(self.said(t, change), [f"Insertion-A Parameter {param}"] if param else [])
 
 
+class TypesFrom061(unittest.TestCase):
+    """Tempo Phaser, Dynamic Phaser and Flanger, GS1 Ensemble & Tremolo and Control Delay: effects >= 0.6.1 (oscairn/effects#85)."""
+
+    insertion, bus = TypesWithoutAMode.insertion, TypesWithoutAMode.bus
+    CHORUS_ITEM, DELAY_ITEM = "org.oscairn.effects.chorus-model", "org.oscairn.effects.delay-model"
+    # type: (raw, plugin, parameter set, Type, item type, model, model hash, values, node name)
+    CASES = {
+        effects.TEMPO_PHASER: ([21, 111, 74, 97, 0, 24, 66, 46, 70, 37, 5, 1, 0, 0, 0, 0], effects.CHORUS, 16, 4, CHORUS_ITEM,
+                               "org.oscairn.chorus.yamaha-tempo-phaser", "90a8d0294592ebd61b60c8b498cdb6d44d8ff07863a7e1b62f640099c1adfc0f",
+                               [21, 111, 74, 33, 5, 1, 315, 2, 4000, 6, -27], "Tempo Phaser"),
+        effects.DYNAMIC_PHASER: ([81, 16, 107, 37, 61, 24, 1, 98, 0, 88, 4, 79, 28, 60, 46, 67], effects.CHORUS, 17, 4, CHORUS_ITEM,
+                                 "org.oscairn.chorus.yamaha-dynamic-phaser", "2b4cdefe59c0594de78f4e281db35d1b788e12d74231e03ba1e4551335a27de0",
+                                 [81, 16, 43, 700 / 11, 304, 24, 1, 98, 4, 0.2, 500, -4, 4000, 3, 24], "Dynamic Phaser"),
+        effects.DYNAMIC_FLANGER: ([95, 104, 4, 9, 60, 8, 1, 15, 108, 40, 0, 60, 15, 69, 48, 61], effects.CHORUS, 17, 3, CHORUS_ITEM,
+                                  "org.oscairn.chorus.yamaha-dynamic-flanger", "44d0fde4c7eb96fbb087e74a9fbe989fff0c5c0ba1cfcd79bfe38137e0e9e782",
+                                  [95, 108, -60, 140 / 11, 282, 8, 1, 15, 6, 14.4, 110, 5, 5000, -3, -24], "Dynamic Flanger"),
+        effects.GS1_ENSEMBLE: ([164, 64, 60, 15, 56, 1, 0, 73, 16, 0, 0, 0, 0, 0, 0, 0], effects.CHORUS, 18, 10, CHORUS_ITEM,
+                               "org.oscairn.chorus.yamaha-gs1-ensemble-tremolo", "ce94952d95a7fce7ab34ae3698eca614477f3aba9525f3f137ca76245aa5012f",
+                               [164, 6.4, 60, 15, 56, 1, 0, 73, 1.6], "GS1 Ensemble & Tremolo"),
+        effects.CONTROL_DELAY: ([1858, 27, 80, 6, 0, 22, 57, 46, 52, 14, 0, 0, 0, 0, 0, 0], effects.DELAY, 8, 5, DELAY_ITEM,
+                                "org.oscairn.delay.yamaha-control-delay", "e1a752d21fdec353020ecbeb05f5b4b1f00ffa887155be2b0b18b3dacb866492",
+                                [185.8, 27, 16, 0.6, -50, 250, -7, 4000, -12], "Control Delay"),
+    }
+
+    def convert(self, perf, version="0.6.1"):
+        return TypesWithoutAMode.convert(self, perf, version)
+
+    def node(self, doc, role="insertion-a"):
+        return next((n for n in doc["nodes"] if n.get("role") == role), None)
+
+    def said(self, t, change={}, **kwargs):
+        """{parameter: note} of what is reported on an insertion of type `t`, its raw values changed by {number: value}."""
+        raw = [change.get(n, v) for n, v in enumerate(self.CASES[t][0], 1)]
+        return {i["param"]: i["note"] for i in self.convert(self.insertion(t, raw, **kwargs))[0].parts[0]["items"]
+                if i["block"].startswith("part.ins") or "Side Chain" in i["param"]}
+
+    def assertValues(self, params, pset, type_, values):
+        self.assertEqual(set(params), {2, *(pset << 8 | i for i in range(len(values)))})  # the Type, no legacy Mode (1)
+        self.assertEqual(params[2], type_)
+        for i, v in enumerate(values):
+            self.assertAlmostEqual(params[pset << 8 | i], v, places=4, msg=f"parameter {pset << 8 | i}")
+
+    def test_type_numbers(self):
+        self.assertEqual([effects.type_name(t) for t in self.CASES], ["05 20", "05 30", "04 30", "03 50", "02 30"])
+        self.assertEqual(set(self.CASES), set(effects.TYPES_061))
+
+    def test_each_insertion_is_its_type_and_model_at_061(self):
+        for t, (raw, plugin, pset, type_, item_type, model, sha, values, name) in self.CASES.items():
+            for version in ("0.6.1", "0.6.2", "0.10.0"):
+                with self.subTest(name, version=version):
+                    _, doc, states, sounds = self.convert(self.insertion(t, raw), version)
+                    node = self.node(doc)
+                    self.assertEqual((node["plugin"]["id"], node["name"]), (plugin, name))
+                    state = states[node["key"]].state
+                    self.assertValues(oscs(state)[1], pset, type_, values)
+                    self.assertEqual(effects.decode_mode_model_body(effects.decode_oscs_body(state)), (type_, model, sha))
+                    item = {"type": item_type, "id": model, "sha256": sha}
+                    self.assertEqual(node["itemChoices"], [{"picker": "model", "value": type_, **item}])
+                    self.assertEqual(node["assets"], [oscairn.model_asset(item_type, model, sha)])
+                    self.assertIn(item, doc["dependencies"]["items"])
+                    self.assertEqual(sounds[0][0]["dependencies"]["items"], [item])
+            self.assertEqual(self.said(t), {})
+
+    def test_before_061_they_stay_not_built(self):
+        for t, (raw, *_, model, _, _, name) in self.CASES.items():
+            for version in (None, "0.4.5", "0.5.2", "0.6", "0.6.0"):
+                for perf in (self.insertion(t, raw, box=1), self.bus("Variation", t, raw), self.bus("Master Effect", t, raw)):
+                    with self.subTest(name, version=version):
+                        rep, doc, _, _ = self.convert(perf, version)
+                        self.assertNotIn(name, [n["name"] for n in doc["nodes"]])
+                        self.assertNotIn(model, [i["id"] for i in doc["dependencies"].get("items", [])])
+                        self.assertFalse([c for c in doc["controls"] if c["targets"]])
+                        self.assertTrue(any(i["note"].startswith(f"type {effects.type_name(t)} is not built in the effects plugins yet")
+                                            for i in rep.items + rep.parts[0]["items"]))
+
+    def test_the_gate_leaves_the_060_types_as_they_were(self):
+        self.assertEqual(effects.type_models_enabled("0.6.0"), set(effects.TYPE_MODELS) - set(effects.TYPES_061))
+        self.assertEqual(effects.type_models_enabled("0.6.1"), set(effects.TYPE_MODELS))
+        for version in (None, "0.5.9"):
+            self.assertFalse(effects.type_models_enabled(version))
+
+    def test_a_061_package_beside_an_older_plugin_does_not_open_them(self):
+        for t, (raw, plugin, *_) in self.CASES.items():
+            class Mixed(performance.Plugins):
+                def package_version(self, plugin_id, old=plugin):
+                    return "0.6.0" if plugin_id == old else "0.6.1"
+            _, (doc, _), _, _ = performance.convert(pfm.write(self.insertion(t, raw)), "x.pfm", Waves(None, None, []), Mixed(), None, None)
+            self.assertIsNone(self.node(doc))
+
+    def test_law_ends(self):
+        for t, (_, plugin, pset, *_, values, _) in self.CASES.items():
+            other = {effects.DYNAMIC_PHASER: 9, effects.DYNAMIC_FLANGER: 8}.get(t)  # the set's parameter the type does not have
+            for end in (0, 1):  # the printed ends are the plugin's, and none is clamped
+                got, out = effects.BUILT[t][3]([effects.RAW_RANGES[t].get(n, (0, 0))[end] for n in range(1, 17)])
+                self.assertEqual((len(got), out), (len(values), []))
+                for i, v in enumerate(got):
+                    if i != other:
+                        self.assertAlmostEqual(v, effects.PARAMS[plugin][pset << 8 | i][end], msg=f"{effects.type_name(t)} {i}")
+
+    def test_attack_and_release_tables(self):
+        self.assertEqual([round(effects.dyna_attack_ms(v), 2) for v in (0, 1, 4, 5, 8, 13, 57, 126, 127)], [0.3, 0.91, 3.64, 5.45, 10.91, 20, 100, 225.45, 227])
+        self.assertEqual((len(effects.DYNA_RELEASE_MS), list(effects.DYNA_RELEASE_MS)), (128, sorted(set(effects.DYNA_RELEASE_MS))))
+        self.assertEqual([effects.DYNA_RELEASE_MS[v] for v in (14, 15, 56, 104)], [8.6, 13, 195, 1238])
+
+    def test_boxes_move_the_insertions(self):
+        # Assignable Knob 1 at the top, +32: half the parameter's values
+        for t, n, pid, want in ((effects.TEMPO_PHASER, 10, 4106, 36), (effects.DYNAMIC_PHASER, 2, 4353, 80), (effects.DYNAMIC_FLANGER, 1, 4352, 127),
+                                (effects.DYNAMIC_FLANGER, 2, 4361, 50), (effects.GS1_ENSEMBLE, 2, 4609, 16.4), (effects.GS1_ENSEMBLE, 5, 4612, 100),
+                                (effects.CONTROL_DELAY, 1, 2048, 928.8), (effects.CONTROL_DELAY, 10, 2052, 13)):
+            with self.subTest(t=effects.type_name(t), n=n):
+                _, doc, states, _ = self.convert(self.insertion(t, self.CASES[t][0], box=n, knob=1023))
+                (target,) = [c for c in doc["controls"] if c["name"] == "Assign 1"][0]["targets"]
+                self.assertEqual(target["param"], pid)
+                self.assertAlmostEqual(oscs(states[target["node"]].state)[1][pid], want, places=3)
+        lacks = {effects.TEMPO_PHASER: (5,), effects.DYNAMIC_PHASER: (12,), effects.DYNAMIC_FLANGER: (12,), effects.CONTROL_DELAY: (11,)}
+        for t, (raw, *_, values, name) in self.CASES.items():
+            moved = [effects.plugin_param(t, n, raw)[0] for n in effects.RAW_RANGES[t] if n not in lacks.get(t, ())]
+            other = {effects.DYNAMIC_PHASER: 9, effects.DYNAMIC_FLANGER: 8}.get(t)
+            self.assertEqual(sorted(moved), [i for i in range(len(values)) if i != other])  # each parameter moves its own
+            for n in lacks.get(t, ()):
+                rep, _, _, _ = self.convert(self.insertion(t, raw, box=n))
+                self.assertIn(f"Insertion Effect A Parameter {n}: the {name} plugin has no parameter for it", [i["note"] for i in rep.parts[0]["items"]])
+
+    def test_variation_and_master_effect(self):
+        for t, (raw, _, pset, type_, _, model, _, values, name) in self.CASES.items():
+            with self.subTest(name):
+                stored, want = raw, values
+                if t != effects.GS1_ENSEMBLE:  # its mix is no Dry/Wet Balance; the others' is stored 0 there, and plays wet only
+                    mix = 4 if t == effects.CONTROL_DELAY else len(values) - 1
+                    stored, want = raw[:9] + [0] + raw[10:], values[:mix] + [63] + values[mix + 1:]
+                rep, doc, states, _ = self.convert(self.bus("Variation", t, stored))
+                state = states[self.node(doc, "variation")["key"]].state
+                self.assertEqual(effects.decode_mode_model_body(effects.decode_oscs_body(state))[1], model)
+                self.assertValues(oscs(state)[1], pset, type_, want)
+                self.assertTrue(any(f"{name} is measured as an insertion only, not as the Variation" in i["note"] for i in rep.items))
+                rep, doc, _, _ = self.convert(self.bus("Master Effect", t, raw))
+                self.assertIsNone(self.node(doc, "master-effect"))
+                self.assertTrue(any(f"{name}: the type has no Master Effect use" in i["note"] for i in rep.items))
+
+    def test_what_the_models_lack_is_reported(self):
+        for t, change, param, said in (
+                (effects.TEMPO_PHASER, {5: 2}, 5, "LFO runs free"), (effects.CONTROL_DELAY, {11: 1}, 11, "Scratch"),
+                (effects.DYNAMIC_PHASER, {2: 0, 3: 1}, 3, "likeness"), (effects.DYNAMIC_PHASER, {3: 1}, None, ""),
+                (effects.DYNAMIC_PHASER, {2: 0, 3: 2}, None, "")):
+            with self.subTest(effects.display_name(t), change=change):
+                notes = self.said(t, change)
+                self.assertEqual(list(notes), [f"Insertion-A Parameter {param}"] if param else [])
+                self.assertTrue(all(said in n for n in notes.values()))
+        for t in (effects.DYNAMIC_PHASER, effects.DYNAMIC_FLANGER):
+            (note,) = self.said(t, side_chain=3).values()
+            self.assertEqual(note, "side-chain from Part 4: the chorus plugin has no side-chain input yet, so it follows its own input; "
+                                   "its Side Chain Input Level (parameter 12) has no target")
+
+
 class UnusedSlots(unittest.TestCase):
     """Boxes on the slots SPX Hall and VCM EQ 501 do not use (oscairn/effects#24): dropped, and nothing is lost."""
 
