@@ -358,7 +358,7 @@ class InThePart(unittest.TestCase):
             self.assertEqual(set(ranges), set(read) - (set(effects.AMP_OPTIONS) if t == effects.AMP_CHAIN else set()), hex(t))
             for n in ranges:
                 for v in ranges[n]:
-                    fn([ranges.get(i, (0, 0))[0] if i != n else v for i in range(1, 19)][:18 if t == effects.ROTARY_SPEAKER_2 else 16])
+                    fn([ranges.get(i, (0, 0))[0] if i != n else v for i in range(1, 25)][:18 if t == effects.ROTARY_SPEAKER_2 else max(16, *read)])
 
     def test_a_box_on_the_eqs_output_level_is_the_measured_one(self):
         # measured, the level of the same Output Level: stored 180 (0 dB) under a knob box at the top, and at the middle
@@ -2374,8 +2374,8 @@ class TypesFrom061(unittest.TestCase):
                                             for i in rep.items + rep.parts[0]["items"]))
 
     def test_the_gate_leaves_the_060_types_as_they_were(self):
-        self.assertEqual(effects.type_models_enabled("0.6.0"), set(effects.TYPE_MODELS) - set(effects.TYPES_061))
-        self.assertEqual(effects.type_models_enabled("0.6.1"), set(effects.TYPE_MODELS))
+        self.assertEqual(effects.type_models_enabled("0.6.0"), set(effects.TYPE_MODELS) - set(effects.TYPES_061) - set(effects.TYPES_070))
+        self.assertEqual(effects.type_models_enabled("0.6.1"), set(effects.TYPE_MODELS) - set(effects.TYPES_070))
         for version in (None, "0.5.9"):
             self.assertFalse(effects.type_models_enabled(version))
 
@@ -2450,6 +2450,176 @@ class TypesFrom061(unittest.TestCase):
             (note,) = self.said(t, side_chain=3).values()
             self.assertEqual(note, "side-chain from Part 4: the chorus plugin has no side-chain input yet, so it follows its own input; "
                                    "its Side Chain Input Level (parameter 12) has no target")
+
+
+class EarlyReflectionAndDynamicsFrom070(unittest.TestCase):
+    """Early Reflection, Uni Comp Down and Up, Parallel Comp, M/S EQ Compressor and Noise Gate+Comp+EQ: effects >= 0.7.0
+    (oscairn/effects#88)."""
+
+    insertion, bus = TypesWithoutAMode.insertion, TypesWithoutAMode.bus
+    node, said = TypesFrom061.node, TypesFrom061.said
+    REV, DYN = "org.oscairn.effects.reverb-model", "org.oscairn.effects.dynamics-model"
+    # type: (raw, plugin, parameter set, Type, item type, model, model hash, values by the tables as printed, node name)
+    CASES = {
+        effects.EARLY_REFLECTION: ([4, 46, 7, 22, 84, 13, 47, 0, 0, 41, 3, 2, 6, 0, 0, 0], effects.REVERB, 18, 8, REV,
+                                   "org.oscairn.reverb.yamaha-early-reflection",
+                                   "db62e3909c5b56141edb8e1050fdcd07fe13d108c56c0cc7359d38b384b24370",
+                                   [4, 7.3, 7, 34.7, 20, 90, 4500, 3, 2, 0.6, -23], "Early Reflection"),
+        effects.UNI_COMP_DOWN: ([74, 5, 61, 77, 44, 1, 38, 69, 82, 96, 47, 71, 53, 35, 0, 0, 79], effects.DYNAMICS, 4, 2, DYN,
+                                "org.oscairn.dynamics.yamaha-uni-comp-down",
+                                "746f4ebae3cfc91e0051964918a17c6be63464d0d6a2f9c9f11da049d6eb4791",
+                                [-23, 5, 0.749, 135.5, 3.2, 1, 0.401, 631, 11, 32, 3.5, 15.5, 6.24, 35, 0], "Uni Comp Down"),
+        effects.UNI_COMP_UP: ([91, 2, 101, 58, 83, 1, 71, 88, 41, 109, 35, 29, 24, 18, 1, 67, 79], effects.DYNAMICS, 5, 3, DYN,
+                              "org.oscairn.dynamics.yamaha-uni-comp-up",
+                              "4f4556ac6519d62bacf1ed03bb8a8e95d7253d28b65dbac667e8c4488f868082",
+                              [-14.5, 2, 12.71, 63.43, 8, 1, 1.34, 1884, -9.5, 45, -2.5, -5.5, 2.29, 18, 1, 6.7], "Uni Comp Up"),
+        effects.PARALLEL_COMP: ([3, 62, 41, 75, 52, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], effects.DYNAMICS, 6, 4, DYN,
+                                "org.oscairn.dynamics.yamaha-parallel-comp",
+                                "a14784d33988aa95ae214e106b4b3e47eab7b7aba9c3caf9df742def6014a0fa", [3, 62, 41, 4.5, -2.4], "Parallel Comp"),
+        effects.MS_EQ_COMPRESSOR: ([87, 91, 70, 3, 8, 52, 63, 45, 71, 38, 33, 5, 57, 231, 44, 176, 162, 72, 102, 268, 0, 199, 143, 95],
+                                   effects.DYNAMICS, 7, 5, DYN, "org.oscairn.dynamics.yamaha-ms-eq-compressor",
+                                   "762bd08f12f6db5b989172eacc372a789aa415b1e281d592c512b955bd0725b6",
+                                   [-13, 6, -4.5, 3, 8, -34, 63, 2.5, -24.5, 38, -3.5, 5, 81.8, 3.1, 0.48067, 2500, -3.8, 1.33612, 300, 6.8, 0,
+                                    4870, -5.7, 3.09427], "M/S EQ Compressor"),
+        effects.NOISE_GATE_COMP_EQ: ([6, 11, 97, 5, 88, 12, 68, 51, 59, 0, 4, 9, 73, 31, 70, 24], effects.DYNAMICS, 8, 6, DYN,
+                                     "org.oscairn.dynamics.yamaha-noise-gate-comp-eq",
+                                     "518967cedc0ff3331a36a3d498a5e95afe83cb26c64ca0d146ad604e934d0f84",
+                                     [5, 100, -54, 7, 140, -30, 7, -6.37284, 80, 4, 700, 6, 2.4, 7000, -5], "NoiseGate + Comp + Eq"),
+    }
+    UNI = (effects.UNI_COMP_DOWN, effects.UNI_COMP_UP)
+
+    def convert(self, perf, version="0.7.0"):
+        return TypesWithoutAMode.convert(self, perf, version)
+
+    def assertValues(self, params, pset, type_, values):
+        self.assertEqual(set(params), {2, *(pset << 8 | i for i in range(len(values)))})  # the Type, no legacy Mode (1)
+        self.assertEqual(params[2], type_)
+        for i, v in enumerate(values):  # the tables are printed to four figures at most
+            self.assertAlmostEqual(params[pset << 8 | i], v, delta=max(1e-5, 6e-4 * abs(v)), msg=f"parameter {pset << 8 | i}")
+
+    def test_type_numbers(self):
+        self.assertEqual([effects.type_name(t) for t in self.CASES], ["0D 50", "08 30", "08 38", "08 40", "08 50", "0D 70"])
+        self.assertLessEqual(set(self.CASES), set(effects.TYPES_070))
+
+    def test_each_insertion_is_its_type_and_model_at_070(self):
+        for t, (raw, plugin, pset, type_, item_type, model, sha, values, name) in self.CASES.items():
+            for version in ("0.7.0", "0.7.1", "0.10.0"):
+                with self.subTest(name, version=version):
+                    _, doc, states, sounds = self.convert(self.insertion(t, raw), version)
+                    node = self.node(doc)
+                    self.assertEqual((node["plugin"]["id"], node["name"]), (plugin, name))
+                    state = states[node["key"]].state
+                    self.assertValues(oscs(state)[1], pset, type_, values)
+                    self.assertEqual(effects.decode_mode_model_body(effects.decode_oscs_body(state)), (type_, model, sha))
+                    item = {"type": item_type, "id": model, "sha256": sha}
+                    self.assertEqual(node["itemChoices"], [{"picker": "model", "value": type_, **item}])
+                    self.assertEqual(node["assets"], [oscairn.model_asset(item_type, model, sha)])
+                    self.assertIn(item, doc["dependencies"]["items"])
+                    self.assertEqual(sounds[0][0]["dependencies"]["items"], [item])
+            self.assertEqual(self.said(t), {})
+
+    def test_before_070_they_stay_not_built(self):
+        for t, (raw, *_, model, _, _, name) in self.CASES.items():
+            self.assertNotIn(t, effects.type_models_enabled("0.6.9"))
+            self.assertIn(t, effects.type_models_enabled("0.7.0"))
+            for version in (None, "0.5.2", "0.6.0", "0.6.1", "0.6.9"):
+                for perf in (self.insertion(t, raw, box=1), self.bus("Variation", t, raw), self.bus("Master Effect", t, raw)):
+                    with self.subTest(name, version=version):
+                        rep, doc, _, _ = self.convert(perf, version)
+                        self.assertNotIn(name, [n["name"] for n in doc["nodes"]])
+                        self.assertNotIn(model, [i["id"] for i in doc["dependencies"].get("items", [])])
+                        self.assertFalse([c for c in doc["controls"] if c["targets"]])
+                        self.assertTrue(any(i["note"].startswith(f"type {effects.type_name(t)} is not built in the effects plugins yet")
+                                            for i in rep.items + rep.parts[0]["items"]))
+
+    def test_a_070_package_beside_an_older_plugin_does_not_open_them(self):
+        for t, (raw, plugin, *_) in self.CASES.items():
+            class Mixed(performance.Plugins):
+                def package_version(self, plugin_id, old=plugin):
+                    return "0.6.1" if plugin_id == old else "0.7.0"
+            _, (doc, _), _, _ = performance.convert(pfm.write(self.insertion(t, raw)), "x.pfm", Waves(None, None, []), Mixed(), None, None)
+            self.assertIsNone(self.node(doc))
+
+    def test_law_ends(self):
+        for t, (_, plugin, pset, *_, values, _) in self.CASES.items():
+            for end in (0, 1):  # the printed ends are the plugin's, and none is clamped
+                got, out = effects.BUILT[t][3]([effects.RAW_RANGES[t].get(n, (0, 0))[end] for n in range(1, 25)])
+                self.assertEqual((len(got), out), (len(values), []))
+                for i, v in enumerate(got):
+                    want = effects.PARAMS[plugin][pset << 8 | i][end]
+                    if t == effects.EARLY_REFLECTION and i == 3 and end:
+                        want = 99.3  # measured: an insertion's Initial Delay stops there
+                    if t == effects.NOISE_GATE_COMP_EQ and i in (0, 1, 3, 4) and end:
+                        want = (40, 680)[i % 3]  # the plugin has the whole tables
+                    self.assertAlmostEqual(v, want, msg=f"{effects.type_name(t)} {i}")
+
+    def test_tables(self):
+        ratios = effects.UNI_COMP_RATIOS
+        self.assertEqual((len(ratios), list(ratios)), (128, sorted(ratios)))
+        for i, v in ((62, 4.1), (63, 4.2), (71, 5), (72, 5.2), (81, 7), (82, 7.5), (89, 11), (90, 12), (100, 22), (101, 24), (109, 40), (110, 45),
+                     (121, 100), (122, 120), (126, 500), (127, 500)):
+            self.assertAlmostEqual(ratios[i], v)
+        self.assertEqual([effects.ms_gain_db(i) for i in (0, 1, 3, 4, 7, 8, 31, 32, 79, 127)], [-62.5, -62, -56, -54, -48, -47, -24, -23.5, 0, 24])
+        self.assertEqual([effects.ms_eq_hz(i, 0, 240) for i in (0, 1, 79, 80, 112, 144, 224, 240)], [16, 16.3, 154, 160, 400, 1000, 10000, 16000])
+
+    def test_boxes_move_the_insertions(self):
+        # Assignable Knob 1 at the top, +32: half the parameter's values
+        for t, n, pid, want in ((effects.EARLY_REFLECTION, 2, 4609, 17.3), (effects.UNI_COMP_DOWN, 12, 1035, 40), (effects.UNI_COMP_UP, 16, 1295, 12),
+                                (effects.PARALLEL_COMP, 2, 1537, 100), (effects.MS_EQ_COMPRESSOR, 2, 1793, 24),
+                                (effects.MS_EQ_COMPRESSOR, 20, 1811, 18), (effects.NOISE_GATE_COMP_EQ, 13, 2050, -32)):
+            with self.subTest(t=effects.type_name(t), n=n):
+                _, doc, states, _ = self.convert(self.insertion(t, self.CASES[t][0], box=n, knob=1023))
+                (target,) = [c for c in doc["controls"] if c["name"] == "Assign 1"][0]["targets"]
+                self.assertEqual(target["param"], pid)
+                self.assertAlmostEqual(oscs(states[target["node"]].state)[1][pid], want, places=3)
+        for t, (raw, *_, values, name) in self.CASES.items():
+            lacks = (17,) if t in self.UNI else ()
+            moved = [effects.plugin_param(t, n, raw)[0] for n in effects.RAW_RANGES[t] if n not in lacks]
+            self.assertEqual(sorted(moved), list(range(len(values))))  # each parameter moves its own
+            for n in lacks:
+                rep, _, _, _ = self.convert(self.insertion(t, raw, box=n))
+                self.assertIn(f"Insertion Effect A Parameter {n}: the {name} plugin has no parameter for it", [i["note"] for i in rep.parts[0]["items"]])
+
+    def test_variation(self):
+        for t, (raw, _, pset, type_, _, model, _, values, name) in self.CASES.items():
+            with self.subTest(name):
+                stored, want = raw, list(values)
+                if t in (effects.EARLY_REFLECTION, *self.UNI):  # those with a Dry/Wet: stored 0 there, and taken as wet only
+                    stored = raw[:9] + [0] + raw[10:]
+                    want[10 if t == effects.EARLY_REFLECTION else 9] = 63
+                if t in self.UNI:
+                    want[14] = 1  # the Clipper Source is fixed to Wet
+                rep, doc, states, _ = self.convert(self.bus("Variation", t, stored))
+                state = states[self.node(doc, "variation")["key"]].state
+                self.assertEqual(effects.decode_mode_model_body(effects.decode_oscs_body(state))[1], model)
+                self.assertValues(oscs(state)[1], pset, type_, want)
+                self.assertTrue(any(f"{name} is measured as an insertion only, not as the Variation" in i["note"] for i in rep.items))
+
+    def test_master_effect(self):
+        for t, (raw, _, pset, type_, _, _, _, values, name) in self.CASES.items():
+            with self.subTest(name):
+                rep, doc, states, _ = self.convert(self.bus("Master Effect", t, raw))
+                node = self.node(doc, "master-effect")
+                if t in (effects.EARLY_REFLECTION, effects.NOISE_GATE_COMP_EQ):
+                    self.assertIsNone(node)
+                    self.assertTrue(any(f"{name}: the type has no Master Effect use" in i["note"] for i in rep.items))
+                else:
+                    self.assertValues(oscs(states[node["key"]].state)[1], pset, type_, values)
+                    self.assertTrue(any(f"{name} is measured as an insertion only, not as the Master Effect" in i["note"] for i in rep.items))
+
+    def test_what_the_models_lack_is_reported(self):
+        for t, change, param in (
+                (effects.EARLY_REFLECTION, {4: 19}, 4), (effects.EARLY_REFLECTION, {4: 20}, None),
+                (effects.UNI_COMP_DOWN, {9: 90}, 9), (effects.UNI_COMP_UP, {9: 30}, 9), (effects.UNI_COMP_DOWN, {9: 90, 6: 0}, None),
+                (effects.UNI_COMP_DOWN, {9: 89}, None), (effects.PARALLEL_COMP, {1: 1, 3: 100}, 3), (effects.PARALLEL_COMP, {3: 100}, None),
+                (effects.MS_EQ_COMPRESSOR, {6: 30}, 6), (effects.MS_EQ_COMPRESSOR, {9: 30}, 9), (effects.MS_EQ_COMPRESSOR, {5: 0, 6: 30}, None),
+                (effects.MS_EQ_COMPRESSOR, {6: 31}, None), (effects.NOISE_GATE_COMP_EQ, {6: 5}, 7), (effects.NOISE_GATE_COMP_EQ, {6: 5, 7: 64}, None)):
+            with self.subTest(effects.display_name(t), change=change):
+                self.assertEqual(list(self.said(t, change)), [f"Insertion-A Parameter {param}"] if param else [])
+        for t in self.CASES:
+            notes = list(self.said(t, side_chain=3).values())
+            self.assertEqual(notes, ["side-chain from Part 4: the dynamics plugin has no side-chain input yet, so it compresses on its own input; "
+                                     "its Side Chain Input Level (parameter 17) has no target"] if t in self.UNI else [])
 
 
 class UnusedSlots(unittest.TestCase):
