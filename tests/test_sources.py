@@ -282,6 +282,11 @@ class Pages(unittest.TestCase):
         page = sourcedocs.render(source, parser).replace("| `--esp` |", "| `--espresso` |")
         self.assertNotEqual(sourcedocs.doc_flags(page), sourcedocs.flags_of(parser) - {"--help"})
 
+    def test_key_assign_defaults_to_the_source_s(self):
+        for name in ("yamaha-montage-m", "yamaha-modx-m"):
+            with self.subTest(source=name):
+                self.assertEqual(cli.build_parser(sources.get(name))[1].get_default("key_assign"), "source")
+
     def test_help_prints_the_source_s_selectors(self):
         out = io.StringIO()
         with contextlib.redirect_stdout(out), self.assertRaises(SystemExit):
