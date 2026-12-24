@@ -11,7 +11,7 @@ import shutil
 import sys
 import traceback
 
-from . import dx7, liveset, oscairn, performance, published, report, sourcedocs, sources, targets, va
+from . import d50, dx7, liveset, oscairn, performance, published, report, sourcedocs, sources, targets, va
 from .sources import yamaha
 from .targets.oscairn_engines import _pcm_tool, _packs, _v1_options, find_plugins, pins, plugin_versions  # noqa: F401  (find_plugins, pins: public)
 from .waves import Waves
@@ -65,6 +65,7 @@ def build_parser(source, target=None):
     vc = sub.add_parser("va-coverage", help="count the AN-X Parts org.oscairn.va covers and rank what blocks the rest")
     ls = sub.add_parser("liveset", help="print a Live Set file as JSON")
     dx = sub.add_parser("dx7", help="convert a DX7 / Dexed .syx bank or voice into an Oscairn FM Format 4 .olib archive")
+    d5 = sub.add_parser("d50", help="convert a Roland D-50 .syx bank or patch into an Oscairn LA Format 4 .olib archive")
     sub.add_parser("sources", help="list the sources (--from values) with their status")
     pc.add_argument("inputs", nargs="+", help=".pfm files, folders, `factory` or `user`, or @FILE: a list of .pfm paths, one a line")
     pc.add_argument("--pcm-coverage", metavar="PCBENCH", help="the engine's pcbench (default: $PERFCONV_PCBENCH, or pcbench on the PATH)")
@@ -87,6 +88,12 @@ def build_parser(source, target=None):
     dx.add_argument("--limit", type=int, help="convert at most this many voices")
     dx.add_argument("--no-checksum", action="store_true", help="ignore SysEx checksum errors")
     dx.add_argument("--plugin-version", help=f"org.oscairn.fm version to write (default: {performance.RELEASED['org.oscairn.fm']})")
+    d5.add_argument("file", help="Roland D-50 .syx file (single edit-buffer patch or 64-patch bank dump)")
+    d5.add_argument("-o", "--out", required=True, help="output Format 4 .olib archive path")
+    d5.add_argument("--name", help="library name (default: input filename stem)")
+    d5.add_argument("--limit", type=int, help="convert at most this many patches")
+    d5.add_argument("--no-checksum", action="store_true", help="ignore SysEx checksum errors")
+    d5.add_argument("--plugin-version", help=f"org.oscairn.la version to write (default: {d50.PLUGIN_VERSION})")
     return ap, c
 
 
@@ -128,6 +135,12 @@ def _main(argv=None):
         res = dx7.convert_syx(args.file, args.out, name=args.name, limit=args.limit,
                               verify_checksum=not args.no_checksum, plugin_version=args.plugin_version)
         print(f"archive: {res['archive']} ({res['voices']} voices -> {res['sounds']} sounds, {res['performances']} performances)")
+        return 0
+
+    if args.cmd == "d50":
+        res = d50.convert_syx(args.file, args.out, name=args.name, limit=args.limit,
+                              verify_checksum=not args.no_checksum, plugin_version=args.plugin_version)
+        print(f"archive: {res['archive']} ({res['patches']} patches -> {res['sounds']} sounds, {res['performances']} performances)")
         return 0
 
     if args.cmd == "pcm-coverage":
