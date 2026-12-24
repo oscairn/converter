@@ -86,6 +86,13 @@ class Export(unittest.TestCase):
         self.assertIn("dependency: page 1 slot 3 'Dependency Seven'", summary)
         self.assertIn("placeholder: page 1 slot 5 'Preset Three' (factory preset, not included", summary)
 
+    def test_the_same_out_takes_run_after_run(self):
+        first, text, _, _ = self.run_cli()
+        for _ in range(3):
+            manifest, again, names, _ = self.run_cli()
+            self.assertEqual((manifest["parts"][0]["items"], json.loads(again)["pages"]), (first["parts"][0]["items"], json.loads(text)["pages"]))
+            self.assertEqual([n for n in names if n.startswith("Setlists/")], ["Setlists/T Street.osetlist/setlist.json"])
+
     def test_presets_are_included_on_request(self):
         manifest, text, _, _ = self.run_cli("--liveset-include-presets")
         lib_part = next(p for p in manifest["parts"] if p["kind"] == "library")

@@ -12,7 +12,8 @@ import zipfile
 from contextlib import redirect_stdout
 from unittest import mock
 
-from perfconv import clapinfo, cli, oscairn, pfm, report
+from perfconv import clapinfo, cli, oscairn, performance, pfm, report
+from perfconv.waves import Waves
 from tests import fixtures as fx
 
 
@@ -581,6 +582,17 @@ class Reporting(unittest.TestCase):
         s = report.summary([r])
         self.assertEqual(s["dropped"]["FM-X"], [("fmx.op: X", 1)])
         self.assertIn("Octet", report.summary_text(s))
+
+
+class Ids(unittest.TestCase):
+    def test_the_ids_do_not_depend_on_how_the_path_is_typed(self):
+        data = pfm.write(fx.performance(fx.part(2, "FM")))
+        def ids(path):
+            _, (doc, _), sounds, _ = performance.convert(data, path, Waves(None, None, []), performance.Plugins(), None, None)
+            return doc["info"]["id"], sounds[0][0]["info"]["id"]
+        self.assertEqual(ids("x.pfm"), ids("./x.pfm"))
+        self.assertEqual(ids("x.pfm"), ids(os.path.abspath("x.pfm")))
+        self.assertNotEqual(ids("x.pfm"), ids("y.pfm"))
 
 
 if __name__ == "__main__":

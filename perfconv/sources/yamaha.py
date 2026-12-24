@@ -179,6 +179,8 @@ class YamahaPrepared(Prepared):
 
     def finish(self, staging, made):
         items, slots = [], []
+        if self.lives:  # setlists an earlier run left in the same --out
+            shutil.rmtree(os.path.join(staging, "Setlists"), ignore_errors=True)
         for ls, source in self.lives:
             doc, rep = setlist.build(ls, made, self.have, self.args.liveset_include_presets, source)
             items.append(setlist.write(staging, doc))

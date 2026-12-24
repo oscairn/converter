@@ -255,6 +255,41 @@ class ArchiveAndCLI(unittest.TestCase):
         _, decoded, _ = d50.decode_state(files[s_path + "/nodes/node-1/0/state/state.clap"])
         self.assertEqual(decoded[101], 4.0)
 
+    def test_ids_follow_the_content_not_the_file_name(self):
+        def converted(folder, syx):
+            os.makedirs(os.path.join(self.tmp.name, folder))
+            path = os.path.join(self.tmp.name, folder, "bank.syx")
+            with open(path, "wb") as f:
+                f.write(syx)
+            d50.convert_syx(path, path + ".olib")
+            manifest, _ = oscairn.read_archive(path + ".olib")
+            return {manifest["id"], *(i["id"] for i in manifest["parts"][0]["items"])}
+        one, two = wrap_dt1(d50.TEMPORARY_ADDR, encode_patch(name="One")), wrap_dt1(d50.TEMPORARY_ADDR, encode_patch(name="Two"))
+        first = converted("a", one)
+        self.assertEqual(len(first), 3)
+        self.assertFalse(first & converted("b", two))
+        self.assertEqual(first, converted("c", one))
+
+    def test_the_archive_names_the_plugin_package_it_needs(self):
+        path = os.path.join(self.tmp.name, "one.syx")
+        with open(path, "wb") as f:
+            f.write(wrap_dt1(d50.TEMPORARY_ADDR, encode_patch(name="One")))
+        for version in (None, "9.9.9"):
+            d50.convert_syx(path, path + ".olib", plugin_version=version)
+            manifest, _ = oscairn.read_archive(path + ".olib")
+            self.assertEqual(manifest["dependencies"], {"packages": [{"id": "org.oscairn.la", "version": version or "0.1.2"}]})
+
+    def test_an_incomplete_patch_is_skipped_with_a_warning(self):
+        bank = encode_patch(name="Whole") + encode_patch(name="Cut")
+        path = os.path.join(self.tmp.name, "cut.syx")
+        with open(path, "wb") as f:
+            f.write(wrap_dt1(d50.MEMORY_ADDR, bank[:-48], chunk_size=64))
+        err = io.StringIO()
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+            self.assertEqual(cli.main(["d50", path, "-o", path + ".olib"]), 0)
+        self.assertEqual(err.getvalue(), "warning: D-50 patch 1-2 is incomplete (400 of 448 bytes); skipped\n")
+        self.assertEqual(len(oscairn.read_archive(path + ".olib")[0]["parts"][0]["items"]), 2)
+
 
 if __name__ == "__main__":
     unittest.main()
