@@ -141,14 +141,12 @@ def _main(argv=None):
         return 0
 
     if args.cmd == "dx7":
-        res = dx7.convert_syx(args.file, args.out, name=args.name, limit=args.limit,
-                              verify_checksum=not args.no_checksum, plugin_version=args.plugin_version)
+        res = _convert_syx(dx7, args)
         print(f"archive: {res['archive']} ({res['voices']} voices -> {res['sounds']} sounds, {res['performances']} performances)")
         return 0
 
     if args.cmd == "d50":
-        res = d50.convert_syx(args.file, args.out, name=args.name, limit=args.limit,
-                              verify_checksum=not args.no_checksum, plugin_version=args.plugin_version)
+        res = _convert_syx(d50, args)
         print(f"archive: {res['archive']} ({res['patches']} patches -> {res['sounds']} sounds, {res['performances']} performances)")
         return 0
 
@@ -168,6 +166,27 @@ def _main(argv=None):
         return _convert(args, prep, target, options, out, staging, ["perfconv", *argv], source)
     finally:
         prep.close()
+
+
+def _convert_syx(module, args):
+    try:
+        return module.convert_syx(args.file, args.out, name=args.name, limit=args.limit,
+                                  verify_checksum=not args.no_checksum, plugin_version=args.plugin_version)
+    except (OSError, ValueError) as e:  # a file that cannot be read or written, or is not such a dump
+        if os.environ.get("PERFCONV_TRACE"):
+            traceback.print_exc()
+        raise SystemExit(f"performance-converter: cannot convert {args.file}: {e}")
+
+
+def _remove_stale(staging, items):
+    """Removes the Performances, Sounds and setlists an earlier run left in the library folder. Sample files stay: they are named by
+    their content, and a later run uses them again."""
+    written = {path for group in items for _, _, _, path in group}
+    for top, suffix in (("Performances", ".oscairn"), ("Sounds", ".osound"), ("Setlists", ".osetlist")):
+        folder = os.path.join(staging, top)
+        for name in os.listdir(folder) if os.path.isdir(folder) else ():
+            if name.endswith(suffix) and f"{top}/{name}" not in written:
+                shutil.rmtree(os.path.join(folder, name), ignore_errors=True)
 
 
 def _convert(args, prep, tgt, options, out, staging, command, source):
@@ -221,6 +240,8 @@ def _convert(args, prep, tgt, options, out, staging, command, source):
 
     more, slot_reports = prep.finish(staging, made)
     items += more
+    _remove_stale(staging, items)
+    split = []  # the error, when a setlist's library did not fit one archive
     if not args.no_archive:
         lib_id = oscairn.stable_id("library", args.name)
         base = os.path.join(out, oscairn._UNSAFE.sub("_", args.name))
@@ -232,9 +253,8 @@ def _convert(args, prep, tgt, options, out, staging, command, source):
         for path in paths:
             print(f"archive: {path}")
         if more and len(paths) > 1:  # the reader refuses a slot whose Performance is not in the same archive
-            print("error: the library was split into several archives; a setlist's Performances must all be in its own",
-                  file=sys.stderr)
-            return 1
+            split = ["the library was split into several archives; a setlist's Performances must all be in its own"]
+            print(f"error: {split[0]}", file=sys.stderr)
     for p in plugins.packages():
         print(f"package: {p['id']} {p['version']} from {p['repository']} ("
               + ", ".join(f"{x['id']} {x['version']}" for x in p["plugins"]) + ")"
@@ -246,7 +266,7 @@ def _convert(args, prep, tgt, options, out, staging, command, source):
     with open(os.path.join(out, "report.json"), "w") as f:
         json.dump({"command": command, "source": source.name, "reference": prep.reference, "devices": args.device or None,
                    "install": {"asLibrary": not args.unlocked},
-                   "warnings": [*prep.warnings, *getattr(plugins, "warnings", [])],
+                   "warnings": [*prep.warnings, *getattr(plugins, "warnings", []), *split],
                    "summary": s, "packages": plugins.packages(), "setlists": slot_reports, "performances": [r.to_json() for r in reports]}, f,
                   indent=1, ensure_ascii=False)
     text = report.summary_text(s)
@@ -261,7 +281,7 @@ def _convert(args, prep, tgt, options, out, staging, command, source):
     with open(os.path.join(out, "summary.txt"), "w") as f:
         f.write(text + "\n")
     print(text)
-    return 1 if s["errors"] else 0
+    return 1 if s["errors"] or split else 0
 
 
 def pcm_coverage(args):

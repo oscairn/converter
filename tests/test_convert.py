@@ -71,6 +71,22 @@ class Convert(Cli):
         _, out = self.run_cli("--no-archive")
         self.assertEqual(sorted(os.listdir(os.path.join(out, "library", "Performances"))), first)
 
+    def test_converting_again_removes_what_an_earlier_run_left(self):
+        self.write("400001-Performance.pfm", fx.performance(fx.part(2), name="Old"))
+        _, out = self.run_cli("--no-archive")
+        library = os.path.join(out, "library")
+        os.makedirs(os.path.join(library, "Setlists", "Old.osetlist"))
+        open(os.path.join(library, "Performances", "notes.txt"), "w").close()  # not the converter's: kept
+        old = {top: set(os.listdir(os.path.join(library, top))) for top in ("Performances", "Sounds")}
+        os.remove(os.path.join(self.src, "400001-Performance.pfm"))
+        self.write("400002-Performance.pfm", fx.performance(fx.part(2), name="New"))
+        self.run_cli("--no-archive")
+        for top in old:
+            now = set(os.listdir(os.path.join(library, top)))
+            self.assertEqual(now & old[top], {"notes.txt"} if top == "Performances" else set())
+            self.assertTrue(any(n.startswith("New ") for n in now) if top == "Performances" else now)
+        self.assertEqual(os.listdir(os.path.join(library, "Setlists")), [])
+
 
 class Zones(unittest.TestCase):
     def convert(self, *parts, arps=None):

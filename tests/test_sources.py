@@ -90,6 +90,18 @@ class Content(Base):
                     self.assertEqual(self.run_cli("--esp", esp, *args), 0)
                     self.assertEqual(self.names(), want)
 
+    def test_a_file_named_by_several_selectors_is_converted_once(self):
+        esp = os.path.join(self.tmp.name, "ESP.component")
+        self.pfm(os.path.join(esp, yamaha.CONTENTS, "performance"), title="Preset")
+        user = os.path.join(self.tmp.name, "user")
+        mine = self.pfm(user, title="Mine")
+        with mock.patch.object(yamaha, "USER", user):
+            self.assertEqual(self.run_cli("--esp", esp, "--content", "all", "--content", "user", "--content", os.path.relpath(mine)), 0)
+        self.assertEqual([p["name"] for p in self.report()["performances"]], ["Preset", "Mine"])
+        manifest, _ = oscairn.read_archive(os.path.join(self.out, "Converted Performances.olib"))
+        ids = [i["id"] for p in manifest["parts"] if p["kind"] == "library" for i in p["items"]]
+        self.assertEqual(len(ids), len(set(ids)))
+
     def test_unsupported_selectors_are_refused(self):
         self.assertIn("not supported yet", self.refused("--content", "favorites"))
         library = os.path.join(self.tmp.name, "x.Y2L")

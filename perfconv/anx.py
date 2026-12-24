@@ -514,7 +514,7 @@ def build(a, pb, section, portamento_master, name, offsets=None):
     # Mono plays legato: a key down while another is held glides without restarting the envelopes
     # (measured: no dip or re-brightening at the second note), so Surge's single-trigger modes.
     patch.set("a_polymode", (4 if fingered and porta else 2) if mono else 0)
-    # 16 (Jacob's choice: the reference's analog engine plays 12 voices, its larger model 16).
+    # 16 (a choice: the reference's analog engine plays 12 voices, its larger model 16).
     # Surge's limit counts voices, each unison copy one (a note with Unison 2 takes two), as the
     # reference's own count may (not measured). Mono plays one note whatever the limit, and the
     # host's voice budget can shed voices below it.

@@ -357,6 +357,16 @@ class ArchiveAndCLI(unittest.TestCase):
         state = files[s_path + "/nodes/node-1/state/state.clap"].decode("utf-8")
         self.assertIn("algorithm=26", state)  # DX7 alg 18 -> FM-X routing 26
 
+    def test_cli_dx7_input_errors_are_one_line(self):
+        bad = os.path.join(self.tmp.name, "bad.syx")
+        with open(bad, "wb") as f:
+            f.write(b"not a dump")
+        for path in (bad, os.path.join(self.tmp.name, "missing.syx"), self.tmp.name):
+            with self.subTest(path=path), self.assertRaises(SystemExit) as e:
+                cli.main(["dx7", path, "-o", bad + ".olib"])
+            self.assertTrue(str(e.exception.code).startswith(f"performance-converter: cannot convert {path}: "))  # text: stderr, exit code 1
+            self.assertFalse(os.path.exists(bad + ".olib"))
+
     def test_ids_follow_the_content_not_the_file_name(self):
         def converted(folder, syx):
             os.makedirs(os.path.join(self.tmp.name, folder))
