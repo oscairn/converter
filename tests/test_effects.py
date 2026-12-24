@@ -600,6 +600,12 @@ class InThePerformance(unittest.TestCase):
         self.assertIn("770=200.0\n", text)
         self.assertEqual(doc["parts"][0]["sends"][0]["bus"], rev["id"])
         self.assertIn(("common.reverb", "Reverb Type", "approximated"), [(i["block"], i["param"], i["status"]) for i in rep.items])
+        for version, reported in (("0.7.4", True), ("0.7.5", False), ("0.8.0", False)):
+            with self.subTest(version=version):
+                rep, (doc2, _), _, _ = performance.convert(pfm.write(perf), "x.pfm", Waves(None, None, []),
+                                                           performance.Plugins(versions={effects.PACKAGE_ID: version}), None, None)
+                self.assertEqual(any((i["block"], i["param"]) == ("common.reverb", "Reverb Type") for i in rep.items), reported)
+                self.assertFalse(self.buses(doc2)["Reverb"]["mute"])
 
     def test_master_effect_compressor_before_the_master_eq(self):
         p = fx.part(2, "Lead")
