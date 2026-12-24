@@ -580,7 +580,8 @@ def read_archive(path):
         return manifest, read_part(z, lib_part)
 
 
-def write_archive(path, library_id, name, root, items, plugins=None, packer=None, repositories=None, packs=None, dependencies=None):
+def write_archive(path, library_id, name, root, items, plugins=None, packer=None, repositories=None, packs=None, dependencies=None,
+                  release="1"):
     """Packs the given items (folders under `root`) into one format 4 library archive (RFC 0050).
     items: [(kind, id, name, path in the archive)]. `plugins`: {plugin ID: build path} of builds
     to carry, each one the items use. `packer`, instead: a function from {(format, ID, version)}
@@ -589,7 +590,10 @@ def write_archive(path, library_id, name, root, items, plugins=None, packer=None
     `dependencies.packages`). `packs`: {item path: the sample and waveform files it uses, in order}.
     `dependencies`: a function from those to the packages the plugins need, for
     `dependencies.packages` (with the sample types package when the archive holds samples or
-    waveforms; written when there are any)."""
+    waveforms; written when there are any). `release`: the package's own version; a re-issue needs a
+    new one, as the engine keeps one set of files per version."""
+    if not RELEASE.match(release):
+        raise ValueError(f"release {release!r}: not a plainId (letters, digits, '.', '_', '-'; at most 64, not ending in '.')")
     rel = _in_order([f for it in items for f in _item_files(root, it[3], (packs or {}).get(it[3], ()))])
     used = _used(root, items)
     packed, build_parts, license_files = packer(used) if packer else _plugin_entries(used, plugins)
@@ -648,7 +652,7 @@ def write_archive(path, library_id, name, root, items, plugins=None, packer=None
         "version": LIBRARY_VERSION,
         "id": library_id,
         "name": safe_name,
-        "release": "1",
+        "release": release,
     }
     needs = (dependencies(used) if dependencies else []) + ([SAMPLE_TYPES_PACKAGE] if types else [])
     if needs:
@@ -670,11 +674,15 @@ def write_archive(path, library_id, name, root, items, plugins=None, packer=None
     return manifest
 
 
+RELEASE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}(?<!\.)\Z")  # the package schema's plainId
+
+
 _EPOCH = (1980, 1, 1, 0, 0, 0)  # every entry's time: the same content gives the same archive
 
 
 def write_archives(base, library_id, name, root, groups, budget=LISTING_LIMIT * 3 // 4, plugins=None,
-                   byte_budget=SIZE_LIMIT * 7 // 8, packer=None, repositories=None, packs=None, dependencies=None):
+                   byte_budget=SIZE_LIMIT * 7 // 8, packer=None, repositories=None, packs=None, dependencies=None,
+                   release="1"):
     """Packs groups of items (a Performance with its Sounds, kept together) into as few archives
     as fit Oscairn's manifest and size limits: `base.olib`, or `base 1.olib`, `base 2.olib` ...
     (a sample several groups use goes into each archive that needs it; the plugin builds are
@@ -700,6 +708,6 @@ def write_archives(base, library_id, name, root, groups, budget=LISTING_LIMIT * 
         path = f"{base}.olib" if one else f"{base} {k}.olib"
         write_archive(path, library_id if one else stable_id(library_id, str(k)),
                       name if one else f"{name} ({k} of {len(chunks)})", root, items, plugins, packer, repositories, packs,
-                      dependencies)
+                      dependencies, release)
         paths.append(path)
     return paths

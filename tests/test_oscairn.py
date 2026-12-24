@@ -354,6 +354,22 @@ class Documents(unittest.TestCase):
         self.assertEqual(oscairn.write_archives(os.path.join(self.tmp.name, "One"), "id", "One", root, groups),
                          [os.path.join(self.tmp.name, "One.olib")])
 
+    def test_release_is_written_and_checked(self):
+        # A re-issue needs a new release: the engine keeps one set of files per version.
+        root = os.path.join(self.tmp.name, "lib")
+        os.makedirs(os.path.join(root, "Performances", "P.oscairn", "nodes"))
+        with open(os.path.join(root, "Performances", "P.oscairn", "performance.json"), "w") as f:
+            f.write("{}")
+        groups = [[("performance", "0123456789abcdef", "P", "Performances/P.oscairn")]]
+        base = os.path.join(self.tmp.name, "Lib")
+        self.assertEqual(oscairn.read_archive(oscairn.write_archives(base, "id", "Lib", root, groups)[0])[0]["release"], "1")
+        path = oscairn.write_archives(base, "id", "Lib", root, groups, release="2")[0]
+        self.assertEqual(oscairn.read_archive(path)[0]["release"], "2")
+        for bad in ("", "2.", ".2", "a b", "x" * 65, "2/3"):
+            with self.subTest(release=bad), self.assertRaises(ValueError):
+                oscairn.write_archive(os.path.join(self.tmp.name, "bad.olib"), "id", "Lib", root, groups[0], release=bad)
+        self.assertFalse(os.path.exists(os.path.join(self.tmp.name, "bad.olib.tmp")))
+
     def test_limits_are_the_readers(self):
         # docs/library-archive.md: a manifest over 64 MiB or more than 1,048,576 entries is refused.
         # A run stays one archive up to those limits and splits only past them.
