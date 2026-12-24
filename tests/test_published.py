@@ -153,13 +153,13 @@ class Published(unittest.TestCase):
         _, version, _, entry = self.repository().find("org.oscairn.fm")
         self.assertEqual((version["version"], entry["version"]), ("0.6.1", "0.6.1"))
         _, version, _, entry = self.repository().find("org.oscairn.effects.eq")  # under its package's ID
-        self.assertEqual((version["version"], entry["version"]), ("0.7.1", "0.5.0"))
-        for plugin, want in (("chorus", "0.6.0"), ("amp-chain", "0.6.0"), ("dynamics", "0.7.0"), ("reverb", "0.11.0"),
-                             ("delay", "0.6.0"), ("tremolo-rotary", "0.6.0")):  # in the converter's series
+        self.assertEqual((version["version"], entry["version"]), ("0.7.4", "0.5.1"))
+        for plugin, want in (("chorus", "0.6.1"), ("amp-chain", "0.6.1"), ("dynamics", "0.7.1"), ("reverb", "0.11.1"),
+                             ("delay", "0.6.1"), ("tremolo-rotary", "0.6.1")):  # in the converter's series
             _, version, _, entry = self.repository().find("org.oscairn.effects." + plugin)
-            self.assertEqual((version["version"], entry["version"]), ("0.7.1", want))
+            self.assertEqual((version["version"], entry["version"]), ("0.7.4", want))
         _, version, _, entry = self.repository().find(effects.ROTARY)
-        self.assertEqual((version["version"], entry["version"]), ("0.7.1", "0.5.0"))
+        self.assertEqual((version["version"], entry["version"]), ("0.7.4", "0.5.1"))
 
     def test_a_pinned_version_is_taken(self):
         _, _, doc = self.archive(self.convert(fx.part(2, "FM"), args=("--plugin-version", "org.oscairn.fm=0.6.0")))
@@ -220,7 +220,7 @@ class Published(unittest.TestCase):
                 used = {n["plugin"]["id"] for n in doc["nodes"]}
                 self.assertIn(effects.REVERB, used)  # the default Reverb type: two plugins from one package, named once
                 self.assertEqual(manifest["dependencies"], {"packages": [
-                    {"id": "org.oscairn.effects", "version": "0.7.1"}, {"id": "org.oscairn.fm", "version": "0.6.1"}]})
+                    {"id": "org.oscairn.effects", "version": "0.7.4"}, {"id": "org.oscairn.fm", "version": "0.6.1"}]})
 
     def test_pack_published_carries_every_platform_s_signed_build(self):
         args = ("--pack-published", "--device", "macos-arm64", "--device", "linux-arm64")
@@ -415,7 +415,7 @@ class Published(unittest.TestCase):
                     _, manifest, doc = self.archive(self.convert(fx.part(2, "FM"), args=("--repository", web, *args)))
                     self.assertNotIn("pluginRepositories", manifest)  # format 4 carries repository on dependencies.packages
                     self.assertEqual(manifest["dependencies"], {"packages": [
-                        {"id": "org.oscairn.effects", "version": "0.7.1", "repository": web},
+                        {"id": "org.oscairn.effects", "version": "0.7.4", "repository": web},
                         {"id": "org.oscairn.fm", "version": "0.6.1", "repository": web}]})
                     self.assertNotIn("pluginRepositories", doc)
             with self.assertRaisesRegex(published.Unavailable, "not a repository address"):
