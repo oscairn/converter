@@ -392,6 +392,18 @@ class Choice(Base):
         self.assertEqual((snd["text"].count("\nelement "), why), (4, None))
         self.assertEqual([b["fix"] for b in blockers], [f"element {n} left out" for n in range(12, 4, -1)])
 
+    def test_elements_past_8_sound_only_with_the_extended_element_switch_on(self):
+        for switch, count in ((0, 8), (1, 12)):
+            p = fx.part(0, "Keys", elements=12)
+            fx.set_values(p, ("p1",), "part.p1", _={"Extended Element Switch": switch})
+            for i in range(12):
+                fx.set_values(p, ("elements", i, "osc"), "el.osc", Wave_Select=0, Wave_Number=6)
+                fx.set_values(p, ("elements", i, "e1"), "el.e1", Element_Switch=1)
+            texts = []
+            rep, _, _, _ = self.convert(p, coverage=lambda text, store: texts.append(text) or [])
+            self.assertEqual(texts[-1].count("\nelement "), count)
+            self.assertNotIn("Extended Element Switch", {i["param"] for i in rep.parts[0]["items"]})
+
     def test_a_build_with_its_own_contexts_gets_the_contexts_snapshot(self):
         _, ns, _, _ = self.convert(self.part(), contexts=True)
         lines = ns.state.decode().split("\n")

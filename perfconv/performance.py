@@ -223,6 +223,8 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
             _finish_part(sec, p, pb, boxes_read=False)
             continue
         mute = bool(p1["Mute Switch"])
+        if p["engine"] == 0 and not p1["Extended Element Switch"]:  # Off: an AWM2 Part's elements past 8 do not sound (measured)
+            p = {**p, "elements": p["elements"][:8]}
         if p["engine"] != 0 or p1.peek("Mono/Poly Mode"):  # for a mono AWM2 Part only (Data List; measured: poly plays the same)
             p3.skip("Legato Slope")
         receive = {c: "none" for k, classes in RECEIVE.items() if not p1[k] for c in classes}
