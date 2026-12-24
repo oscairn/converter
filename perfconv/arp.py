@@ -432,7 +432,8 @@ def common_settings(c1, c2, carp):
 def convert(pb, perf, sec, library, add, approximated, dropped, drum=False):
     """A Part's arpeggio (blocks `pb`, Common values `perf`) -> (state text, [(slot, name, phrase
     text)]). `add(sec, status, block, param, note, value)` reports. `drum`: a Drum Part, the only kind
-    Fixed SD/BD acts on (measured: on an FM-X Part it changes nothing)."""
+    Fixed SD/BD acts on (measured: on an FM-X Part it changes nothing; the Data List: not available except
+    for a Drum Part), so elsewhere it is not reported."""
     a, p1, p2 = pb["arp"], pb["p1"], pb["p2"]
 
     def summed(name, value, offset, lo, hi, what):
@@ -464,8 +465,8 @@ def convert(pb, perf, sec, library, add, approximated, dropped, drum=False):
          "SFX Velocity Offset": a["Arp Random SFX Velocity Offset"] - 64,
          "SFX Key Velocity": p1["Arp Random SFX Key On Control"], "Fixed SD/BD": p1["Arp Fixed SD/BD"] if drum else 0,
          "Sync Quantize": perf["sync"], "Slot": max(0, min(7, perf["select"]))}
-    if p1["Arp Fixed SD/BD"] and not drum:
-        add(sec, dropped, "part.p1", "Arp Fixed SD/BD", "acts only on Drum Parts (measured); off here", 1)
+    if not drum:
+        p1.skip("Arp Fixed SD/BD")
     values = {PARAMS[k]: x for k, x in v.items()}
     slots, phrases = {}, []
     for n in range(1, 9):

@@ -244,7 +244,7 @@ class Convert(unittest.TestCase):
         notes = {(i["status"], i["param"]): i.get("note", "") for i in rep["items"]}
         self.assertIn("not on this machine", notes[("dropped", "Arp 4 Number")])
         self.assertIn("limited", notes[("approximated", "Arp Octave Range")])
-        self.assertIn("Drum Parts", notes[("dropped", "Arp Fixed SD/BD")])
+        self.assertNotIn("Arp Fixed SD/BD", {param for _, param in notes})  # a no-op outside Drum Parts, as on the source
         self.assertTrue(rep["target"].endswith("with the arpeggiator"))
         # Phrases are assets the archive carries, referenced by the node.
         refs = nodes[a]["assets"]
