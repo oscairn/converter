@@ -44,11 +44,11 @@ COMMON_KEYS = {"arp": ("Scene Arpeggio Select",), "sk": ("Scene Super Knob Value
                "fx": ("Swing", "Unit Multiply", "Arpeggio Gate Time Rate Offset", "Arpeggio Velocity Rate Offset")}
 
 
-def convert(sec, c, master, parts, buses, super_knob, arp_control=None, docs=None):
+def convert(sec, c, master, parts, buses, on_bus, super_knob, arp_control=None, docs=None):
     """`parts`: per Part {"id", "sec", "scenes" (its 8 raw scene blocks), "offset" (its controller boxes' Part Volume offset at rest), "arp" (the arpeggiator's node key
     or None), "arp_switch", "inputs" (its note wires from the input), "own" (its offsets outside scenes: Part offset key -> value), "sampler"
-    (its node key and its sound's Part values, when it plays on the sample engine, else None), "shares" ({bus kind: its effects.key_share})}. `buses`: {"reverb"/"variation": bus part ID}
-    for built buses.
+    (its node key and its sound's Part values, when it plays on the sample engine, else None), "shares" ({bus kind: what multiplies its send})}. `buses`: {"reverb"/"variation": bus part ID}
+    for built buses. `on_bus`: {the same: the bus' own gain in its level (effects.bus_gain)}.
     `super_knob`: the Super Knob control's ID or None. `arp_control`: the ID of the Performance's arpeggio switch control or None. `master`: the Performance's (level, pan).
     `docs`: the Performance's parts by ID, for the buses' own pan, mute and sends. Returns the scenes."""
     s1 = [Block(sec, "common.scene1", s["s1"], f"common.scene[{i + 1}]") for i, s in enumerate(c["scenes"])]
@@ -95,6 +95,7 @@ def convert(sec, c, master, parts, buses, super_knob, arp_control=None, docs=Non
             for kind, name in (("reverb", "Reverb"), ("variation", "Variation")):
                 level = effects.return_gain(b[f"{name} Return"]) * levels.pan(c2[f"{name} Pan"])[0]
                 if kind in buses:
+                    level *= on_bus[kind]
                     bus = docs[buses[kind]]
                     if bus["sends"] and not level:
                         add(sec, DROPPED, b.label, f"{name} Return", "at 0 Oscairn's send of the Variation to the Reverb is silent too", 0)

@@ -620,6 +620,10 @@ class Part:
                     st.append({**pt[-1], "node": effects[t[1]][1]})
                 elif t[0] == "send":
                     _, kind, offsets = t
+                    v, dry_pan, share = self.send_raw.get(kind, (0, 1.0, 1.0))
+                    if share > 1 and effects_send_gain(min(127, max(0, v + max(offsets)))) * share / dry_pan > 1.001:
+                        add(self.section, APPROXIMATED, "part.ctrlbox", "Controller Set Destination", f"the {kind.capitalize()} bus' own gain "
+                            "is on this send, as a box moves its return: Oscairn's controls stop at 0 dB", round(share, 3))
                     # an absolute target: its curve is the send law over the box's travel (a table of the level at each controller value)
                     pt.append(table_target("sendLevel", self.send_base[kind], [self._send_level(kind, d) for d in offsets], part=part_id, bus=kind))
                 else:
@@ -638,6 +642,13 @@ PART_KNOB_FIRST = 226  # common box destinations 226-353: Part 1-16 Assignable K
 
 
 RETURNS = {358: ("variation", "Variation"), 359: ("reverb", "Reverb")}  # common box destinations: the returns
+
+
+def boxed_returns(c):
+    """The buses ("variation"/"reverb") whose return a switched-on box of the Performance moves."""
+    boxes = [pfm.decode(raw, "common.ctrlbox") for raw in c["ctrlbox"]]
+    return {RETURNS[b["Controller Set Destination"]][0] for b in boxes
+            if b["Controller Set Switch"] and b["Controller Set Ratio"] != 128 and b["Controller Set Destination"] in RETURNS}
 
 
 def _used_knobs(p):

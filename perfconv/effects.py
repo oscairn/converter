@@ -3177,6 +3177,22 @@ def return_gain(v):
     return 0.0 if db is None else 10 ** (db / 20)
 
 
+# The reference's Variation bus plays an effect 6.02 dB over the same effect as an insertion at Send and Return 127
+# (71 types, each at its most used stock setting: with this gain 47 are within 0.2 dB of it, a held sample).
+# Its Reverb bus does too, but the reverb models were fitted on it and hold it already, all but Hall A as rebuilt for 0.7.5.
+BUS_GAIN = 2.0
+# Send Variation To Reverb 127 against a Part's Reverb Send 127, the effect's own output against the Part: +3.01 dB
+VARIATION_TO_REVERB = math.sqrt(2)
+# Types whose drive on the Variation bus is not measured: dB against the reference there, with BUS_GAIN, at each type's most used stock setting
+VARIATION_DRIVE = {AMP_SIMULATOR_1: -6.4, COMP_DISTORTION_DELAY: -3.1, JAZZ_COMBO: -4.2, BRITISH_LEGEND: -7.0, VCM_COMPRESSOR_376: 2.9,
+                   UNI_COMP_DOWN: -3.1, MS_EQ_COMPRESSOR: 1.3, WAVE_FOLDER: 3.5}
+
+
+def bus_gain(kind, t, exact=()):
+    """The gain the bus `kind` ("reverb"/"variation") needs over type `t`'s model at Send and Return 127."""
+    return BUS_GAIN if kind == "variation" or (t == REV_X_HALL and t in exact) else 1.0
+
+
 def common(sec, c, c1, c2, rotary_ab=False, mode_models=False, type_models=(), exact=()):
     """The Performance's effects: {"master": master EQ state or None, "mfx": Master Effect state or
     None, "mfx_name": its display name, "reverb"/"variation": (type, state or None, return gain, pan value) or None}. Blocks are
@@ -3245,6 +3261,9 @@ def common(sec, c, c1, c2, rotary_ab=False, mode_models=False, type_models=(), e
                 add(sec, APPROXIMATED, b.label, "Reverb Type", "REV-X Hall as Hall A, a first version whose decay "
                     "is off for some settings (the effects fork's known difference 23)", t)
             if kind == "variation":
+                if t in VARIATION_DRIVE:
+                    add(sec, APPROXIMATED, b.label, "Variation Type", "its drive on the Variation bus is not measured: its level was "
+                        f"{VARIATION_DRIVE[t]:+.1f} dB off at a stock setting", t)
                 side_chain(sec, c2, "Variation Side Chain Part", t)
                 c2.skip("Variation Side Chain Part")
         else:
