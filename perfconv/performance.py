@@ -162,7 +162,7 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
     for n in range(1, 9):
         c1.skip(f"Assignable Knob{n} Link Switch")  # read with the Super Knob (controls.common)
     rotary_ab = False
-    mode_models, type_models, rev_x_hall_exact = False, (), False
+    mode_models, type_models, exact = False, (), ()
     if with_effects:
         ev = plugins.package_version(effects.ROTARY)
         if ev is not None and effects._version(ev) >= effects.ROTARY_AB_FROM:
@@ -170,9 +170,9 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
         mode_models = effects.mode_models_enabled(ev)
         # by their own plugins' packages: published plugins are chosen one by one, so these may be older than the rotary's
         type_models = frozenset.intersection(*(effects.type_models_enabled(plugins.package_version(m[0])) for m in effects.TYPE_MODELS.values()))
-        rev_x_hall_exact = effects._version(plugins.package_version(effects.REVERB)) >= effects.REV_X_HALL_EXACT_FROM
+        exact = effects.exact_types(plugins.package_version)
     fx = effects.common(common, c, c1, c2, rotary_ab=rotary_ab, mode_models=mode_models, type_models=type_models,
-                        rev_x_hall_exact=rev_x_hall_exact) if with_effects else None
+                        exact=exact) if with_effects else None
     if fx:
         off = next((kind for kind in ("reverb", "variation") if fx[kind] and not fx[kind][1]), None)
         if not (fx["reverb"] and fx["variation"]):
@@ -531,7 +531,7 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
             sends = boxes.sends(sends, send_raw)  # before the controls: their send targets are based on these
             if with_effects:
                 for label, text, ename in effects.part(sec, p, pb, rotary_entry, rotary_ab=rotary_ab, mode_models=mode_models,
-                                                        type_models=type_models):
+                                                        type_models=type_models, exact=exact):
                     ekey, eskey = f"node-{len(nodes) + 1}", f"node-{len(snodes) + 1}"
                     fid, role = effects.plugin_of(text), effects.ROLES.get(label)
                     fx_state = boxes.effect_state(label, text)

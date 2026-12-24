@@ -353,7 +353,9 @@ TYPE_MODELS_FROM = (0, 6, 0)  # org.oscairn.effects 0.6.0 adds the models that n
 TYPE_MODELS_061_FROM = (0, 6, 1)  # org.oscairn.effects 0.6.1 adds those of TYPES_061
 TYPES_061 = (TEMPO_PHASER, DYNAMIC_PHASER, DYNAMIC_FLANGER, GS1_ENSEMBLE, CONTROL_DELAY)
 TYPE_MODELS_070_FROM = (0, 7, 0)  # org.oscairn.effects 0.7.0 adds those of TYPES_070
-REV_X_HALL_EXACT_FROM = (0, 7, 5)  # org.oscairn.effects 0.7.5 rebuilds Hall A on the reference's own coefficients and delays
+EXACT_075_FROM = (0, 7, 5)  # org.oscairn.effects 0.7.5 plays EXACT_075's types by the reference's own laws
+# Hall A rebuilt on the reference's coefficients and delays, the G Chorus' measured PM swing, the two of VARIATION_MODELS: type -> its plugin
+EXACT_075 = {REV_X_HALL: REVERB, CHORUS_A: CHORUS, CLASSIC_COMPRESSOR: DYNAMICS, AMP_CHAIN: AMP_CHAIN_PLUGIN}
 TYPES_070 = (EARLY_REFLECTION, UNI_COMP_DOWN, UNI_COMP_UP, PARALLEL_COMP, MS_EQ_COMPRESSOR, NOISE_GATE_COMP_EQ, VCM_MINI_FILTER,
              VCM_AUTO_WAH, VCM_TOUCH_WAH, VCM_PEDAL_WAH, DYNAMIC_FILTER, TALKING_MODULATOR, ISOLATOR, STEREOPHONIC_OPTIMIZER, PRESENCE,
              AMP_SIMULATOR_2, COMP_DISTORTION, US_HIGH_GAIN, AMP_CHAIN, BRITISH_LEGEND, NOISY, DIGITAL_TURNTABLE, BIT_CRUSHER, WAVE_FOLDER,
@@ -597,9 +599,16 @@ TYPE_MODELS = {
     **{t: (DELAY, 6, "org.oscairn.delay.yamaha-beat-repeat", DELAY_MODEL_ITEM_TYPE, "model",
            "ba84a9a13b9f6cd8e740bc0f84ea988ab194867b3761787eb757b9f3db620c3b") for t in BEAT_REPEATS},
 }
+# The types that work at another level on the Variation bus than as an insertion have a model of their own there (effects >= 0.7.5), as TYPE_MODELS
+VARIATION_MODELS = {
+    CLASSIC_COMPRESSOR: (DYNAMICS, 0, "org.oscairn.dynamics.yamaha-classic-compressor-variation", DYNAMICS_MODEL_ITEM_TYPE, "model",
+                         "a468109e29e40e4730239d22314f687a1ec03cc7966f7a8a28ec3d500a2fc61d"),
+    AMP_CHAIN: (AMP_CHAIN_PLUGIN, 0, "org.oscairn.amp.yamaha-multi-fx-full-variation", AMP_MODEL_ITEM_TYPE, "model",
+                "2d695918decc28930c40f461a82179c373312c9da09246c8e10b1e88eeea4a88"),
+}
 _MODE_MODEL_INFO = {model_id: (plugin_id, effect_type, item_type, picker_id, sha256)
                     for plugin_id, effect_type, model_id, item_type, picker_id, sha256 in
-                    [(plugin_id, *model) for (plugin_id, _), model in MODE_MODELS.items()] + list(TYPE_MODELS.values())}
+                    [(plugin_id, *model) for (plugin_id, _), model in MODE_MODELS.items()] + list(TYPE_MODELS.values()) + list(VARIATION_MODELS.values())}
 VCM_SPEED_CONTROL_DEST = 379  # controller box destination VCM Rotary Parameter 3 (377-400: parameters 1-24, Part 1 only)
 VCM_NOISE_OFF = -120.0  # the rotary's Noise at which it is off (dB)
 
@@ -640,6 +649,11 @@ def type_models_enabled(effects_version=None):
     version = _version(effects_version)
     return frozenset(t for t in TYPE_MODELS if version >= (
         TYPE_MODELS_070_FROM if t in TYPES_070 else TYPE_MODELS_061_FROM if t in TYPES_061 else TYPE_MODELS_FROM))
+
+
+def exact_types(package_version):
+    """The types of EXACT_075 whose plugin is from org.oscairn.effects 0.7.5 on. `package_version`: a plugin ID -> its package's version."""
+    return frozenset(t for t, plugin in EXACT_075.items() if _version(package_version(plugin)) >= EXACT_075_FROM)
 
 
 def is_built(t, rotary_ab=False, type_models=()):
@@ -2468,8 +2482,8 @@ REVERB_USES = {REV_X_ROOM: ("Reverb",), R3_ROOM: ("Reverb",), SPX_ROOM: ("Reverb
                SHIMMER_REVERB: ("Reverb",), DAMPER_RESONANCE: ("Insertion", "Variation"), EARLY_REFLECTION: ("Insertion", "Variation")}
 
 
-def build(sec, b, prefix, t, rotary_ab=False, mode_models=False, type_models=()):
-    """A built type's state from its block's parameters (the block is finished here)."""
+def build(sec, b, prefix, t, rotary_ab=False, mode_models=False, type_models=(), exact=()):
+    """A built type's state from its block's parameters (the block is finished here). `exact`: exact_types."""
     if rotary_ab and t == ROTARY_SPEAKER_1:
         for n in (*range(1, 10), *range(11, 17)):
             b[f"{prefix} Parameter {n}"]
@@ -2513,17 +2527,18 @@ def build(sec, b, prefix, t, rotary_ab=False, mode_models=False, type_models=())
         raw[9] = 127  # a bus is fully wet; on the system Reverb block parameter 10 is not a dry/wet
     values, out = fn(raw)
     _clamped(sec, b.label, out)
-    if t == CHORUS_A and raw[2]:
+    if t == CHORUS_A and raw[2] and t not in exact:
         add(sec, APPROXIMATED, b.label, f"{prefix} Parameter 3", "the PM depth law is a fit within one sample of the "
             "reference's swing (the effects fork's known difference 56)", raw[2])
-    if t == CLASSIC_COMPRESSOR and prefix == "Variation":
+    model = VARIATION_MODELS.get(t) if prefix == "Variation" and t in exact and (t in type_models or t not in TYPE_MODELS) else None
+    if t == CLASSIC_COMPRESSOR and prefix == "Variation" and not model:
         add(sec, APPROXIMATED, b.label, "Variation Type", "Compressor A on the Variation bus is not measured (the effects "
             "fork's known difference 77)", t)
     if t == SPX_ROOM and prefix != "Reverb":
         add(sec, APPROXIMATED, b.label, f"{prefix} Type", "SPX Room as it sounds on the Reverb bus: " + (
             "as an insertion the reference's is another version, with one summed input and the same signal on both outputs"
             if prefix != "Variation" else "it is not measured as the Variation"), t)
-    elif t in TYPE_MODELS and not prefix.startswith(REVERB_USES.get(t, ("Insertion",))[0]):
+    elif t in TYPE_MODELS and not model and not prefix.startswith(REVERB_USES.get(t, ("Insertion",))[0]):
         add(sec, APPROXIMATED, b.label, f"{prefix} Type", f"{display_name(t)} is measured as an insertion only, not as the {prefix}", t)
     if t == JAZZ_COMBO and raw[2] > 25:
         add(sec, APPROXIMATED, b.label, f"{prefix} Parameter 3", "above 2.5 the distortion is a likeness: the third harmonic is "
@@ -2565,17 +2580,11 @@ def build(sec, b, prefix, t, rotary_ab=False, mode_models=False, type_models=())
     if t == SHIMMER_REVERB:
         add(sec, APPROXIMATED, b.label, f"{prefix} Type", "Shimmer Reverb is matched by levels, decay and pitch only: its late tail is "
             "a network of the plugin's own", t)
-    if t == AMP_CHAIN and not full:
-        add(sec, APPROXIMATED, b.label, f"{prefix} Parameter 9", "the insertion level is a fit: the chain runs 7.915 dB "
-            "below the rendered level and raises its output again (the effects fork's known difference 66)", raw[8])
-        if raw[10]:
-            add(sec, APPROXIMATED, b.label, f"{prefix} Parameter 11", "the speaker's second biquad is fitted to the "
-                "reference's words at 44.1 kHz (the effects fork's known difference 67)", raw[10])
     if t in TANK_REVERBS and prefix.startswith("Insertion"):
         add(sec, APPROXIMATED, b.label, f"{prefix} Parameter 10", "the Dry/Wet is carried with the delays' law, not measured "
             "on these reverb types (the effects fork's Mix)", raw[9])
     b.finish("unused by this type")
-    return state(plugin, mode, values, mode_models=mode_models, model=TYPE_MODELS[t] if t in type_models else None)
+    return state(plugin, mode, values, mode_models=mode_models, model=model or (TYPE_MODELS[t] if t in type_models else None))
 
 
 # Part 2-band EQ
@@ -3077,7 +3086,7 @@ def system_box_params(c, c1, fx, rotary_ab=False, type_models=()):
     return out
 
 
-def part(sec, p, pb, rotary=None, rotary_ab=False, mode_models=False, type_models=()):
+def part(sec, p, pb, rotary=None, rotary_ab=False, mode_models=False, type_models=(), exact=()):
     """The Part's Insertion A and B and its Part EQs, in signal order (the insertions in the
     Part's connection order, then the 3-band and 2-band EQs): [(label, state, display name)]. Insertion
     types the plugins do not build yet are left out and reported."""
@@ -3100,7 +3109,7 @@ def part(sec, p, pb, rotary=None, rotary_ab=False, mode_models=False, type_model
         elif is_built(t, rotary_ab, type_models) and not (why := unbuilt(t, b, f"Insertion-{letter}", type_models)):
             b.skip(f"Insertion-{letter} Type")
             inserts.append((f"Insertion {letter}", build(sec, b, f"Insertion-{letter}", t, rotary_ab=rotary_ab, mode_models=mode_models,
-                                                           type_models=type_models), display_name(t)))
+                                                           type_models=type_models, exact=exact), display_name(t)))
             side_chain(sec, p3, f"Insertion-{letter} Side Chain Part", t)
         else:
             b.finish(why if is_built(t, rotary_ab, type_models) else f"type {type_name(t)} is not built in the effects plugins yet", whole=True)
@@ -3168,7 +3177,7 @@ def return_gain(v):
     return 0.0 if db is None else 10 ** (db / 20)
 
 
-def common(sec, c, c1, c2, rotary_ab=False, mode_models=False, type_models=(), rev_x_hall_exact=False):
+def common(sec, c, c1, c2, rotary_ab=False, mode_models=False, type_models=(), exact=()):
     """The Performance's effects: {"master": master EQ state or None, "mfx": Master Effect state or
     None, "mfx_name": its display name, "reverb"/"variation": (type, state or None, return gain, pan value) or None}. Blocks are
     read and finished here."""
@@ -3186,7 +3195,7 @@ def common(sec, c, c1, c2, rotary_ab=False, mode_models=False, type_models=(), r
         mfx.skip("Master Effect Type")
         mfx.skip("Master Effect Preset Number")
         out["mfx"], out["mfx_name"] = build(sec, mfx, "Master Effect", t, rotary_ab=rotary_ab, mode_models=mode_models,
-                                            type_models=type_models), display_name(t)
+                                            type_models=type_models, exact=exact), display_name(t)
         side_chain(sec, c2, "Master Effect Side Chain Part", t)
         c2.skip("Master Effect Side Chain Part")
     elif c1["Master Effect Switch"]:
@@ -3231,8 +3240,8 @@ def common(sec, c, c1, c2, rotary_ab=False, mode_models=False, type_models=(), r
         if not why:
             b.skip(f"{name} Type")
             b.skip(f"{name} Preset Number")
-            built = build(sec, b, name, t, rotary_ab=rotary_ab, mode_models=mode_models, type_models=type_models)
-            if t == REV_X_HALL and not rev_x_hall_exact:
+            built = build(sec, b, name, t, rotary_ab=rotary_ab, mode_models=mode_models, type_models=type_models, exact=exact)
+            if t == REV_X_HALL and t not in exact:
                 add(sec, APPROXIMATED, b.label, "Reverb Type", "REV-X Hall as Hall A, a first version whose decay "
                     "is off for some settings (the effects fork's known difference 23)", t)
             if kind == "variation":
