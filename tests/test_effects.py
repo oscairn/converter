@@ -636,6 +636,55 @@ class InThePerformance(unittest.TestCase):
         self.assertIn(("common.variation", "Variation Type", "approximated"), items)
         self.assertIn(("common.mfx", "Master Effect Type", "dropped"), items)
 
+    def _versions(self, perf, version):
+        """`convert` with the effects of package `version`, or of {plugin ID: its package's version} (0.7.4 for the rest)."""
+        class Plugins(performance.Plugins):
+            def package_version(self, plugin_id):
+                return version.get(plugin_id, "0.7.4") if isinstance(version, dict) else version
+        rep, (doc, states), _, _ = performance.convert(pfm.write(perf), "x.pfm", Waves(None, None, []), Plugins(), None, None)
+        return rep, doc, states
+
+    def test_classic_compressor_and_multi_fx_variation_models_from_075(self):
+        for t, plugin, raw, old, new in (
+                (effects.CLASSIC_COMPRESSOR, effects.DYNAMICS, {"1": 7, "2": 8, "3": 91, "4": 7, "5": 100},
+                 "org.oscairn.dynamics.yamaha-classic-compressor", "org.oscairn.dynamics.yamaha-classic-compressor-variation"),
+                (effects.AMP_CHAIN, effects.AMP_CHAIN_PLUGIN, self.AMP_MAIN,
+                 "org.oscairn.amp.yamaha-multi-fx-full", "org.oscairn.amp.yamaha-multi-fx-full-variation")):
+            p = fx.part(2, "Lead")
+            fx.set_values(p, ("p2",), "part.p2", _={"Variation Send": 100})
+            perf = fx.performance(p)
+            fx.set_values(perf["common"], ("variation",), "common.variation",
+                          _={"Variation Type": t, **{f"Variation Parameter {n}": v for n, v in raw.items()}})
+            values = {}
+            for version, want in (("0.7.4", old), ("0.7.5", new), ("0.8.0", new), ({plugin: "0.7.5"}, new),
+                                  ({q: "0.7.5" for q in effects.PACKAGE_PLUGINS if q != plugin}, old)):
+                with self.subTest(type=effects.type_name(t), version=version):
+                    rep, doc, states = self._versions(perf, version)
+                    key = self.buses(doc)["Variation"]["chain"][0]
+                    _, model, sha = effects.decode_mode_model_body(effects.decode_oscs_body(states[key].state))
+                    self.assertEqual((model, effects.plugin_of(states[key].state)), (want, plugin))
+                    self.assertIn({"type": effects._MODE_MODEL_INFO[want][2], "id": want, "sha256": sha},
+                                  [{k: i[k] for k in ("type", "id", "sha256")} for i in doc["dependencies"]["items"]])
+                    self.assertEqual(any((i["block"], i["param"]) == ("common.variation", "Variation Type") for i in rep.items), want == old)
+                    values[want] = {k: v for k, v in oscs(states[key].state)[1].items() if k > 2}
+            self.assertEqual(values[old], values[new])  # the same parameters
+            q = fx.part(2, "Lead")
+            ins(q, 0, t, **raw)
+            _, doc, states = self._versions(fx.performance(q), "0.7.5")  # an insertion keeps its own
+            self.assertEqual(effects.decode_mode_model_body(effects.decode_oscs_body(states[doc["parts"][0]["chain"][1]].state))[1], old)
+
+    def test_g_chorus_depth_is_exact_from_075(self):
+        p = fx.part(2, "Lead")
+        ins(p, 0, effects.CHORUS_A, **{"3": 74, "10": 100})
+        fx.set_values(p, ("p2",), "part.p2", _={"Variation Send": 100})
+        perf = fx.performance(p)
+        fx.set_values(perf["common"], ("variation",), "common.variation", _={"Variation Type": effects.CHORUS_A, "Variation Parameter 3": 54})
+        for version, reported in (("0.7.4", True), ("0.7.5", False), ({effects.CHORUS: "0.7.5"}, False), ({effects.REVERB: "0.7.5"}, True)):
+            with self.subTest(version=version):
+                rep, _, _ = self._versions(perf, version)
+                self.assertEqual(any(i["param"] == "Insertion-A Parameter 3" for i in rep.parts[0]["items"]), reported)
+                self.assertEqual(any(i["param"] == "Variation Parameter 3" for i in rep.items), reported)
+
     def test_tank_reverb_insertion_writes_the_mix_and_is_reported_approximated(self):
         p = fx.part(2, "Lead")
         ins(p, 0, effects.REVERB_01_02, **{"10": 34})
@@ -725,15 +774,13 @@ class InThePerformance(unittest.TestCase):
 
     AMP_MAIN = {"1": 20, "4": 4, "5": 18, "7": 15, "8": 50, "9": 109, "11": 2, "14": 10, "15": 40, "16": 48}
 
-    def test_amp_chain_insertion_converts_and_reports_the_fits(self):
+    def test_amp_chain_insertion_converts(self):
         p = fx.part(2, "Lead")
         ins(p, 0, effects.AMP_CHAIN, **self.AMP_MAIN)
         rep, doc, states, _ = self.convert(fx.performance(p))
         self.assertTrue(states[doc["parts"][0]["chain"][1]].state.startswith(
             "oscairn-effects-1 org.oscairn.effects.amp-chain\n1=1\n256=2.0\n257=1.0\n"))
-        items = [(i["status"], i["param"]) for i in rep.parts[0]["items"]]
-        self.assertIn(("approximated", "Insertion-A Parameter 9"), items)
-        self.assertIn(("approximated", "Insertion-A Parameter 11"), items)
+        self.assertFalse([i for i in rep.parts[0]["items"] if i["block"] == "part.ins.0"])
 
     def test_amp_chain_with_an_unbuilt_option_stays_not_built(self):
         for n, v, said in (("2", 1, "wah mode 1"), ("4", 7, "distortion type 7"), ("6", 3, "pre-EQ type 3"),
@@ -2922,7 +2969,7 @@ class AmplifiersAndDistortionsFrom070(unittest.TestCase):
                     self.assertTrue(state.startswith("oscairn-effects-1 org.oscairn.effects.amp-chain\n1=1\n256=2.0\n257=1.0\n"))
                 else:
                     self.assertEqual({k >> 8 for k in oscs(state)[1] if k > 2}, {1})
-                self.assertLessEqual({"Insertion-A Parameter 9", "Insertion-A Parameter 11"}, {i["param"] for i in rep.parts[0]["items"]})
+                self.assertFalse([i for i in rep.parts[0]["items"] if i["block"] == "part.ins.0"])
                 rep, doc, _, _ = self.convert(self.insertion(t, self.CASES[t][0]), version)
                 self.assertIsNone(self.node(doc))
                 self.assertTrue(any(i["note"].startswith("amp chain: ") and "not built" in i["note"] for i in rep.parts[0]["items"]))
