@@ -37,6 +37,12 @@ def _flags(parser):
     return {o for a in parser._actions for o in a.option_strings if o.startswith("--")}
 
 
+def _release(text):
+    if not oscairn.RELEASE.match(text):
+        raise argparse.ArgumentTypeError(f"{text!r}: letters, digits, '.', '_' and '-', 1 to 64, not ending in '.'")
+    return text
+
+
 def build_parser(source, target=None):
     """(the whole parser, its `convert` parser) for one source: the shared flags, the target's and the source's own."""
     target = target or targets.get(DEFAULT_TARGET)
@@ -57,6 +63,9 @@ def build_parser(source, target=None):
                         "(library.install with asLibrary false: each item is copied into the user's storage under a new id) instead of "
                         "as a locked library (asLibrary true, the default)")
     c.add_argument("--no-archive", action="store_true", help="write the library folder only")
+    c.add_argument("--release", type=_release, default="1",
+                   help="the library's own version (default: 1); raise it at every re-issue, as the engine refuses a "
+                        "different library under a version it already has")
     c.add_argument("--limit", type=int, help="convert at most this many performances")
     target.add_flags(c)
     source.add_flags(c)
@@ -219,7 +228,7 @@ def _convert(args, prep, tgt, options, out, staging, command, source):
                                        plugins=plugins.paths if args.pack_plugins else None,
                                        packer=plugins.packer if args.pack_published else None,
                                        repositories=plugins.repositories, packs=packs_used,
-                                       dependencies=plugins.dependencies)
+                                       dependencies=plugins.dependencies, release=args.release)
         for path in paths:
             print(f"archive: {path}")
         if more and len(paths) > 1:  # the reader refuses a slot whose Performance is not in the same archive

@@ -75,6 +75,7 @@ The shared flags and the Oscairn target's (engines, plugins, packaging).
 | `--plugin-dir` | no |  | testing only: a folder holding local builds of the engines' .clap files |
 | `--plugin-version` | no |  | pin a plugin's published version; with local builds, the version of one not here or not loadable |
 | `--published` | no |  | (the default) name each plugin's published, signed release from the package repository by ID and version: the newest the converter supports, or the one --plugin-version pins |
+| `--release` | no | `1` | the library's own version (default: 1); raise it at every re-issue, as the engine refuses a different library under a version it already has |
 | `--repository` | no | `https://packages.oscairn.org` | the package repository, in RFC 0031's form with releases in pieces: an https:// address or a folder of the same layout (default: Oscairn's official one) |
 | `--repository-key` | no | `6a7eceba0a34104fea44e99e8c904fc53f410b4ad7ee615bbb51bf6876630841` | the repository's root key, trusted (default: the official repository's) |
 | `--sample-engine` | no | `pcm` (one of pcm, sfizz) | what an AWM2 or drum Part becomes: org.oscairn.sampler (pcm, the default), best effort: what the engine does not cover is left out and listed in the report (pcm_blocked), a Part it cannot play is muted (pcm_unplayable); or Oscairn Sampler (sfizz) |

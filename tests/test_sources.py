@@ -287,6 +287,14 @@ class Pages(unittest.TestCase):
             with self.subTest(source=name):
                 self.assertEqual(cli.build_parser(sources.get(name))[1].get_default("key_assign"), "source")
 
+    def test_release_flag(self):
+        parser = cli.build_parser(sources.get("yamaha-montage-m"))[0]
+        self.assertEqual(parser.parse_args(["convert", "--out", "x"]).release, "1")
+        self.assertEqual(parser.parse_args(["convert", "--out", "x", "--release", "3"]).release, "3")
+        for bad in ("", "3.", "a b"):
+            with self.subTest(release=bad), contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                parser.parse_args(["convert", "--out", "x", "--release", bad])
+
     def test_help_prints_the_source_s_selectors(self):
         out = io.StringIO()
         with contextlib.redirect_stdout(out), self.assertRaises(SystemExit):
