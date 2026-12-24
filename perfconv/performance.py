@@ -233,11 +233,15 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
         # for a mono AWM2 Part only (Data List); measured: 0-7 play the same, mono or poly, with portamento and on XA Legato elements
         p3.skip("Legato Slope")
         receive = {c: "none" for k, classes in RECEIVE.items() if not p1[k] for c in classes}
-        if not (p1["Receive After Touch"] or p1["Receive PAT"]):
+        # measured: channel pressure reaches a part by Receive After Touch alone (Receive PAT changes nothing for it), and
+        # in Channel mode the host gives the parts channel pressure only, so there Receive After Touch is the whole switch
+        rat, rpat = p1["Receive After Touch"], p1["Receive PAT"]
+        if not (rat if channel_pressure else rat or rpat):
             receive["aftertouch"] = "none"
-        for k in ("Receive After Touch", "Receive PAT"):
-            if not p1[k] and "aftertouch" not in receive:
-                add(sec, DROPPED, "part.p1", k, "the host receives channel and key pressure together: both are received", 0)
+        elif not channel_pressure:
+            for k in ("Receive After Touch", "Receive PAT"):
+                if not p1[k]:
+                    add(sec, DROPPED, "part.p1", k, "the host receives channel and key pressure together: both are received", 0)
         if "expression" in receive:
             add(sec, APPROXIMATED, "part.p1", "Receive Volume / Expression", "the host leaves out expression (CC 11) only: "
                 "volume (CC 7) still reaches the part", 0)

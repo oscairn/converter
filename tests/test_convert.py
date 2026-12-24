@@ -150,6 +150,19 @@ class Receive(unittest.TestCase):
         self.assertEqual([(i["status"], i["param"]) for i in items], [("dropped", "Receive PAT"), ("dropped", "Receive Ribbon Controller")])
         self.assertIn("no per-part receive setting", items[1]["note"])
 
+    def test_in_channel_mode_receive_after_touch_alone_decides(self):
+        # measured: channel pressure reaches a part by Receive After Touch alone, whatever Receive PAT says
+        for rat, rpat, want in ((0, 1, {"aftertouch": "none"}), (1, 0, None), (0, 0, {"aftertouch": "none"})):
+            with self.subTest(rat=rat, rpat=rpat):
+                perf = fx.performance(fx.part(3, "Part"))
+                fx.set_values(perf, ("common", "c1"), "common.c1", _={"Keyboard After Touch Mode": 1})
+                fx.set_values(perf["parts"][0], ("p1",), "part.p1", _={"Receive After Touch": rat, "Receive PAT": rpat})
+                from perfconv import performance
+                from perfconv.waves import Waves
+                rep, (doc, _), _, _ = performance.convert(pfm.write(perf), "x.pfm", Waves(None, None, []), performance.Plugins(), None)
+                self.assertEqual(doc["parts"][0]["input"].get("receive"), want)
+                self.assertFalse([i for i in rep.parts[0]["items"] if i["param"].startswith("Receive ")])
+
 
 class PerformanceControls(unittest.TestCase):
     def convert(self, common, c2=()):
