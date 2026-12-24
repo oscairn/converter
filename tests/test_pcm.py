@@ -686,6 +686,16 @@ class Choice(Base):
                          ["Insertion Effect A Parameter 5", "Insertion Effect B Parameter 6", "Part Variation Send",
                           "Master Effect Parameter 1", "Part 2 Assignable Knob 1", "Motion Seq Length"])
 
+    def test_a_box_on_a_switched_off_insertion_moves_nothing_and_needs_no_host_target(self):
+        p = self.part({1: {"Controller_Set_Source": 1, "Controller_Set_Destination": 5},  # Insertion Effect A Parameter 5
+                       2: {"Controller_Set_Source": 1, "Controller_Set_Destination": 30}})  # Insertion Effect B Parameter 6
+        fx.set_values(p, ("p1",), "part.p1", _={"Insertion FX A Switch": 0, "Insertion FX B Switch": 0})
+        rep, _, doc, _ = self.convert(p)
+        sec = rep.parts[0]
+        self.assertEqual(sec["pcm_host_missing"], [])
+        self.assertFalse([i for i in sec["items"] if i["block"].startswith("part.ctrlbox")])
+        self.assertFalse([c for c in doc["controls"] if c["targets"]])
+
     def test_a_knob_box_drives_the_plugins_knob_parameter(self):
         p = self.part({1: {"Controller_Set_Source": 9, "Controller_Set_Destination": 60, "Controller_Set_Ratio": 128 + 64}})
         _, _, doc, _ = self.convert(p)

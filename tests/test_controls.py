@@ -550,8 +550,17 @@ class Common(unittest.TestCase):
         self.assertAlmostEqual(self.values(states, node)[t["param"]], effects.TANK_SECONDS[37])
         self.assertIn({"control": "knob:1", "kind": "control", "id": c["id"], "part": 0}, doc["assignments"])
         self.assertFalse([i for i in rep.items if "ctrlbox" in i["block"]])
-        rep, doc, _, _ = self.system((8, 199, 32))
-        self.assertEqual([i["note"] for i in rep.items if "ctrlbox" in i["block"]], ["the Master Effect is off"])
+        rep, doc, _, _ = self.system((8, 199, 32))  # the Master Effect is off: the box moves nothing on the reference either
+        self.assertEqual([i["note"] for i in rep.items if "ctrlbox" in i["block"]], [])
+        self.assertFalse([c for c in doc["controls"] if c["part"] == 0 and c["name"] != "Super Knob" and c["targets"]])
+
+    def test_a_box_on_a_switched_off_effects_return_moves_nothing(self):
+        perf = fx.performance(fx.part(2))
+        self.common_box(perf, 0, 8, 358, 32)
+        fx.set_values(perf["common"], ("c1",), "common.c1", _={"Variation Switch": 0})
+        rep, doc, _, _ = convert(perf)
+        self.assertFalse([i for i in rep.items if "ctrlbox" in i["block"]])
+        self.assertFalse([t for c in doc["controls"] for t in c["targets"] if t.get("kind") != "control"])
 
     def test_boxes_on_a_return_move_the_bus(self):
         # measured: Reverb Return 40, +32 from the knob at controller value 96 plays as 88
@@ -787,13 +796,14 @@ class SendBoxes(unittest.TestCase):
         self.assertAlmostEqual(sends[0]["level"], effects.send_gain(v), places=2)  # the send law, not a gain offset
         self.assertLess(t["curve"]["points"][127], t["curve"]["points"][0])  # reversed: more knob, less send
 
-    def test_without_the_effect_the_box_is_still_dropped(self):
+    def test_with_the_effect_off_the_box_moves_nothing(self):
+        # a send to a switched-off effect is heard nowhere on the reference either: neither the box nor the send is a drop
         perf = self.perf((8, 20, False), None)
         fx.set_values(perf["common"], ("c1",), "common.c1", _={"Reverb Switch": 0})
         rep, doc, _, _ = convert(perf)
         self.assertEqual(doc["controls"], [])
-        self.assertEqual([(i["status"], i["note"]) for i in rep.parts[0]["items"] if "ctrlbox" in i["block"]],
-                         [("dropped", "the effect it sends to is off")])
+        self.assertEqual(doc["parts"][0]["sends"], [])
+        self.assertEqual([i for i in rep.parts[0]["items"] if "ctrlbox" in i["block"] or i["param"] == "Reverb Send"], [])
 
     def test_a_performance_without_send_boxes_is_unchanged(self):
         _, doc, _, _ = convert(self.perf(None, None))

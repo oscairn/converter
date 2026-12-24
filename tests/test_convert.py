@@ -183,6 +183,37 @@ class PerformanceControls(unittest.TestCase):
             rep, _, _, _ = performance.convert(pfm.write(fx.performance(p)), "x.pfm", Waves(None, None, []), performance.Plugins(), None)
             self.assertNotIn("Legato Slope", [i["param"] for i in rep.parts[0]["items"]], (engine, poly))
 
+    def _part_items(self, p, c1=None, c2=None):
+        from perfconv import performance
+        from perfconv.waves import Waves
+        perf = fx.performance(p)
+        fx.set_values(perf, ("common", "c1"), "common.c1", _=c1 or {})
+        fx.set_values(perf, ("common", "c2"), "common.c2", _=c2 or {})
+        rep, _, _, _ = performance.convert(pfm.write(perf), "x.pfm", Waves(None, None, []), performance.Plugins(), None)
+        return rep
+
+    def test_sends_to_a_switched_off_effect_are_not_reported(self):  # they reach nothing on the reference either
+        for engine in (0, 1, 3):
+            p = fx.part(engine)
+            fx.set_values(p, ("p2",), "part.p2", _={"Reverb Send": 90, "Variation Send": 80})
+            fx.set_values(p, ("p3",), "part.p3", _={"Insertion to Reverb Send Level": 90, "Insertion to Variation Send Level": 80})
+            rep = self._part_items(p, {"Reverb Switch": 0, "Variation Switch": 0})
+            self.assertFalse([i for i in rep.parts[0]["items"] if "Send" in i["param"]], engine)
+
+    def test_the_master_effects_side_chain_is_not_reported_while_it_is_off(self):
+        rep = self._part_items(fx.part(3), {"Master Effect Switch": 0}, {"Master Effect Side Chain Part": 3})
+        self.assertNotIn("Master Effect Side Chain Part", [i["param"] for i in rep.items])
+
+    def test_motion_sequence_and_envelope_follower_values_are_not_reported_on_their_own(self):
+        # they act through the Part's lanes and the boxes that take its envelope follower, each reported itself
+        p = fx.part(0)
+        fx.set_values(p, ("p1",), "part.p1", _={"Motion Seq Part Switch": 0})
+        fx.set_values(p, ("p2",), "part.p2", _={"Motion Seq Amplitude": 90, "Motion Seq Pulse Shape": 90, "Motion Seq Smooth": 90,
+                                                "Motion Seq Random": 30, "Envelope Follower Gain": 90, "Envelope Follower Attack": 40,
+                                                "Envelope Follower Release": 40})
+        rep = self._part_items(p)
+        self.assertFalse([i for i in rep.parts[0]["items"] if i["param"].startswith(("Motion Seq", "Envelope Follower"))])
+
     def test_channel_aftertouch_is_written_and_poly_is_not(self):
         items, doc = self.convert({"Keyboard After Touch Mode": 1})
         self.assertEqual(doc["input"], {"aftertouch": "channel"})

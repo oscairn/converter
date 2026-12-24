@@ -260,9 +260,11 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
                 send_raw[kind] = (0, dry_pan or 1.0, shares[kind])
                 if p["engine"] != 1 or not fx[kind]:
                     p3.skip(insertion)  # a Drum Part's only
-                if not fx[kind] or not fx[kind][1]:
-                    p2.drop(key, f"the {kind.capitalize()} is off" if not fx[kind] else
-                            f"the {kind.capitalize()} type is not built yet")
+                if not fx[kind]:  # switched off: the send reaches nothing on the reference either
+                    p2.skip(key)
+                    continue
+                if not fx[kind][1]:
+                    p2.drop(key, f"the {kind.capitalize()} type is not built yet")
                     p3.drop(insertion, f"the {kind.capitalize()} type is not built yet")
                     continue
                 p3.skip(insertion)
@@ -292,7 +294,8 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
         fx_params = effects.box_params(p, p1, vcm=bool(rotary_entry), rotary_ab=rotary_ab, type_models=type_models) if with_effects else {}
         if with_effects:
             fx_params.update(effects.rotary_box_params(fx, index, rotary_why))
-        send_map = {dst: (kind, bool(fx[kind][1])) for dst, kind in ((50, "reverb"), (51, "variation")) if fx and fx[kind]}  # boxes on the sends
+        # boxes on the sends; None: the effect is switched off
+        send_map = {dst: (kind, bool(fx[kind][1]) if fx[kind] else None) for dst, kind in ((50, "reverb"), (51, "variation")) if fx}
         # the Part's offsets with the Performance's, which a scene replaces
         own_offsets = {k: p2.peek(k) - 64 + offsets.get(k, 0) for keys in pcm.SCENE_OFFSETS.values() for k in keys}
         pcm_sound = unplayable = pcm_version = None
@@ -310,7 +313,8 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
             if unplayable:
                 sec["pcm_unplayable"] = unplayable
             if p["engine"] == 0 or (p["engine"] == 1 and pcm_sound):
-                written = [d for d, v in fx_params.items() if not isinstance(v, str)]  # the insertion parameters with a target
+                # the insertion parameters with a target, or on a switched-off insertion (nothing to move)
+                written = [d for d, v in fx_params.items() if not isinstance(v, str) or isinstance(v, effects.Off)]
                 sec["pcm_host_missing"] = sorted({pcm.host_name(d) for _, d in pcm.host_missing(p, [*written, *send_map])})
         if p["engine"] == 2 and fm_engine == "fm2":
             taken = fm2.engine_boxes(p)  # the boxes in the sound; their parameter sources are the plugin's parameters
@@ -714,10 +718,11 @@ def _lane(sec, prefix, lane, i):
 
 # Part values with no effect on the sound of a standalone Performance (hardware MIDI routing,
 # panel grouping and categories), or that only matter through a feature reported as a whole
-# (side chains through insertion effects, knob values through controller assignments).
+# (side chains through insertion effects, knob values through controller assignments, the Part's motion sequence
+# settings through its lanes, its envelope follower through the boxes that take it as their source).
 NO_EFFECT = {
-    "p1": ("Part Mode", "Receive ", "Transmit ", "Slider Direction"),
-    "p2": ("Part Main Category", "Part Sub Category", "Assignable Knob", "MotionSeq View Lane",
+    "p1": ("Part Mode", "Receive ", "Transmit ", "Slider Direction", "Motion Seq "),
+    "p2": ("Part Main Category", "Part Sub Category", "Assignable Knob", "MotionSeq View Lane", "Motion Seq ", "Envelope Follower ",
            "Pitch Control Group", "Arpeggio Group", "Note Range Group", "Element Count"),
     "p3": ("Insertion-A Side Chain Part", "Insertion-B Side Chain Part"),
     "zone": ("MIDI ",),

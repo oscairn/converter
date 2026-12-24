@@ -3021,6 +3021,10 @@ def _type_boxes(t, raw, numbers, label, rotary_ab=False, type_models=()):
     return out
 
 
+class Off(str):
+    """A box's reason for an effect that is switched off: the box moves nothing on the reference either."""
+
+
 def box_params(p, p1, vcm=False, rotary_ab=False, type_models=()):
     """{controller box destination 1-48 (Insertion A and B Parameter 1-24): _type_boxes' value}; only the destinations the Part's
     active boxes have."""
@@ -3032,7 +3036,7 @@ def box_params(p, p1, vcm=False, rotary_ab=False, type_models=()):
         numbers = [n for n in range(1, 25) if first + n - 1 in boxed]
         v = pfm.decode(p["ins"][i], f"part.ins.{i}")
         t = v[f"{prefix} Type"]
-        why = (f"Insertion {letter} is off" if not t or not p1.peek(f"Insertion FX {letter} Switch") else
+        why = (Off(f"Insertion {letter} is off") if not t or not p1.peek(f"Insertion FX {letter} Switch") else
                "Part 1's Insertion B plays the VCM Rotary, not its own type" if vcm and letter == "B" else
                _box_blocker(t, prefix, v, rotary_ab, type_models))
         found = {n: why for n in numbers} if why else _type_boxes(t, _raws(v, prefix), numbers, f"Insertion {letter}", rotary_ab, type_models)
@@ -3065,7 +3069,7 @@ def system_box_params(c, c1, fx, rotary_ab=False, type_models=()):
             continue
         v = pfm.decode(c[key], "common." + key)
         t = v[f"{prefix} Type"]
-        why = ("system effects were not converted" if not fx else f"the {prefix} is off" if not t or not c1[f"{prefix} Switch"] else
+        why = ("system effects were not converted" if not fx else Off(f"the {prefix} is off") if not t or not c1[f"{prefix} Switch"] else
                _box_blocker(t, prefix, v, rotary_ab, type_models) or
                (None if (fx[key] if key == "mfx" else fx[key][1]) else f"the {prefix} was not converted"))
         found = {n: why for n in ns} if why else _type_boxes(t, _raws(v, prefix), ns, label, rotary_ab, type_models)
@@ -3192,7 +3196,7 @@ def common(sec, c, c1, c2, rotary_ab=False, mode_models=False, type_models=(), r
         c2.drop("Master Effect Side Chain Part", "the Master Effect is not built yet")
     else:
         mfx.finish("the Master Effect is off", whole=True)
-        c2.drop("Master Effect Side Chain Part", "the Master Effect is off")
+        c2.skip("Master Effect Side Chain Part")  # moves nothing while the Master Effect is off
     for key in ("Master Effect Envelope Follower Gain", "Master Effect Envelope Follower Attack",
                 "Master Effect Envelope Follower Release"):
         c2.drop(key, "the Master Effect's envelope follower is not converted yet")
