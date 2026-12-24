@@ -248,7 +248,7 @@ gives the level, as an absolute target with a table curve; several sources on on
 other sources (motion sequences, envelope followers) and common boxes on other destinations are reported. A Part Volume
 box with a curve other than the linear preset (bank 0, type 0, parameter 1 at 5) takes the curve measured on the reference
 in place of the source's position (`perfconv/box_curves.json`, copied by `tools/import_box_curves.py` from the sample
-engine's `core/curves.inc`); a curve not measured there, and other curves on the other destinations here, are taken as
+engine's `crates/sample-voice/src/curves.rs`); a curve not measured there, and other curves on the other destinations here, are taken as
 linear and reported.
 
 ### Fitted tables

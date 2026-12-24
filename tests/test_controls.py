@@ -55,6 +55,12 @@ def apply(t, x):
 
 
 class Law(unittest.TestCase):
+    def test_the_box_curves_are_the_sample_engines_145(self):
+        # (bank, type, parameter 1, parameter 2): one of the 64 curves the table gained (type 2's second parameter counts)
+        points = controls.curve_points((0, 2, 5, 0))
+        self.assertEqual((len(controls._BOX_CURVES), len(points), points[0], points[-1]), (145, 128, 0.0, 1.0))
+        self.assertIsNone(controls.curve_points((0, 4, 5, 0)))  # not measured
+
     def test_measured_law(self):
         # s x ratio x c(x), c = 2x unipolar, 2x - 1 bipolar, with s measured per destination: Part
         # Volume 1, an operator's level 0.75, the FM-X cutoff 8. Checked where it lands: the stored
