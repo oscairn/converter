@@ -56,7 +56,7 @@ import os
 import re
 
 from . import pfm
-from .effects import DAMPER_PARAM, boxes_offsets, return_gain, send_gain as effects_send_gain
+from .effects import DAMPER_PARAM, Off, boxes_offsets, return_gain, send_gain as effects_send_gain
 from .levels import pan
 from .report import APPROXIMATED, CONVERTED, DROPPED, Block, add
 
@@ -303,8 +303,9 @@ class Part:
         """`fx_params`: effects.box_params, the insertion parameters' destinations, whose boxes become targets on that
         effect's node (or are dropped with its reason). `analog`: an
         anxcontrols.Boxes, which takes the boxes on its destinations (a filter's cutoff and the vibrato's depth).
-        `sends`: {50 or 51: (bus kind, whether its effect is built)} for the Part Reverb and Variation Send, whose boxes
-        become send targets on the part's own control (the bus is named by its kind until the buses exist)."""
+        `sends`: {50 or 51: (bus kind, whether its effect is built, None when it is switched off)} for the Part Reverb and
+        Variation Send, whose boxes become send targets on the part's own control (the bus is named by its kind until the
+        buses exist)."""
         self.section, self.p2, self.values, self.ranges, self.level_of = section, p2, values, ranges, level_of
         fx_params = fx_params or {}
         self.fx_rest = {}  # rest_values: the insertion parameters its boxes move
@@ -360,6 +361,9 @@ class Part:
                 continue
             params = self._params(dst, k, opsw)
             if dst in fx_params:
+                if isinstance(fx_params[dst], Off):
+                    add(section, CONVERTED, b.label, "box")
+                    continue
                 if isinstance(fx_params[dst], str):
                     add(section, DROPPED, b.label, "Controller Set Destination", f"{pcm.host_name(dst)}: {fx_params[dst]}", dst)
                     continue
@@ -402,8 +406,11 @@ class Part:
                 add(section, DROPPED, b.label, "Controller Set Destination", f"{pcm.host_name(dst)}: a system effect's parameter "
                     "(the host's controller boxes are written for insertion parameters and sends only)", dst)
                 continue
+            if dst in sends and sends[dst][1] is None:  # the effect is switched off: the send moves nothing on the reference either
+                add(section, CONVERTED, b.label, "box")
+                continue
             if dst in (50, 51) and dst not in sends:
-                add(section, DROPPED, b.label, "Controller Set Destination", "the effect it sends to is off", dst)
+                add(section, DROPPED, b.label, "Controller Set Destination", "the system effects are not converted", dst)
                 continue
             if dst in sends and not sends[dst][1]:  # no bus is written for it: no send and no target
                 add(section, DROPPED, b.label, "Controller Set Destination",
@@ -723,9 +730,15 @@ def common(section, c, c1, c2, parts, first_id, selected=0, file_parts=(), fx=No
                 if t not in driven.setdefault(src, []):
                     driven[src].append(t)
             continue
-        why = fx_params.get(dst, "no Oscairn control target stands for this destination") if dst not in RETURNS else \
-            None if fx and fx[RETURNS[dst][0]] and fx[RETURNS[dst][0]][1] else f"the {RETURNS[dst][1]} is off or not built yet"
-        if isinstance(why, str):
+        if dst not in RETURNS:
+            why = fx_params.get(dst, "no Oscairn control target stands for this destination")
+        else:
+            kind, name = RETURNS[dst]
+            why = ("system effects were not converted" if not fx else Off(f"the {name} is off") if not fx[kind] else
+                   None if fx[kind][1] else f"the {name} is not built yet")
+        if isinstance(why, Off):
+            add(section, CONVERTED, b.label, "box")
+        elif isinstance(why, str):
             add(section, DROPPED, b.label, "Controller Set Destination", why, dst)
         elif not a_knob and src not in PHYSICAL:
             add(section, DROPPED, b.label, "Controller Set Source", source_reason(src), src)

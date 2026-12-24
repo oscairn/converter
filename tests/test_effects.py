@@ -423,7 +423,7 @@ class InThePart(unittest.TestCase):
                                  "Insertion Effect A Parameter 24: the Rotary Speaker 1 plugin has no parameter for it"])
 
     def test_rotary_speed_box_without_the_rotary(self):
-        # the same box with the insertion off has nothing to drive
+        # the same box with the insertion off has nothing to drive, on the reference either: not a drop
         p = fx.part(2, "Organ")
         ins(p, 0, effects.ROTARY_SPEAKER_1, on=0, **{"16": 0})
         fx.set_values(p, ("ctrlbox", 0), "part.ctrlbox", _={
@@ -431,8 +431,7 @@ class InThePart(unittest.TestCase):
             "Controller Set Ratio": 128 + 60})
         rep, doc, _, _ = self.convert(fx.performance(p))
         self.assertFalse([c for c in doc["controls"] if c["name"] == "Mod Wheel"])
-        self.assertIn(("dropped", "part.ctrlbox[1]", "Controller Set Destination"),
-                      [(i["status"], i["block"], i["param"]) for i in rep.parts[0]["items"]])
+        self.assertFalse([i for i in rep.parts[0]["items"] if i["block"] == "part.ctrlbox[1]"])
 
     def test_compressor_insertion(self):
         p = fx.part(2, "Lead")
