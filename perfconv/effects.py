@@ -353,6 +353,7 @@ TYPE_MODELS_FROM = (0, 6, 0)  # org.oscairn.effects 0.6.0 adds the models that n
 TYPE_MODELS_061_FROM = (0, 6, 1)  # org.oscairn.effects 0.6.1 adds those of TYPES_061
 TYPES_061 = (TEMPO_PHASER, DYNAMIC_PHASER, DYNAMIC_FLANGER, GS1_ENSEMBLE, CONTROL_DELAY)
 TYPE_MODELS_070_FROM = (0, 7, 0)  # org.oscairn.effects 0.7.0 adds those of TYPES_070
+REV_X_HALL_EXACT_FROM = (0, 7, 5)  # org.oscairn.effects 0.7.5 rebuilds Hall A on the reference's own coefficients and delays
 TYPES_070 = (EARLY_REFLECTION, UNI_COMP_DOWN, UNI_COMP_UP, PARALLEL_COMP, MS_EQ_COMPRESSOR, NOISE_GATE_COMP_EQ, VCM_MINI_FILTER,
              VCM_AUTO_WAH, VCM_TOUCH_WAH, VCM_PEDAL_WAH, DYNAMIC_FILTER, TALKING_MODULATOR, ISOLATOR, STEREOPHONIC_OPTIMIZER, PRESENCE,
              AMP_SIMULATOR_2, COMP_DISTORTION, US_HIGH_GAIN, AMP_CHAIN, BRITISH_LEGEND, NOISY, DIGITAL_TURNTABLE, BIT_CRUSHER, WAVE_FOLDER,
@@ -3163,7 +3164,7 @@ def return_gain(v):
     return 0.0 if db is None else 10 ** (db / 20)
 
 
-def common(sec, c, c1, c2, rotary_ab=False, mode_models=False, type_models=()):
+def common(sec, c, c1, c2, rotary_ab=False, mode_models=False, type_models=(), rev_x_hall_exact=False):
     """The Performance's effects: {"master": master EQ state or None, "mfx": Master Effect state or
     None, "mfx_name": its display name, "reverb"/"variation": (type, state or None, return gain, pan value) or None}. Blocks are
     read and finished here."""
@@ -3227,7 +3228,7 @@ def common(sec, c, c1, c2, rotary_ab=False, mode_models=False, type_models=()):
             b.skip(f"{name} Type")
             b.skip(f"{name} Preset Number")
             built = build(sec, b, name, t, rotary_ab=rotary_ab, mode_models=mode_models, type_models=type_models)
-            if t == REV_X_HALL:
+            if t == REV_X_HALL and not rev_x_hall_exact:
                 add(sec, APPROXIMATED, b.label, "Reverb Type", "REV-X Hall as Hall A, a first version whose decay "
                     "is off for some settings (the effects fork's known difference 23)", t)
             if kind == "variation":
