@@ -129,6 +129,18 @@ ELEMENT_NOT_BUILT = ("Filter Cutoff Scaling", "HPF Cutoff Key Follow", "EQ ",
                      "Pitch Velocity", "Random Pitch", "Pitch Key Follow", "Fine Tune Key Follow")
 
 
+def rest_level(level, e1, boxes):
+    """(Element level 0-127 with its element level boxes held at their sources' positions, [(box index, ratio, whether
+    the position is known)]). `e1`: the element's decoded el.e1 values (its Controller Set switches); `boxes` as convert_elements'."""
+    held = []
+    for k, box in enumerate(boxes):
+        if box and box[1] == ELEMENT_LEVEL and e1[f"Controller Set {k + 1} Switch"]:
+            _, _, ratio, bipolar, x = box
+            level += controls.offset(ELEMENT_LEVEL_SCALE, ratio, x or 0.0, bipolar)
+            held.append((k, ratio, x is not None))
+    return min(127, max(0, round(level))), held
+
+
 def grid_db(level):
     """Element level 1-127 as dB on the reference's 0.375 dB grid (the fork's plan, K1)."""
     return -0.375 * round(40 * math.log10(127 / level) / 0.375)
@@ -272,16 +284,12 @@ def convert_elements(elements, section, waves, boxes=(), offsets=None, mono=Fals
             osc.skip("Key On Delay Note Length")
             if osc["Key On Delay Time Length"]:
                 g["oscairn_delay"] = osc.peek("Key On Delay Time Length")
-        level = amp["Element Level"]
-        for k, box in enumerate(boxes):
-            if box and box[1] == ELEMENT_LEVEL and e1.peek(f"Controller Set {k + 1} Switch"):
-                src, _, ratio, bipolar, x = box
-                level += controls.offset(ELEMENT_LEVEL_SCALE, ratio, x or 0.0, bipolar)
-                add(section, APPROXIMATED, e1.label, f"Controller Set {k + 1} Switch",
-                    "an element level box, held at its source's position (Oscairn Sampler has no parameter a control "
-                    "could move) by Part Volume's scale (not measured)" + ("" if x is not None else
-                                                                          "; the source's resting position is not known: taken as 0"), ratio)
-        level = min(127, max(0, round(level)))
+        level, held = rest_level(amp["Element Level"], e1.values, boxes)
+        for k, ratio, known in held:
+            add(section, APPROXIMATED, e1.label, f"Controller Set {k + 1} Switch",
+                "an element level box, held at its source's position (Oscairn Sampler has no parameter a control "
+                "could move) by Part Volume's scale (not measured)" + ("" if known else
+                                                                      "; the source's resting position is not known: taken as 0"), ratio)
         if level == 0:
             for b in (e1, osc, amp, pitch, filt):
                 for k in b.values:

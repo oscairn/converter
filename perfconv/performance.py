@@ -5,7 +5,7 @@ import os
 import re
 import sys
 
-from . import anx, arp, awm2, controls, effects, fm2, fmx, levels, oscairn, pcm, pfm, scenes, va
+from . import anx, arp, awm2, controls, effects, fm2, fmx, levels, organ, oscairn, pcm, pfm, scenes, va
 from .report import APPROXIMATED, Block, DROPPED, TODO, Report, add
 
 # Performance offsets (common.c2) -> the Part offset they add to, those Oscairn Analog applies (anx.build).
@@ -74,7 +74,7 @@ class Plugins:
 
 DEFAULT_VERSION = "0.1.0"  # for an engine whose build is not here, or not loadable on this machine
 RELEASED = {anx.PLUGIN_ID: "0.2.0", awm2.PLUGIN_ID: "0.6.0", va.PLUGIN_ID: "0.18.2", pcm.PLUGIN_ID: "0.13.4",
-            fm2.PLUGIN_ID: "0.6.16", arp.PLUGIN_ID: "0.3.2",  # engines whose current release is past DEFAULT_VERSION
+            fm2.PLUGIN_ID: "0.6.16", arp.PLUGIN_ID: "0.3.2", organ.PLUGIN_ID: "0.2.6",  # engines whose current release is past DEFAULT_VERSION
             # the effect plugins as org.oscairn.effects 0.7.4 holds them
             effects.REVERB: "0.11.1", effects.EQ: "0.5.1", effects.DELAY: "0.6.1", effects.DYNAMICS: "0.7.1",
             effects.TREMOLO_ROTARY: "0.6.1", effects.CHORUS: "0.6.1", effects.AMP_CHAIN_PLUGIN: "0.6.1",
@@ -82,18 +82,18 @@ RELEASED = {anx.PLUGIN_ID: "0.2.0", awm2.PLUGIN_ID: "0.6.0", va.PLUGIN_ID: "0.18
 # The plugin versions whose formats the converter writes, by series (0.x: a new minor version may
 # change them): --published takes the newest published release in its plugin's series.
 SUPPORTED = {fmx.PLUGIN_ID: "0.5", anx.PLUGIN_ID: "0.4", awm2.PLUGIN_ID: "0.8", arp.PLUGIN_ID: "0.3", va.PLUGIN_ID: "0.18.2",
-             pcm.PLUGIN_ID: "0.13", fm2.PLUGIN_ID: "0.6",
+             pcm.PLUGIN_ID: "0.13", fm2.PLUGIN_ID: "0.6", organ.PLUGIN_ID: "0.2",
              effects.EQ: "0.5", effects.DELAY: "0.6", effects.DYNAMICS: effects.DYNAMICS_SERIES, effects.REVERB: "0.11",
              effects.TREMOLO_ROTARY: "0.6", effects.CHORUS: effects.CHORUS_SERIES,
              effects.AMP_CHAIN_PLUGIN: effects.AMP_CHAIN_SERIES, effects.ROTARY: effects.ROTARY_SERIES}
 PLUGIN_FILES = {fmx.PLUGIN_ID: "oscairn-fm.clap", anx.PLUGIN_ID: "oscairn-analog.clap", arp.PLUGIN_ID: arp.PLUGIN_FILE,
                 va.PLUGIN_ID: va.PLUGIN_FILE, pcm.PLUGIN_ID: pcm.PLUGIN_FILE, fm2.PLUGIN_ID: fm2.PLUGIN_FILE,
-                awm2.PLUGIN_ID: awm2.PLUGIN_FILE, effects.EQ: effects.PLUGIN_FILE,
+                awm2.PLUGIN_ID: awm2.PLUGIN_FILE, organ.PLUGIN_ID: organ.PLUGIN_FILE, effects.EQ: effects.PLUGIN_FILE,
                 effects.DELAY: effects.PLUGIN_FILE, effects.DYNAMICS: effects.PLUGIN_FILE, effects.REVERB: effects.PLUGIN_FILE,
                 effects.TREMOLO_ROTARY: effects.PLUGIN_FILE, effects.CHORUS: effects.PLUGIN_FILE,
                 effects.AMP_CHAIN_PLUGIN: effects.PLUGIN_FILE, effects.ROTARY: effects.PLUGIN_FILE}
 ENGINE_NAMES = {fmx.PLUGIN_ID: "Octet", anx.PLUGIN_ID: "Oscairn Analog", awm2.PLUGIN_ID: "Oscairn Sampler", va.PLUGIN_ID: "Oscairn VA",
-                pcm.PLUGIN_ID: "Oscairn Sampler", fm2.PLUGIN_ID: "Oscairn FM"}
+                pcm.PLUGIN_ID: "Oscairn Sampler", fm2.PLUGIN_ID: "Oscairn FM", organ.PLUGIN_ID: "Oscairn Organ"}
 # a Part's receive switches -> the classes of the host's `input.receive` they leave out when off (the host filters them
 # per part from every device, an external keyboard's too); aftertouch is the host's for channel and key pressure together
 RECEIVE = {"Receive Pitch Bend": ("pitchBend",), "Receive Modulation Wheel": ("modulation",), "Receive Breath Controller": ("breath",),
@@ -110,7 +110,8 @@ def report_key_assign(sec, p1, key_assign):
 
 
 def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True, pack_samples=False, arp_only_when_on=False,
-            analog_engine="surge", va_coverage=None, sample_engine="sfizz", pcm_coverage=None, pcm_packs=None, fm_engine="fm", fm2_coverage=None, key_assign="source"):
+            analog_engine="surge", va_coverage=None, sample_engine="sfizz", pcm_coverage=None, pcm_packs=None, fm_engine="fm", fm2_coverage=None, key_assign="source",
+            drawbar_organ=False):
     """Returns (report, performance (doc, node states) or None, [sound (doc, node states)],
     {archive path: bytes, or the file to copy} of the assets its nodes use). `arp_only_when_on`: a part whose
     arpeggio cannot sound as stored (arp.can_sound) gets no arpeggiator node. `arps`: an
@@ -125,7 +126,9 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
     org.oscairn.fm-dexed) or "fm2" (the CLI's default; on Oscairn FM, org.oscairn.fm: what the engine does not play is listed in the Part's report and in its
     `fm2_blocked`); `fm2_coverage`: fm2.Coverage, or any callable from a sound text to the engine's report.
     `key_assign`: "source" (the CLI's default) carries the source's value; "single" writes every sample, Oscairn VA and
-    Oscairn FM Part's Key Assign as Single and reports a source Multi as approximated."""
+    Oscairn FM Part's Key Assign as Single and reports a source Multi as approximated. `drawbar_organ`: an AWM2 Part built
+    from the drawbar waveforms (organ.recognise) becomes Oscairn Organ, org.oscairn.organ; a Part with drawbar waveforms
+    it cannot map stays on the sample engine, the reason in the Part's `organ_not_mapped`."""
     perf = pfm.read(data)
     c = perf["common"]
     name = pfm.decode(c["name"], "common.name") or os.path.basename(source)
@@ -298,8 +301,12 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
         send_map = {dst: (kind, bool(fx[kind][1]) if fx[kind] else None) for dst, kind in ((50, "reverb"), (51, "variation")) if fx}
         # the Part's offsets with the Performance's, which a scene replaces
         own_offsets = {k: p2.peek(k) - 64 + offsets.get(k, 0) for keys in pcm.SCENE_OFFSETS.values() for k in keys}
-        pcm_sound = unplayable = pcm_version = None
-        if p["engine"] in (0, 1) and sample_engine == "pcm":
+        pcm_sound = unplayable = pcm_version = organ_found = None
+        if p["engine"] == 0 and drawbar_organ:
+            organ_found, why = organ.recognise(p, _raw_boxes(p, p2))
+            if why:
+                sec["organ_not_mapped"] = why
+        if organ_found is None and p["engine"] in (0, 1) and sample_engine == "pcm":
             pcm_version = plugins.version(pcm.PLUGIN_ID)
             pcm_sound, blocked, unplayable = pcm.choose(sample_engine, p, waves, offsets, portamento_master, pcm_coverage,
                                                         pcm_packs, key_assign, version=pcm_version)
@@ -385,6 +392,13 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
                     p2.drop(k, "Part offsets are not converted for Oscairn Analog yet")
                 p3.drop("Detune", "not converted for Oscairn Analog yet")
                 pb["lfo"].finish("the Part LFO is not converted for Oscairn Analog yet")
+        elif organ_found is not None:
+            raw_boxes = _raw_boxes(p, p2)  # element level boxes are held at their sources' positions (organ.values)
+            boxes = controls.Part(sec, p["ctrlbox"], p2, [], None, None, level_of, fx_params=fx_params, sends=send_map,
+                                  handled={(b[0], awm2.ELEMENT_LEVEL) for b in raw_boxes if b})
+            ns = oscairn.NodeState(organ.PLUGIN_ID, organ.state(organ.values(sec, p, organ_found, raw_boxes)),
+                                   pool=plugins.pooled(organ.PLUGIN_ID), name=pname)
+            plugin_id = organ.PLUGIN_ID
         elif unplayable:  # muted, with the reason: never the old sampler
             boxes = controls.Part(sec, p["ctrlbox"], p2, [], None, None, level_of, fx_params=fx_params, sends=send_map)
             add(sec, DROPPED, "part", "(part)", f"muted: {unplayable}", 1)
@@ -423,10 +437,7 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
             plugin_id = pcm.PLUGIN_ID
         else:
             plugin_id = awm2.PLUGIN_ID
-            raw_boxes = [pfm.decode(b, "part.ctrlbox") for b in p["ctrlbox"]]
-            raw_boxes = [(b["Controller Set Source"], b["Controller Set Destination"], b["Controller Set Ratio"] - 128,
-                          bool(b["Controller Set Polarity"]), controls.rest_position(b["Controller Set Source"], p2))
-                         if b["Controller Set Switch"] else None for b in raw_boxes]
+            raw_boxes = _raw_boxes(p, p2)
             # the element LFO's mod wheel boxes, and element level boxes at their sources' positions
             handled = {(awm2.MOD_WHEEL, d) for d in awm2.ELFO_DESTINATIONS} | \
                 {(b[0], awm2.ELEMENT_LEVEL) for b in raw_boxes if b}
@@ -754,6 +765,13 @@ def _scene_zones(velocities, arp, own_shift, perf_shift, v):
     zones = _part_zones((v["Zone Note Limit Low"], v["Zone Note Limit High"]), None if arp else limits,
                         velocities, zone_shift, 0 if arp else shift)
     return zones[:8]
+
+
+def _raw_boxes(p, p2):
+    """A Part's controller boxes as (source, destination, ratio, bipolar, source position or None), None for those switched off."""
+    return [(b["Controller Set Source"], b["Controller Set Destination"], b["Controller Set Ratio"] - 128,
+             bool(b["Controller Set Polarity"]), controls.rest_position(b["Controller Set Source"], p2))
+            if b["Controller Set Switch"] else None for b in (pfm.decode(r, "part.ctrlbox") for r in p["ctrlbox"])]
 
 
 def _finish_part(sec, p, pb, boxes_read=True, effects_read=False):

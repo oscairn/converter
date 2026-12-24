@@ -104,6 +104,11 @@ def add_flags(c):
                         "value is carried, the faithful mapping. single: every such Part is written as Single, a difference from "
                         "the source instrument, which stacks a voice on every strike of a sounding key in its Multi mode (the "
                         "report says so for each Part whose source is Multi)")
+    c.add_argument("--drawbar-organ", action="store_true",
+                   help="an AWM2 Part built from the tonewheel drawbar waveforms becomes Oscairn Organ (org.oscairn.organ): its "
+                        "element levels as drawbar positions, its percussion and key click elements as the organ's; a Part with "
+                        "drawbar waveforms it cannot map stays on the sample engine, the reason in the report (organ_not_mapped). "
+                        "Off by default: --sample-engine plays every AWM2 Part")
     c.add_argument("--pcm-coverage", metavar="PCBENCH",
                    help="the engine's own coverage report: its pcbench, built from the source of the pinned org.oscairn.sampler "
                         "(default: $PERFCONV_PCBENCH, or pcbench on the PATH)")
@@ -202,7 +207,7 @@ class OscairnTarget(Target):
         return dict(with_effects=not args.no_effects, pack_samples=args.sample_library or args.pack_samples,
                     analog_engine=args.analog_engine, va_coverage=coverage, sample_engine=args.sample_engine,
                     pcm_coverage=sample_coverage, pcm_packs=packs, fm_engine=args.fm_engine, fm2_coverage=fm_coverage,
-                    key_assign=args.key_assign)
+                    key_assign=args.key_assign, drawbar_organ=args.drawbar_organ)
 
     def plugins(self, args):
         """The run's plugins: published releases (the default) or, for testing, local builds."""
