@@ -173,14 +173,20 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
         exact = effects.exact_types(plugins.package_version)
     fx = effects.common(common, c, c1, c2, rotary_ab=rotary_ab, mode_models=mode_models, type_models=type_models,
                         exact=exact) if with_effects else None
+    on_bus, on_sends = {}, {}  # where each bus' own gain goes: its level, or the sends into it where a control moves that level (it stops at 1)
     if fx:
+        boxed = controls.boxed_returns(c)
+        for kind in ("reverb", "variation"):
+            gain = effects.bus_gain(kind, fx[kind][0], exact) if fx[kind] else 1.0
+            on_bus[kind], on_sends[kind] = (1.0, gain) if kind in boxed else (gain, 1.0)
         off = next((kind for kind in ("reverb", "variation") if fx[kind] and not fx[kind][1]), None)
         if not (fx["reverb"] and fx["variation"]):
             c2.skip("Send Variation To Reverb")
         elif off:
             c2.drop("Send Variation To Reverb", f"the {off.capitalize()} type is not built yet")
         elif fx["variation"][2]:
-            fx["variation_to_reverb"] = effects.send_gain(c2["Send Variation To Reverb"])
+            fx["variation_to_reverb"] = (effects.send_gain(c2["Send Variation To Reverb"]) * effects.VARIATION_TO_REVERB
+                                         * on_sends["reverb"] / on_sends["variation"])
         elif effects.send_gain(c2["Send Variation To Reverb"]):
             add(common, DROPPED, "common.c2", "Send Variation To Reverb", "at Variation Return 0 Oscairn's send after the fader is silent",
                 c2.peek("Send Variation To Reverb"))
@@ -263,7 +269,8 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
             dry_pan = levels.part_level(127, dry, pan_value)[0]
             for kind, key in (("reverb", "Reverb Send"), ("variation", "Variation Send")):
                 insertion = f"Insertion to {kind.capitalize()} Send Level"
-                shares[kind], mean = effects.key_share(p, kind)
+                share, mean = effects.key_share(p, kind)
+                shares[kind] = share * on_sends[kind]
                 send_raw[kind] = (0, dry_pan or 1.0, shares[kind])
                 if p["engine"] != 1 or not fx[kind]:
                     p3.skip(insertion)  # a Drum Part's only
@@ -604,7 +611,7 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
                                           for k in arp_nodes]})
     ctrl.finish("not converted yet")
     sk.finish("the Super Knob's motion sequence is not converted yet", whole=True)
-    built, bus_ids, bus_nodes = _buses(common, fx, parts, part_sends, nodes, states, plugins) if fx else ({}, {}, {})
+    built, bus_ids, bus_nodes = _buses(common, fx, on_bus, parts, part_sends, nodes, states, plugins) if fx else ({}, {}, {})
     for pc in perf_controls:  # the targets name their bus, and its effect's node, now that the buses exist
         for t in pc["targets"]:
             if t["kind"] == "sendLevel":
@@ -624,7 +631,7 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
         if silent and not sp["keyboard"]:  # the reference plays its selected part anyway; the host has none, so this is silent
             add(sp["sec"], APPROXIMATED, "part.p1", "Keyboard Control Switch", "kept as the source says (off): the Performance plays "
                 "no part from the keyboard because every part has Keyboard Control off, so it is silent from the keyboard", 0)
-    perf_scenes = scenes.convert(common, c, master, scene_parts, built, super_knob, arp_control, {p["id"]: p for p in parts})
+    perf_scenes = scenes.convert(common, c, master, scene_parts, built, on_bus, super_knob, arp_control, {p["id"]: p for p in parts})
     for w in wires:  # shortcut: Oscairn keeps no zones on a wire inside a chain once the part is edited
         w["zones"] = inner_zones.get((w["part"], w["from"], w["to"]), w["zones"]) if w["kind"] == "notes" else w["zones"]
     doc = oscairn.performance_doc(oscairn.info(perf_id, name, f"Converted from {os.path.basename(source)}"),
@@ -666,7 +673,7 @@ def _unique(base, among):
     return n
 
 
-def _buses(sec, fx, parts, part_sends, nodes, states, plugins):
+def _buses(sec, fx, on_bus, parts, part_sends, nodes, states, plugins):
     """Reverb and Variation as shared buses fed by the parts' sends, and the Master EQ on a bus every
     part and both of them play through (RFC 0016). A Reverb or Variation whose type is not built yet gets
     no bus: nothing sends to it (the parts' sends and the boxes on them are dropped and reported). Returns ({kind: its bus}, the same,
@@ -698,14 +705,14 @@ def _buses(sec, fx, parts, part_sends, nodes, states, plugins):
         if fx[kind] and fx[kind][1]:
             _, state, gain, pan_value = fx[kind]
             loud, pan = levels.pan(pan_value)
-            ids[kind] = bus(name, [(name, effects.display_name(fx[kind][0]), state)], gain * loud, pan)
+            ids[kind] = bus(name, [(name, effects.display_name(fx[kind][0]), state)], gain * on_bus[kind] * loud, pan)
     for p in players:
         p["sends"] = [{"bus": ids[k], "level": g} for k, g in part_sends.get(p["id"], []) if k in ids]
     if fx.get("variation_to_reverb") and not fx["variation"][2]:
         add(sec, DROPPED, "common.c2", "Send Variation To Reverb", "its boxes rest the Variation Return at 0, where Oscairn's send after the fader is silent")
     elif fx.get("variation_to_reverb"):  # the reference takes it after the Variation Pan and before its Return (measured), Oscairn after both
         p = next(p for p in parts if p["id"] == ids["variation"])
-        p["sends"] = [{"bus": ids["reverb"], "level": fx["variation_to_reverb"] / fx["variation"][2]}]
+        p["sends"] = [{"bus": ids["reverb"], "level": fx["variation_to_reverb"] / (fx["variation"][2] * on_bus["variation"])}]
     built = {k: v for k, v in ids.items() if fx[k][1]}
     on_master = [(label, ename, fx[k]) for label, ename, k in (("Master Effect", fx.get("mfx_name"), "mfx"),
                                                               ("Master EQ", "Master EQ", "master")) if fx[k]]

@@ -673,6 +673,25 @@ class InThePerformance(unittest.TestCase):
             _, doc, states = self._versions(fx.performance(q), "0.7.5")  # an insertion keeps its own
             self.assertEqual(effects.decode_mode_model_body(effects.decode_oscs_body(states[doc["parts"][0]["chain"][1]].state))[1], old)
 
+    def test_the_buses_own_gain(self):
+        # measured at Send and Return 127: the Variation bus is 6.02 dB over the insertion; the reverb models hold it but the rebuilt Hall A
+        perf = fx.performance(fx.part(2, "Lead"))
+        fx.set_values(perf["common"], ("c1",), "common.c1", _={"Reverb Switch": 1, "Variation Switch": 1})
+        fx.set_values(perf["common"], ("c2",), "common.c2", _={"Reverb Return": 127, "Variation Return": 127, "Reverb Pan": 64, "Variation Pan": 64})
+        fx.set_values(perf["common"], ("variation",), "common.variation", _={"Variation Type": effects.CROSS_DELAY})
+        for t, version, want in ((effects.REV_X_HALL, "0.7.4", 1.0), (effects.REV_X_HALL, "0.7.5", 2.0), (effects.REVERB_01_03, "0.7.5", 1.0)):
+            fx.set_values(perf["common"], ("reverb",), "common.reverb", _={"Reverb Type": t})
+            _, doc, _ = self._versions(perf, version)
+            buses = {p["name"]: p["level"] for p in doc["parts"] if p["input"]["kind"] == "bus"}
+            self.assertEqual((buses["Reverb"], buses["Variation"]), (want, 2.0))
+
+    def test_types_whose_drive_on_the_variation_is_not_measured_are_reported(self):
+        for t, there in ((effects.JAZZ_COMBO, True), (effects.MULTI_BAND_COMP, False)):
+            perf = fx.performance(fx.part(2, "Lead"))
+            fx.set_values(perf["common"], ("variation",), "common.variation", _={"Variation Type": t})
+            rep, _, _ = self._versions(perf, "0.7.5")
+            self.assertEqual(any("its drive on the Variation bus" in i["note"] for i in rep.items), there)
+
     def test_g_chorus_depth_is_exact_from_075(self):
         p = fx.part(2, "Lead")
         ins(p, 0, effects.CHORUS_A, **{"3": 74, "10": 100})
@@ -812,6 +831,7 @@ class InThePerformance(unittest.TestCase):
         self.assertEqual(states[var["chain"][0]].state.splitlines()[1], "1=1")
         (send,) = doc["parts"][0]["sends"]
         self.assertEqual(send["bus"], var["id"])
+        self.assertEqual(var["level"], 2.0)  # measured: 6.02 dB over the same effect as an insertion
         # after the fader (Dry Level 64, centred: unity pan): the send makes up for the Dry Level
         self.assertAlmostEqual(send["level"], 1 / 10 ** (-6.02 / 20))
         sw = [w for w in doc["wires"] if w["send"] == var["id"]]
@@ -898,15 +918,15 @@ class InThePerformance(unittest.TestCase):
         return buses.get("Variation"), buses.get("Reverb"), doc, [i for i in rep.items if i["param"] in ("Send Variation To Reverb", "Variation Return")]
 
     def test_the_variation_sends_to_the_reverb_whatever_its_return(self):
-        # measured: the Reverb's tail is the same at Variation Return 127 and 64, and follows the send law
+        # measured: the Reverb's tail is the same at Variation Return 127 and 64, and follows the send law, 3.01 dB over a Part's own send
         for send, returned, pan in ((127, 127, 64), (127, 64, 64), (64, 127, 64), (16, 20, 1)):  # hard panned: the louder side stays louder
             loud = levels.pan(pan)[0]
             var, rev, doc, items = self.variation_to_reverb(send, returned, pan)
             (s,) = var["sends"]
             self.assertEqual((s["bus"], items), (rev["id"], []))
-            self.assertAlmostEqual(s["level"] * var["level"], effects.send_gain(send) * loud)
+            self.assertAlmostEqual(s["level"] * var["level"], effects.send_gain(send) * math.sqrt(2) * loud)
             (wire,) = [w for w in doc["wires"] if w["send"] == rev["id"]]
-            self.assertAlmostEqual(wire["level"], effects.send_gain(send) * loud)
+            self.assertAlmostEqual(wire["level"], effects.send_gain(send) * math.sqrt(2) * loud)
             self.assertEqual(wire["from"], var["chain"][-1])
 
     def test_no_send_from_the_variation(self):
@@ -923,7 +943,7 @@ class InThePerformance(unittest.TestCase):
         for i in (0, 1):
             (s,) = rows[i][var["id"]]["sends"]
             self.assertEqual(s["bus"], rev["id"])
-            self.assertAlmostEqual(s["level"] * rows[i][var["id"]]["level"], effects.send_gain(100))
+            self.assertAlmostEqual(s["level"] * rows[i][var["id"]]["level"], effects.send_gain(100) * math.sqrt(2))
         self.assertEqual(rows[2][var["id"]]["sends"], [])
         self.assertEqual([(i["block"], i["param"]) for i in items], [("common.scene[3]", "Variation Return")])
 

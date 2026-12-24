@@ -573,6 +573,39 @@ class Common(unittest.TestCase):
             self.assertAlmostEqual(drive((t, v / 127)), effects.return_gain(want))
         self.assertAlmostEqual(bus["level"], effects.return_gain(40 + int(64 * 800 / 1023)))
 
+    def test_a_boxed_return_leaves_the_bus_gain_to_the_sends(self):
+        # a control's level stops at 1: the Variation bus' 2x goes on what is sent into it, in the Part, its scenes and its own send to the Reverb
+        def convert_with(box_dst, send, part_box=False):
+            q = fx.part(2)
+            fx.set_values(q, ("p2",), "part.p2", _={"Variation Send": send, "Dry Level": 127, "Pan": 64})
+            if part_box:
+                box(q, 0, 8, 51, 64)
+            perf = fx.performance(q)
+            fx.set_values(perf, ("common", "ctrl"), "common.ctrl", _={"Assignable Knob 1 Value": 0})
+            if box_dst:
+                self.common_box(perf, 0, 8, box_dst, 32)
+            fx.set_values(perf["common"], ("reverb",), "common.reverb", _={"Reverb Type": effects.REVERB_01_03})
+            fx.set_values(perf["common"], ("variation",), "common.variation", _={"Variation Type": effects.CROSS_DELAY})
+            fx.set_values(perf["common"], ("c1",), "common.c1", _={"Reverb Switch": 1, "Variation Switch": 1})
+            fx.set_values(perf["common"], ("c2",), "common.c2", _={"Variation Return": 64, "Variation Pan": 64, "Send Variation To Reverb": 127})
+            fx.set_values(perf["common"], ("scenes", 0, "s1"), "common.scene1", _={"Scene Mixing Memorize Switch": 1})
+            fx.set_values(perf["common"], ("scenes", 0, "s2"), "common.scene2", _={"Variation Return": 127})
+            fx.set_values(q, ("scenes", 0), "part.scene", _={"Variation Send": send, "Dry Level": 127, "Pan": 64, "Volume": 127})
+            rep, doc, _, _ = convert(perf)
+            var = next(p for p in doc["parts"] if p["name"] == "Variation")
+            rows = {e["part"]: e for e in doc["scenes"][0]["parts"]}
+            own = lambda sends: next(s["level"] for s in sends if s["bus"] == var["id"])  # noqa: E731
+            return (own(doc["parts"][0]["sends"]), var["level"], own(rows[1]["sends"]), rows[var["id"]]["level"],
+                    var["level"] * var["sends"][0]["level"], [i for i in rep.items + rep.parts[0]["items"] if "own gain" in i["note"]])
+        g, r = effects.send_gain, effects.return_gain
+        for dst, sends, bus, wet in ((None, 1.0, 2.0, 2 ** 0.5), (358, 2.0, 1.0, 0.5 ** 0.5)):
+            got = convert_with(dst, 100)
+            for a, b in zip(got, (g(100) * sends, r(64) * bus, g(100) * sends, r(127) * bus, wet)):
+                self.assertAlmostEqual(a, b)
+            self.assertEqual(got[-1], [])
+        self.assertEqual(len(convert_with(358, 100, part_box=True)[-1]), 1)  # its own control stops at 1 too
+        self.assertEqual(convert_with(None, 100, part_box=True)[-1], [])
+
     def test_the_wheel_on_a_system_effect_keeps_its_own_function(self):
         _, doc, _, _ = self.system((1, 359, 32))
         (c,) = [c for c in doc["controls"] if c["part"] == 0 and c["name"] != "Super Knob"]
