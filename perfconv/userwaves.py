@@ -5,8 +5,8 @@ Files (macOS, under /Library/Yamaha/Expanded Softsynth Plugin for MONTAGE M/):
 * `contents/current/waveform/BBNNNN-Waveform.wfm`: one waveform; BB (hex) is its Wave Select
   (1 user, 2-25 libraries), NNNN (hex) its Wave Number. u32 LE keybank count, then 64-byte
   keybanks (little-endian):
-  0 key low, 1 key high, 2 velocity low, 3 velocity high, 4 level (255 = full), 5 pan (64 =
-  centre), 8 root key, 9 coarse (64 = 0), 10 fine (64 = 0), 0x0E sample format (5 = 16-bit
+  0 key low, 1 key high, 2 velocity low, 3 velocity high, 4 level (255 = full, 0.375 dB a step), 5 pan (64 =
+  centre), 8 root key, 9 coarse (64 = 0), 10 fine (64 = 0, 1/64 semitone a step), 0x0E sample format (5 = 16-bit
   linear, 4 = compressed), 0x0F 1 = no loop, 0x12 low nibble: the loop start's sample within its
   16-sample frame, 0x24 u32 sample rate, 0x28 u32 start, 0x2C u32 loop start frame, 0x30 u32
   last sample, 0x38 u32 storage item.
@@ -172,6 +172,10 @@ def extract(root, out):
                      f"hivel={kb['hivel']}", f"pitch_keycenter={kb['root']}"]
                 if kb["coarse"]:
                     r.append(f"transpose={kb['coarse']}")
+                if kb["fine"]:
+                    r.append(f"tune={kb['fine'] * 100 / 64:g}")
+                if kb["level"] != 255:
+                    r.append(f"volume={(kb['level'] - 255) * 0.375:g}")
                 if kb["pan"] != 64:
                     r.append(f"pan={max(-100, min(100, round((kb['pan'] - 64) / 63 * 100)))}")
                 if not kb["noloop"]:

@@ -20,10 +20,10 @@ def pack(v):
     return b"\xce" + struct.pack(">I", v)
 
 
-def keybank(lo, hi, root, fmt, item, samples, loop=None, pan=64):
+def keybank(lo, hi, root, fmt, item, samples, loop=None, pan=64, level=255, fine=0):
     b = bytearray(64)
-    b[0:6] = bytes([lo, hi, 1, 127, 255, pan])
-    b[8:11] = bytes([root, 64, 64])
+    b[0:6] = bytes([lo, hi, 1, 127, level, pan])
+    b[8:11] = bytes([root, 64, 64 + fine])
     b[0x0E], b[0x0F] = fmt, 1 if loop is None else 0
     b[0x12] = (loop or 0) & 0x0F
     struct.pack_into("<IIII", b, 0x24, 44100, 0, (loop or 0) >> 4, samples - 1)
@@ -37,7 +37,7 @@ class UserWaves(unittest.TestCase):
         r = self.root = self.tmp.name
         os.makedirs(os.path.join(r, "contents", "current", "waveform"))
         os.makedirs(os.path.join(r, "Resources"))
-        banks = [keybank(0, 59, 48, 5, 7, 40, loop=21), keybank(60, 127, 72, 5, 8, 16, pan=1), keybank(0, 127, 60, 4, 9, 16)]
+        banks = [keybank(0, 59, 48, 5, 7, 40, loop=21), keybank(60, 127, 72, 5, 8, 16, pan=1, level=243, fine=-27), keybank(0, 127, 60, 4, 9, 16)]
         with open(os.path.join(r, "contents", "current", "waveform", "190003-Waveform.wfm"), "wb") as f:
             f.write(struct.pack("<I", len(banks)) + b"".join(banks))
         with open(os.path.join(r, "Resources", "8O42_map"), "wb") as f:
@@ -81,6 +81,8 @@ class UserWaves(unittest.TestCase):
         regions, why = Waves(indexes=[index]).regions(25, 3)
         self.assertEqual(why, "")
         self.assertTrue(os.path.isfile(regions[0]["sample"]))
+        # level 243: 12 steps of 0.375 dB under full; fine -27: 1/64 semitone steps; at rest neither is written
+        self.assertEqual([(r.get("volume"), r.get("tune")) for r in regions], [(None, None), ("-4.5", "-42.1875")])
 
 
 if __name__ == "__main__":

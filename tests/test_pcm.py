@@ -351,6 +351,42 @@ class Mapping(Base):
         self.assertEqual(blockers, [])
         self.assertEqual([e["element_number"] for e in snd["elements"]], list(range(1, 13)))
 
+    def many(self, count):
+        p = fx.part(0, "Keys", elements=count)
+        for i in range(count):
+            fx.set_values(p, ("elements", i, "osc"), "el.osc", Wave_Select=0, Wave_Number=6)
+            fx.set_values(p, ("elements", i, "e1"), "el.e1", Element_Switch=1)
+        return p
+
+    def test_0_13_4_holds_73_elements_numbered_to_128(self):
+        p = self.many(80)
+        snd, blockers = pcm.build(p, self.waves, {}, 0, version="0.13.4")
+        self.assertEqual(snd["numbers"], list(range(1, 74)))
+        self.assertEqual([b["param"] for b in blockers], ["Elements past 73"] * 7)
+        snd, blockers = pcm.build(p, self.waves, {}, 0, version="0.13.3")
+        self.assertEqual(snd["numbers"], list(range(1, 33)))
+        self.assertEqual({b["param"] for b in blockers}, {"Elements past 32"})
+        p = self.many(128)
+        for i in range(127):
+            fx.set_values(p, ("elements", i, "e1"), "el.e1", Element_Switch=0)
+        snd, blockers = pcm.build(p, self.waves, {}, 0, version="0.13.4")
+        self.assertEqual((snd["elements"][0]["element_number"], blockers), (128, []))
+        snd, blockers = pcm.build(p, self.waves, {}, 0, version="0.13.3")
+        self.assertEqual((snd["elements"][0]["element_number"], [b["param"] for b in blockers]), (32, ["element_number"]))
+
+    def test_0_13_4_holds_4096_regions_and_samples(self):
+        class Bank:
+            def __init__(self, count):
+                self.bank = [{"sample": f"{k}.wav"} for k in range(count)]
+
+            def regions(self, select, number):
+                return self.bank, ""
+        for version, limit in (("0.13.3", 1024), ("0.13.4", 4096)):
+            snd, blockers = pcm.build(self.part(), Bank(limit), {}, 0, version=version)
+            self.assertEqual((len(snd["regions"]), len(snd["files"]), blockers), (limit, limit, []))
+            snd, blockers = pcm.build(self.part(), Bank(limit + 1), {}, 0, version=version)
+            self.assertEqual((snd["regions"], [b["param"] for b in blockers]), ([], [f"Regions or samples past {limit}"]))
+
     def test_the_known_part_offsets_are_added(self):
         p = self.part(amp={"AEG Release Time": 50})
         fx.set_values(p, ("p2",), "part.p2", AEG_Release_Time=64 + 10)

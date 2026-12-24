@@ -59,6 +59,7 @@ V0_11_ELEMENT = frozenset({"pan_scaling", "fine_keyfollow", "key_assign"})
 V0_11_2_ELEMENT = frozenset(f"box_sw{n}" for n in range(17, 33))
 V0_11_3_ELEMENT = frozenset(f"key_box_sw{n}" for n in range(1, 5))
 OLD_PART_RANGES_0_11_2 = {"bend_up": (0, 24), "bend_down": (-48, 0)}  # widened to -48..+24 in 0.11.3
+V0_13_4_FROM = (0, 13, 4)  # sounds of LIMITS' size and element numbers to 128; before: LIMITS_0_13_3 and 32
 KEY_BOX_FIELDS = [("dst", "Destination", 0), ("ratio", "Ratio", 128), ("pol", "Polarity", 0),
                   ("bank", "Curve Bank", 0), ("curve", "Curve Type", 0),
                   ("p1", "Curve Parameter 1", 0), ("p2", "Curve Parameter 2", 0)]
@@ -100,6 +101,7 @@ def host_missing(p, targets):
 with open(os.path.join(os.path.dirname(__file__), "pcm_params.json")) as _f:
     TABLE = json.load(_f)
 ELEMENT = {r[0]: (i, *r[1:]) for i, r in enumerate(TABLE["element"])}  # id: (index, low, high, default)
+ELEMENT["element_number"] = (ELEMENT["element_number"][0], 1, 128, 1)  # since 0.13.4; the table is 0.11.3's, 1-32
 PART = {r[0]: (i, *r[1:]) for i, r in enumerate(TABLE["part"])}
 
 # (block, key, id, offset): id value = stored value - offset.
@@ -155,7 +157,8 @@ PART_READ = [("p1", "Mono/Poly Mode"), ("p1", "Key Assign Mode"), ("p1", "Portam
 
 
 DROPPED, APPROXIMATED = "dropped", "approximated"  # report.py's statuses
-LIMITS = {"elements": 32, "regions": 1024, "samples": 1024}  # the format's (docs/sound-format.md)
+LIMITS = {"elements": 73, "regions": 4096, "samples": 4096}  # the format's (docs/sound-format.md)
+LIMITS_0_13_3 = {"elements": 32, "regions": 1024, "samples": 1024}
 LOW_PASS = {1, 2, 3, 13, 17}  # LPF24A, LPF18, LPF18s, DualLPF, LPF12+BPF6: played as type 0, the engine's two low-pass sections
 DRUM_KEY_FIRST, DRUM_KEY_LIMIT = 24, 73  # C0..C6 (notes 24..96)
 DRUM_FILTER_TYPE, DRUM_FILTER_GAIN = 4, 255  # LPF12+HPF12 with +3.25 dB passband gain to match the reference
@@ -191,6 +194,10 @@ def _v0_11_3(version):
     return _version(version) >= V0_11_3_FROM
 
 
+def _v0_13_4(version):
+    return _version(version) >= V0_13_4_FROM
+
+
 def _param_counts(version):
     if version is None or _v0_11_3(version):
         return len(PART), len(ELEMENT)
@@ -208,6 +215,7 @@ def build(p, waves, offsets, portamento_master, key_assign="source", version="0.
     {Part offset key: value - 64}. `key_assign`: "source" carries the source's Key Assign Mode; "single" writes every Part as Single, a difference
     from the source (its Multi stacks a voice on every strike of a sounding key)."""
     blockers = []
+    limits = LIMITS if _v0_13_4(version) else LIMITS_0_13_3
     new, v0112, v0113, drum = _v0_11(version), _v0_11_2(version), _v0_11_3(version), p["engine"] == 1
 
     def block(param, value, why, fix="left out", status=DROPPED):
@@ -329,8 +337,8 @@ def build(p, waves, offsets, portamento_master, key_assign="source", version="0.
         if bank is None:
             block("Wave Number", osc["Wave Number"], why, f"element {number} left out")
             continue
-        if len(elements) == LIMITS["elements"]:
-            block("Elements past 32", number, "the format holds 32 elements", f"element {number} left out")
+        if len(elements) == limits["elements"]:
+            block(f"Elements past {limits['elements']}", number, f"the format holds {limits['elements']} elements", f"element {number} left out")
             continue
         if not new:
             for (b, key), neutral in BLOCKED_ELEMENT.items():
@@ -384,14 +392,16 @@ def build(p, waves, offsets, portamento_master, key_assign="source", version="0.
                                     "tune": round((float(r.get("tune", 0)) + fine) * 100), "level": round(float(r.get("volume", 0)) * 100),
                                     "pan": round(float(r.get("pan", 0)) * 100), "element": index, "sample": files.index(r["sample"]),
                                     "loop": (int(r["loop_start"]), int(r["loop_end"]) + 1) if loop else None})
-    while not drum and (len(regions) > LIMITS["regions"] or len(files) > LIMITS["samples"]):
-        block("Regions or samples past 1024", snd["numbers"][-1], "the format holds 1024 regions and 1024 samples",
+    while not drum and (len(regions) > limits["regions"] or len(files) > limits["samples"]):
+        block(f"Regions or samples past {limits['regions']}", snd["numbers"][-1],
+              f"the format holds {limits['regions']} regions and {limits['samples']} samples",
               f"element {snd['numbers'][-1]} left out")
         drop(snd, {len(elements) - 1})
+    old = {**({} if v0113 else OLD_PART_RANGES_0_11_2), **({} if _v0_13_4(version) else {"element_number": (1, 32)})}
     for values, table in (([part], PART), (elements, ELEMENT)):
         for vals in values:
             for pid, x in vals.items():
-                lo, hi = OLD_PART_RANGES_0_11_2[pid] if (not v0113 and table is PART and pid in OLD_PART_RANGES_0_11_2) else table[pid][1:3]
+                lo, hi = old.get(pid) or table[pid][1:3]
                 if not lo <= x <= hi:
                     vals[pid] = min(hi, max(lo, x))
                     block(pid, x, f"outside the engine's range {lo}-{hi}", f"clamped to {vals[pid]}", APPROXIMATED)

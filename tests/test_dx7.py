@@ -357,6 +357,30 @@ class ArchiveAndCLI(unittest.TestCase):
         state = files[s_path + "/nodes/node-1/state/state.clap"].decode("utf-8")
         self.assertIn("algorithm=26", state)  # DX7 alg 18 -> FM-X routing 26
 
+    def test_ids_follow_the_content_not_the_file_name(self):
+        def converted(folder, syx):
+            os.makedirs(os.path.join(self.tmp.name, folder))
+            path = os.path.join(self.tmp.name, folder, "bank.syx")
+            with open(path, "wb") as f:
+                f.write(syx)
+            dx7.convert_syx(path, path + ".olib")
+            manifest, _ = oscairn.read_archive(path + ".olib")
+            return {manifest["id"], *(i["id"] for i in manifest["parts"][0]["items"])}
+        one, two = wrap_vced_syx(make_vced_payload(name="ONE       ")), wrap_vced_syx(make_vced_payload(name="TWO       "))
+        first = converted("a", one)
+        self.assertEqual(len(first), 3)
+        self.assertFalse(first & converted("b", two))
+        self.assertEqual(first, converted("c", one))
+
+    def test_the_archive_names_the_plugin_package_it_needs(self):
+        path = os.path.join(self.tmp.name, "one.syx")
+        with open(path, "wb") as f:
+            f.write(wrap_vced_syx(make_vced_payload(name="ONE       ")))
+        for version in (None, "9.9.9"):
+            dx7.convert_syx(path, path + ".olib", plugin_version=version)
+            manifest, _ = oscairn.read_archive(path + ".olib")
+            self.assertEqual(manifest["dependencies"], {"packages": [{"id": "org.oscairn.fm", "version": version or performance.RELEASED[fm2.PLUGIN_ID]}]})
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -13,15 +13,17 @@ Parameter tables, CLAP parameter IDs, and `OSCS` binary state encoding match `or
 (`oscairn/la` `la-core/src/params.rs`, `la-core/src/syx.rs`, and `oscairn-plugin/src/state.rs`).
 """
 from dataclasses import dataclass
+import hashlib
 import os
 import struct
+import sys
 import tempfile
 
 from . import oscairn
 
 PLUGIN_ID = "org.oscairn.la"
 PLUGIN_FILE = "oscairn-la.clap"
-PLUGIN_VERSION = "0.1.0"
+PLUGIN_VERSION = "0.1.2"
 
 STATE_MAGIC = b"OSCS"
 STATE_FORMAT = 1
@@ -341,8 +343,11 @@ def parse_syx(data, *, verify_checksum=True):
     patches = []
     starts = [(TEMPORARY_ADDR, 0)] + [(MEMORY_ADDR + i * PATCH_BYTES, i + 1) for i in range(BANK_PATCHES)]
     for addr, number in starts:
-        if all(have[addr:addr + PATCH_BYTES]):
+        got = sum(have[addr:addr + PATCH_BYTES])
+        if got == PATCH_BYTES:
             patches.append(decode_patch(bytes(image[addr:addr + PATCH_BYTES]), number))
+        elif got:
+            print(f"warning: D-50 patch {patch_bank_label(number)} is incomplete ({got} of {PATCH_BYTES} bytes); skipped", file=sys.stderr)
     if not patches:
         raise ValueError("SysEx dump holds no whole D-50 patch")
     return patches
@@ -430,8 +435,8 @@ def convert_syx(syx_path, out_path, *, name=None, limit=None, verify_checksum=Tr
 
     stem = os.path.splitext(os.path.basename(syx_path))[0]
     lib_name = name or stem or "D-50 Bank"
-    lib_id = oscairn.stable_id("d50-library", lib_name)
-    source_id = os.path.basename(syx_path)
+    source_id = hashlib.sha256(data).hexdigest()  # the content, not the name: two folders can each hold a bank.syx
+    lib_id = oscairn.stable_id("d50-library", lib_name, source_id)
 
     out_abs = os.path.abspath(out_path)
     os.makedirs(os.path.dirname(out_abs), exist_ok=True)
@@ -450,7 +455,7 @@ def convert_syx(syx_path, out_path, *, name=None, limit=None, verify_checksum=Tr
             oscairn.write_item(os.path.join(staging, "Performances", p_folder), p_doc, p_states, "performance.json")
             items.append(("performance", p_doc["info"]["id"], p_doc["info"]["name"], "Performances/" + p_folder))
 
-        oscairn.write_archive(out_abs, lib_id, lib_name, staging, items)
+        oscairn.write_archive(out_abs, lib_id, lib_name, staging, items, dependencies=oscairn.plugin_packages)
 
     return {
         "archive": out_abs,

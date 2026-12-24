@@ -393,6 +393,11 @@ def _used(root, items):
     return used
 
 
+def plugin_packages(used):
+    """write_archive's `dependencies` for plugins published each in a package of its own ID and version."""
+    return [{"id": pid, "version": version} for _, pid, version in sorted(used)]
+
+
 def _plugin_entries(used, builds):
     """Format 4 plugin declarations and build parts for each CLAP plugin in `used` that
     `builds` ({plugin ID: path}) has, as this device's build."""

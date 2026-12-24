@@ -12,6 +12,7 @@ feedback paths, including the 3-op loop in algorithm 4 and 2-op loop in algorith
 `org.oscairn.fm`'s 88 8-operator routings, with the two unused operators silenced (`level=0`).
 """
 from dataclasses import dataclass
+import hashlib
 import math
 import os
 import tempfile
@@ -441,8 +442,8 @@ def convert_syx(syx_path, out_path, *, name=None, limit=None, verify_checksum=Tr
 
     stem = os.path.splitext(os.path.basename(syx_path))[0]
     lib_name = name or stem or "DX7 Bank"
-    lib_id = oscairn.stable_id("dx7-library", lib_name)
-    source_id = os.path.basename(syx_path)
+    source_id = hashlib.sha256(data).hexdigest()  # the content, not the name: two folders can each hold a bank.syx
+    lib_id = oscairn.stable_id("dx7-library", lib_name, source_id)
 
     out_abs = os.path.abspath(out_path)
     os.makedirs(os.path.dirname(out_abs), exist_ok=True)
@@ -461,7 +462,7 @@ def convert_syx(syx_path, out_path, *, name=None, limit=None, verify_checksum=Tr
             oscairn.write_item(os.path.join(staging, "Performances", p_folder), p_doc, p_states, "performance.json")
             items.append(("performance", p_doc["info"]["id"], p_doc["info"]["name"], "Performances/" + p_folder))
 
-        oscairn.write_archive(out_abs, lib_id, lib_name, staging, items)
+        oscairn.write_archive(out_abs, lib_id, lib_name, staging, items, dependencies=oscairn.plugin_packages)
 
     return {
         "archive": out_abs,

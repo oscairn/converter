@@ -133,7 +133,8 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
     c = perf["common"]
     name = pfm.decode(c["name"], "common.name") or os.path.basename(source)
     rep = Report(source, name)
-    perf_id = oscairn.stable_id("performance", source)
+    origin_path = os.path.abspath(source)  # however the path was typed, one file keeps its IDs
+    perf_id = oscairn.stable_id("performance", origin_path)
     common = rep.items_section = {"converted": 0, "items": rep.items}
 
     c1 = Block(common, "common.c1", c["c1"])
@@ -561,7 +562,7 @@ def convert(data, source, waves, plugins, sfz_dir, arps=None, with_effects=True,
                     i = "AB".index(label[-1])
                     boxes.pedal_target(label, pfm.decode(p["ins"][i], f"part.ins.{i}")[f"Insertion-{label[-1]} Parameter 16"])
                     physical[controls.SUSTAIN_PEDAL] = {"latch": False}  # a pedal, not a switch each press toggles
-            sid = oscairn.stable_id("sound", source, str(index))
+            sid = oscairn.stable_id("sound", origin_path, str(index))
             sinfo = oscairn.info(sid, pname, f"{name}, part {index + 1}", [engine])
             sdoc = oscairn.sound_doc(sinfo, *snodes)
             pcs, pas, scs, sas, knob_ids[index] = boxes.documents((key, skey), part_id, len(perf_controls) + 1, fx_nodes)
