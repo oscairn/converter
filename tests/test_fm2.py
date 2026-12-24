@@ -249,6 +249,12 @@ class Selection(unittest.TestCase):
         self.assertIn(b"ribbon=64", ns.state)  # the ribbon rests centred, as for the sibling engines
         self.assertEqual((fm2.source_param(9), fm2.source_param(6), fm2.source_param(16), fm2.source_param(1)), (257, 264, 265, None))
 
+    def test_0_6_17_motion_lanes(self):
+        sources = (17, 18, 19, 20, 21, 22)
+        self.assertEqual([fm2.motion_lane_param(s, "0.6.17") for s in sources], [None, 267, 268, 269, 270, None])
+        self.assertEqual([fm2.motion_lane_param(s, "0.7.0") for s in sources], [None, 267, 268, 269, 270, None])
+        self.assertEqual([fm2.motion_lane_param(s, "0.6.16") for s in sources], [None] * 6)
+
 
 if __name__ == "__main__":
     unittest.main()
