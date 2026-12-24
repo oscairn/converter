@@ -80,7 +80,7 @@ class Law(unittest.TestCase):
             v = octet_values(states)
             self.assertEqual(v[1051], round(50 + 0.75 * 20 * c))
             self.assertEqual(v[61], round(500 + 8 * 20 * c))
-            # the level at rest is Oscairn's for the knob where it stands (Jacob's decision: no jump on
+            # the level at rest is Oscairn's for the knob where it stands (a decision: no jump on
             # the first touch), within 0.5 dB of the reference's
             level = drive((doc["controls"][0]["targets"][2], x))
             self.assertAlmostEqual(doc["parts"][0]["level"], level)
@@ -309,7 +309,7 @@ class Summing(unittest.TestCase):
 
     def test_relative_targets_follow_the_measured_law(self):
         # a unipolar box with a negative ratio changes nothing at rest and moves the full amount at
-        # the top (start 0.5, end 0.5 - u), as measured, not the RFC note's swapped ends (Jacob's decision)
+        # the top (start 0.5, end 0.5 - u), as measured, not the RFC note's swapped ends (README, Decisions)
         for ratio, bipolar, start, end in ((20, False, 0.5, 0.5 + 0.75 * 40 / 99), (20, True, 0.5 - 0.75 * 20 / 99, 0.5 + 0.75 * 20 / 99),
                                            (-20, True, 0.5 + 0.75 * 20 / 99, 0.5 - 0.75 * 20 / 99),
                                            (-20, False, 0.5, 0.5 - 0.75 * 40 / 99)):

@@ -109,7 +109,7 @@ user performances; any `.pfm` files or folders of them work too. Options:
 | `--pack-plugins` | **Testing only** (warns, as `--plugin-dir`). Carry the engines' local builds the Performances use (from `--plugin-dir`, else the standard CLAP folders) in the archive, as this machine's platform; installing puts them into Oscairn's plugin store, unsigned, so Oscairn asks to install anyway. The nodes' path hints then name only the bundle (`oscairn-fm.clap`), no folder of this machine, so Oscairn finds each build in its store by ID and version; with `--pack-samples` too, the archive holds no local path at all |
 | `--pack-samples` | Carry the sample Parts' samples in the archive as assets (`Assets/<hash>/<file>`, RFC 0009), so the library plays on a device without the wave provider; installing puts them into Oscairn's user library. Plays from Oscairn 399d04d on, which gives pooled instances the asset store (checked with all 84 of a user library loading and sounding, with the local sample folders unreadable) |
 | `--sample-library ID` | Make the sample Parts' samples assets of a local asset library with this ID (RFC 0009), at the same `<hash>/<file>` paths, and write its files to `DIR/sample-library/` (hard links where it can) instead of the archive. Pack that folder with `oscairn-sign asset-package` and install it before the library |
-| `--no-archive` | Write the library folder only |
+| `--no-archive` | Write the library folder only. With or without it, each run removes from `DIR/library` the Performances, Sounds and setlists it did not write itself |
 | `--limit N` | Convert at most N performances |
 
 Output:
@@ -129,7 +129,7 @@ stay in one archive.
 
 ## Plugins
 
-**The rule (Jacob's):** a library built from his own sounds, the Yamaha stock sounds or future
+**The rule:** a library built from the user's own sounds, the Yamaha stock sounds or future
 Roland sounds either carries the published, signed packages from Oscairn's package repository
 (`packages.oscairn.org`), or names them by plugin ID and version so Oscairn downloads them. Local
 self-signed builds (`--plugin-dir`, `--pack-plugins`) are only for active testing.
@@ -236,7 +236,7 @@ values. So the target is an absolute one with a 128-point table: the plugin's va
 under the box's curve. The law is measured on VCM EQ 501's Output Level, the VCM Rotary and Reverb and Variation Send, and taken for
 the other parameters. A box on a switch keeps the host's controller box form (Oscairn's `docs/performance-format.md`,
 "Controller boxes"): relative around the stored value, start 0.5 and end 0.5 + ratio / 64 unipolar, 0.5 ∓ ratio / 128 bipolar.
-Rotary Speaker 1's Speed Control, as Jacob's organs drive it from the mod wheel, turns at wheel value 69 at +60 and at 32 at
+Rotary Speaker 1's Speed Control, as an organ Performance drives it from the mod wheel, turns at wheel value 69 at +60 and at 32 at
 +127, as on the reference. Several boxes on one parameter from one source are one table; from several sources they are relative
 targets that add before the range limits them, reported where the type's law is not straight. The sustain pedal moves the Damper of a Damper Resonance insertion without any controller box: the reference adds CC 64
 to the stored Damper Control, up to 127 (measured as an insertion). So the Part gets a control named Sustain Pedal, assigned to
@@ -312,18 +312,18 @@ With `SAMPLEPACK` (samplepack's tool) it packs synthetic samples and checks the 
 
 - A unipolar box with a negative ratio follows the measured law: no change at rest, its full
   amount at the top (relative target start 0.5, end 0.5 − u), not the swapped ends of RFC 0011's
-  converter note (Jacob, 2026-11-05).
+  converter note (2026-11-05).
 - With several controls on one Part Volume, the part's level at rest is Oscairn's sum of their
   targets, so the first touch of a control does not jump; the reference adds the volumes
-  before the curve, so the level differs slightly (0.4 %, 0.04 dB, in the test's case) (Jacob,
-  2026-11-05).
+  before the curve, so the level differs slightly (0.4 %, 0.04 dB, in the test's case)
+  (2026-11-05).
 
 - The three-band Part EQ's frequency scale is the effects fork's measured table (its decision
   17; the closed form above index 241, where it was not measured), and the Master EQ's the scale
   the instrument displays, which the measurements confirm, rather than the nearest closed forms
-  (within 1.52% and 5.16%) (Jacob).
+  (within 1.52% and 5.16%).
 - `perfconv/layout.json` keeps its names, offsets, sizes and defaults, the defaults taken from
-  the Data List as described at the top (Jacob, 2026-11-06).
+  the Data List as described at the top (2026-11-06).
 
 ## Open decisions
 

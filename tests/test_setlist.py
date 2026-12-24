@@ -6,7 +6,8 @@ import os
 import tempfile
 import unittest
 import zipfile
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
+from unittest import mock
 
 from perfconv import cli, oscairn, pfm, setlist
 from tests import fixtures as fx
@@ -35,14 +36,17 @@ class Export(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def run_cli(self, *args):
+    def run_cli(self, *args, code=0):
+        want = code
         out = os.path.join(self.tmp.name, "out")
         buf = io.StringIO()
         with redirect_stdout(buf):
             code = cli.main(["convert", "--sample-engine", "sfizz", "--analog-engine", "surge", "--fm-engine", "fm", os.path.join(self.user, "400000-Performance.pfm"), "--out", out,
                              "--plugin-dir", self.tmp.name, "--liveset", self.live,
                              "--liveset-performances", self.user, "--liveset-factory", self.factory, *args])
-        self.assertEqual(code, 0)
+        self.assertEqual(code, want)
+        if want:
+            return out
         manifest, files = oscairn.read_archive(os.path.join(out, "Converted Performances.olib"))
         text = files["Setlists/T Street.osetlist/setlist.json"].decode()
         names = list(files)
@@ -92,6 +96,18 @@ class Export(unittest.TestCase):
             manifest, again, names, _ = self.run_cli()
             self.assertEqual((manifest["parts"][0]["items"], json.loads(again)["pages"]), (first["parts"][0]["items"], json.loads(text)["pages"]))
             self.assertEqual([n for n in names if n.startswith("Setlists/")], ["Setlists/T Street.osetlist/setlist.json"])
+
+    def test_a_split_library_fails_with_its_report_written(self):
+        write, err = oscairn.write_archives, io.StringIO()
+        with mock.patch.object(oscairn, "write_archives", lambda *a, **k: write(*a, **k, budget=1)), redirect_stderr(err):
+            out = self.run_cli(code=1)
+        self.assertIn("error: the library was split into several archives", err.getvalue())
+        with open(os.path.join(out, "report.json")) as f:
+            report = json.load(f)
+        self.assertEqual(len(report["performances"]), 3)
+        self.assertTrue(any("split into several archives" in w for w in report["warnings"]))
+        with open(os.path.join(out, "summary.txt")) as f:
+            self.assertIn("Setlist 'T Street'", f.read())
 
     def test_presets_are_included_on_request(self):
         manifest, text, _, _ = self.run_cli("--liveset-include-presets")

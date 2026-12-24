@@ -167,7 +167,7 @@ class Laws(unittest.TestCase):
         self.assertEqual(effects.speed_hz(127), 39.7)  # 39.7018, held to the plugins' range
 
     def test_rotary(self):
-        # Jacob's most common setting: speeds by the speed law, ramps 0.1 s a step, depths
+        # a common setting: speeds by the speed law, ramps 0.1 s a step, depths
         # 100 v / 127 %, balance 100 (v - 64) / 63 %, shelves 200 Hz +9 dB and 4.5 kHz +3 dB, mic 180 deg
         self.assertEqual(self.law(effects.ROTARY_SPEAKER_1, [16, 21, 93, 96, 36, 23, 38, 39, 65, 0, 20, 73, 47, 67, 60, 0]),
                          "oscairn-effects-1 org.oscairn.effects.tremolo-rotary\n1=1\n256=0.0\n257=0.67291259765625\n"

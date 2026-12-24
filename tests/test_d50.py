@@ -255,6 +255,16 @@ class ArchiveAndCLI(unittest.TestCase):
         _, decoded, _ = d50.decode_state(files[s_path + "/nodes/node-1/0/state/state.clap"])
         self.assertEqual(decoded[101], 4.0)
 
+    def test_cli_d50_input_errors_are_one_line(self):
+        bad = os.path.join(self.tmp.name, "bad.syx")
+        with open(bad, "wb") as f:
+            f.write(b"not a dump")
+        for path in (bad, os.path.join(self.tmp.name, "missing.syx"), self.tmp.name):
+            with self.subTest(path=path), self.assertRaises(SystemExit) as e:
+                cli.main(["d50", path, "-o", bad + ".olib"])
+            self.assertTrue(str(e.exception.code).startswith(f"performance-converter: cannot convert {path}: "))  # text: stderr, exit code 1
+            self.assertFalse(os.path.exists(bad + ".olib"))
+
     def test_ids_follow_the_content_not_the_file_name(self):
         def converted(folder, syx):
             os.makedirs(os.path.join(self.tmp.name, folder))

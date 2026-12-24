@@ -141,7 +141,7 @@ LIBRARIES = (".y2l", ".y2u", ".x8l", ".x8u")
 
 def resolve(selectors, esp=None):
     """The .pfm files for --content selectors, in order: all (preset then user), user, preset (factory is the same), a .pfm file, or a
-    folder of them."""
+    folder of them. A file several selectors name is given once, where it comes first."""
     factory = (esp or Esp()).performance
     files = []
     for a in selectors:
@@ -158,7 +158,10 @@ def resolve(selectors, esp=None):
                 raise SystemExit("--content favorites is not supported yet")
             else:
                 raise SystemExit(f"no such file or folder: {path}")
-    return files
+    first = {}
+    for f in files:
+        first.setdefault(os.path.abspath(f), f)
+    return list(first.values())
 
 
 class YamahaPrepared(Prepared):
