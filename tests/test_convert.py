@@ -173,15 +173,15 @@ class PerformanceControls(unittest.TestCase):
             items, _ = self.convert({}, {"Split Points": n, "Split Point 1": 40, "Split Point 2": 70, "Split Point 3": 90})
             self.assertFalse([i for i in items if i.startswith("Split Point")], n)
 
-    def test_legato_slope_is_reported_for_a_mono_awm2_part_only(self):
+    def test_legato_slope_is_never_reported(self):
         from perfconv import performance
         from perfconv.waves import Waves
-        for engine, poly, reported in ((0, 0, True), (0, 1, False), (2, 0, False), (2, 1, False), (3, 0, False), (3, 1, False)):
+        for engine, poly in ((0, 0), (0, 1), (2, 0), (2, 1), (3, 0), (3, 1)):
             p = fx.part(engine)
             fx.set_values(p, ("p1",), "part.p1", _={"Mono/Poly Mode": poly})
             fx.set_values(p, ("p3",), "part.p3", _={"Legato Slope": 5})
             rep, _, _, _ = performance.convert(pfm.write(fx.performance(p)), "x.pfm", Waves(None, None, []), performance.Plugins(), None)
-            self.assertEqual("Legato Slope" in [i["param"] for i in rep.parts[0]["items"]], reported, (engine, poly))
+            self.assertNotIn("Legato Slope", [i["param"] for i in rep.parts[0]["items"]], (engine, poly))
 
     def test_channel_aftertouch_is_written_and_poly_is_not(self):
         items, doc = self.convert({"Keyboard After Touch Mode": 1})
