@@ -136,6 +136,61 @@ class Documents(unittest.TestCase):
             {"type": "org.oscairn.effects.reverb-model", "id": "org.oscairn.reverb.yamaha-spx-hall", "sha256": h1},
         ]})
 
+    def test_model_package_mapping_and_archive_dependencies(self):
+        self.assertEqual(oscairn.model_package_for("org.oscairn.effects.reverb-model", "org.oscairn.reverb.yamaha-rev-x-hall"),
+                         "org.oscairn.effects.yamaha")
+        self.assertEqual(oscairn.model_package_for("org.oscairn.effects.chorus-model", "org.oscairn.chorus.roland-ce-1"),
+                         "org.oscairn.effects.roland")
+        self.assertEqual(oscairn.model_package_for("org.oscairn.fm.model", "org.oscairn.fm.yamaha-fm-x"),
+                         "org.oscairn.fm.yamaha")
+        self.assertEqual(oscairn.model_package_for("org.oscairn.sampler.model", "org.oscairn.sampler.yamaha-awm2"),
+                         "org.oscairn.sampler.yamaha")
+        self.assertEqual(oscairn.model_package_for("org.oscairn.va.model", "org.oscairn.va.yamaha-an-x"),
+                         "org.oscairn.va.yamaha")
+        self.assertEqual(oscairn.model_package_for("org.oscairn.organ.voicing", "org.oscairn.organ.roland-vtw"),
+                         "org.oscairn.organ.roland")
+        self.assertEqual(oscairn.model_package_for("org.oscairn.organ.voicing", "org.oscairn.organ.setbfree"),
+                         "org.oscairn.organ.setbfree")
+        self.assertIsNone(oscairn.model_package_for("org.oscairn.effects.rotary-model", "org.oscairn.rotary.oscairn"))
+        self.assertIsNone(oscairn.model_package_for("org.oscairn.organ.voicing", "org.oscairn.organ.oscairn"))
+        self.assertIsNone(oscairn.model_package_for("org.oscairn.effects.reverb-model", "org.oscairn.reverb.unknown-hall"))
+
+        sha = "a" * 64
+        root = os.path.join(self.tmp.name, "model-lib")
+        nodes = [
+            oscairn.node("node-1", "FM", "org.oscairn.fm", "0.6.16", "oscairn-fm.clap",
+                         assets=[oscairn.model_asset("org.oscairn.fm.model", "org.oscairn.fm.yamaha-fm-x", sha)]),
+            oscairn.node("node-2", "VA", "org.oscairn.va", "0.18.2", "oscairn-va.clap",
+                         assets=[oscairn.model_asset("org.oscairn.va.model", "org.oscairn.va.yamaha-an-x", sha)]),
+            oscairn.node("node-3", "PCM", "org.oscairn.sampler", "0.13.4", "oscairn-sampler.clap",
+                         assets=[oscairn.model_asset("org.oscairn.sampler.model", "org.oscairn.sampler.yamaha-awm2", sha)]),
+            oscairn.effect_node("node-4", "Rev", "org.oscairn.effects.reverb", "0.11.1", "oscairn-effects.clap",
+                                item_choices=[{"picker": "model", "value": 0, "type": "org.oscairn.effects.reverb-model",
+                                               "id": "org.oscairn.reverb.yamaha-rev-x-hall", "sha256": sha}]),
+        ]
+        parts = [oscairn.part(1, "P", ["node-1", "node-2", "node-3", "node-4"], [oscairn.zone()])]
+        doc = oscairn.performance_doc(oscairn.info("0123456789abcdef", "All"), 120, nodes, oscairn.part_wires(parts, nodes), parts)
+        oscairn.write_item(os.path.join(root, "Performances", "All.oscairn"), doc, {}, "performance.json")
+        path = os.path.join(self.tmp.name, "models.olib")
+        items = [("performance", "0123456789abcdef", "All", "Performances/All.oscairn")]
+
+        # Without a dependencies callback, model packs are still pinned.
+        manifest = oscairn.write_archive(path, "lib-id", "Lib", root, items)
+        self.assertEqual(manifest["dependencies"], {"packages": [
+            {"id": "org.oscairn.effects.yamaha", "version": oscairn.MODEL_PACKAGES["org.oscairn.effects.yamaha"]},
+            {"id": "org.oscairn.fm.yamaha", "version": oscairn.MODEL_PACKAGES["org.oscairn.fm.yamaha"]},
+            {"id": "org.oscairn.sampler.yamaha", "version": oscairn.MODEL_PACKAGES["org.oscairn.sampler.yamaha"]},
+            {"id": "org.oscairn.va.yamaha", "version": oscairn.MODEL_PACKAGES["org.oscairn.va.yamaha"]},
+        ]})
+
+        # With a 1-arg dependencies callback, model packs are merged and sorted by ID.
+        manifest2 = oscairn.write_archive(path, "lib-id", "Lib", root, items,
+                                          dependencies=lambda _: [{"id": "org.oscairn.fm", "version": "0.6.16"}])
+        self.assertEqual([p["id"] for p in manifest2["dependencies"]["packages"]], [
+            "org.oscairn.effects.yamaha", "org.oscairn.fm", "org.oscairn.fm.yamaha",
+            "org.oscairn.sampler.yamaha", "org.oscairn.va.yamaha",
+        ])
+
     def test_pool_snapshot(self):
         d = os.path.join(self.tmp.name, "n")
         oscairn.NodeState("org.oscairn.analog", b"sub3", pool=True, name="Bass").write(d)

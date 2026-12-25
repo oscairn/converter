@@ -389,7 +389,14 @@ class ArchiveAndCLI(unittest.TestCase):
         for version in (None, "9.9.9"):
             dx7.convert_syx(path, path + ".olib", plugin_version=version)
             manifest, _ = oscairn.read_archive(path + ".olib")
-            self.assertEqual(manifest["dependencies"], {"packages": [{"id": "org.oscairn.fm", "version": version or performance.RELEASED[fm2.PLUGIN_ID]}]})
+            self.assertEqual(manifest["dependencies"], {"packages": [
+                {"id": "org.oscairn.fm", "version": version or performance.RELEASED[fm2.PLUGIN_ID]},
+                {"id": "org.oscairn.fm.yamaha", "version": oscairn.MODEL_PACKAGES["org.oscairn.fm.yamaha"]},
+            ]})
+        # Before FM 0.6.13, no model item is referenced, so org.oscairn.fm.yamaha is omitted.
+        dx7.convert_syx(path, path + ".olib", plugin_version="0.6.12")
+        manifest, _ = oscairn.read_archive(path + ".olib")
+        self.assertEqual(manifest["dependencies"], {"packages": [{"id": "org.oscairn.fm", "version": "0.6.12"}]})
 
 
 if __name__ == "__main__":
