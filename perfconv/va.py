@@ -40,6 +40,7 @@ MODEL_AN_X_LEGACY = 1  # 0.13.0/0.14.0 numeric Yamaha AN-X model index
 KNOB_PARAM = 3  # CLAP parameter ids 3-10 are Assignable Knobs 1-8, 0..1 = raw 0..1023 (the engine's docs/parameters.md)
 RIBBON_PARAM, SWITCH_PARAM = 11, 12  # the ribbon (0..1) and Assign Switches 1-2 (ids 12, 13: 0 or 1) as box sources
 OSC3_PW_LFO_DEPTH_PARAM = 78  # box destination 127 on oscillator 3 (0.18.2+)
+ENVELOPE_FOLLOWERS = range(22, 38)  # the box sources Envelope Follower 1-16
 MOTION_LANE_PARAM = 86  # CLAP parameter ids 86-89 are Motion Lanes 1-4 (box sources 18-21, 0..1 = lane / 1023, 0.18.2+)
 # Part Scene offsets (0.18.2+, ids 79-85): Part offset key -> (param id, sound base key or None, steps, min, max).
 # Each replaces the part's offset directly (-64..63, raw = value + 64).
@@ -226,6 +227,12 @@ def choose(mode, a, p, portamento_master, coverage, offsets=None, key_assign="so
         vals[n] = (min(hi, max(lo, v)), block, key)
         blockers.append({"param": PARAMS[n][0], "value": v, "why": f"outside the engine's range {lo}-{hi}",
                          "fix": f"clamped to {vals[n][0]}", "status": "approximated"})
+    for n in range(1, 17):  # an engine that plays them would rest at the follower's 0, the lowest output of a bipolar box
+        src, switch = (vals.get(f"Box{n} Controller Set {k}", (0, "part.ctrlbox", k)) for k in ("Source", "Switch"))
+        if switch[0] and src[0] in ENVELOPE_FOLLOWERS:
+            vals[f"Box{n} Controller Set Switch"] = (0, *switch[1:])
+            blockers.append({"param": f"Box{n}ControllerSetSource", "value": src[0], "fix": f"box {n} switched off", "status": "dropped",
+                             "why": "controller box source: an envelope follower, which the host does not compute yet"})
     stages, kept = {}, set()
     for attempt in range(5):
         text = patch_text(vals)[0]
