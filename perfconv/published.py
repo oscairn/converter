@@ -131,6 +131,26 @@ class Release:
         self.name = f"{package['id']} {version['version']}"
         self.unpacked = None  # set by Repository.release: where this release's entries are unpacked
         self._listings = {}  # {listing sha256: parsed oscairn.part listing}
+        self._item_keys = None
+
+    def item_keys(self):
+        """{(kind, id)} of every library item this release carries."""
+        if self._item_keys is None:
+            if self.format4:
+                self._item_keys = {
+                    (it.get("kind"), it.get("id"))
+                    for part in self.manifest.get("parts", ())
+                    if isinstance(part, dict) and part.get("kind") == "library"
+                    for it in part.get("items", ())
+                    if isinstance(it, dict)
+                }
+            else:
+                self._item_keys = {
+                    (it.get("kind"), it.get("id"))
+                    for it in self.manifest.get("items", ())
+                    if isinstance(it, dict)
+                }
+        return self._item_keys
 
     def builds_for(self, plugin_id, plugin_version, fmt="clap"):
         """`[(build, part)]` for this plugin, each `build` carrying `platform`. For v1, `part` is `None`."""
@@ -161,6 +181,7 @@ class Repository:
                               "no user, query or fragment)")
         self.cache = os.path.abspath(os.path.expanduser(cache))
         self._releases = {}
+        self._item_packages = {}
         root_bytes = self._read("repository.json")
         try:
             root, sigs = json.loads(root_bytes), json.loads(self._read("repository.sig"))
@@ -367,6 +388,31 @@ class Repository:
         want = f"version {pinned}" if pinned else f"version in {performance.SUPPORTED.get(plugin_id, 'no series')}.x (the series the converter writes)"
         raise (Unavailable if seen else NotPublished)(f"{plugin_id}: {self.address} publishes no {want}"
                                                       + (f" (published: {', '.join(seen)})" if seen else " (no release holds it)"))
+
+    def find_item_package(self, item_type, item_id):
+        """The newest stable, non-yanked, non-revoked release carrying library item `(item_type, item_id)`:
+        `(package, version, Release)`, or None if no release in this repository holds it."""
+        key = (item_type, item_id)
+        if key in self._item_packages:
+            return self._item_packages[key]
+        hint = oscairn.model_package_for(item_type, item_id)
+        candidates = []
+        for p in self.index.get("packages", []):
+            for v in p.get("versions", []):
+                if v.get("yanked") or v.get("channel", "stable") != "stable" \
+                        or item_type not in v.get("types", {}) \
+                        or (p["id"], v["version"]) in self.revoked["versions"]:
+                    continue
+                candidates.append((p, v))
+        candidates.sort(key=lambda pv: (pv[0]["id"] == hint, version_key(pv[1]["version"])), reverse=True)
+        for p, v in candidates:
+            release = self.release(p, v)
+            if key in release.item_keys():
+                found = (p, v, release)
+                self._item_packages[key] = found
+                return found
+        self._item_packages[key] = None
+        return None
 
     def unpack(self, release, path):
         """Extracts the piece at `path` into the cache and returns {entry: file}. Each entry must
@@ -657,14 +703,25 @@ class Plugins(performance.Plugins):
         return [{"format": "clap", "id": pid, "repository": dict(where)}
                 for pid in sorted({pid for fmt, pid, _ in used if fmt == "clap" and pid in self.chosen})]
 
-    def dependencies(self, used):
-        """The library manifest's `dependencies.packages` for `used` ({(format, ID, version)}): each package holding a
-        CLAP plugin the items use, by ID and the release taken as the least version (Oscairn's docs/library-archive.md,
-        "Package dependencies"), with `repository` when fetched from a web repository, whether or not its builds are
-        carried, as the host's own export names them."""
+    def dependencies(self, used, used_items=()):
+        """The library manifest's `dependencies.packages` for `used` ({(format, ID, version)}) and `used_items`
+        ({(type, id, sha256)}): each package holding a CLAP plugin or model item the items use, by ID and the
+        release taken as the least version (Oscairn's docs/library-archive.md, "Package dependencies"), with
+        `repository` when fetched from a web repository, whether or not its builds are carried, as the host's
+        own export names them."""
         chosen = [self.chosen[pid] for fmt, pid, _ in used if fmt == "clap" and pid in self.chosen]
         repo = {"repository": self.repository.address} if self.repository.web else {}
-        return [{"id": i, "version": v, **repo} for i, v in sorted({(c.package["id"], c.version["version"]) for c in chosen})]
+        by_id = {c.package["id"]: {"id": c.package["id"], "version": c.version["version"], **repo} for c in chosen}
+        for item_type, item_id, _ in sorted(used_items):
+            found = self.repository.find_item_package(item_type, item_id)
+            if found:
+                pkg, ver, _ = found
+                by_id.setdefault(pkg["id"], {"id": pkg["id"], "version": ver["version"], **repo})
+            else:
+                pkg_id = oscairn.model_package_for(item_type, item_id)
+                if pkg_id:
+                    by_id.setdefault(pkg_id, {"id": pkg_id, "version": oscairn.MODEL_PACKAGES[pkg_id]})
+        return [by_id[k] for k in sorted(by_id)]
 
     def packages(self):
         """What a converted library needs from the repository: each package release, the plugins

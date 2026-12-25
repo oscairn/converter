@@ -67,9 +67,10 @@ class Plugins:
         """The repository packages a converted library needs: none for local builds."""
         return []
 
-    def dependencies(self, used):
-        """A library manifest's `dependencies.packages` for its plugins: none for local builds."""
-        return []
+    def dependencies(self, used, used_items=()):
+        """A library manifest's `dependencies.packages`: no plugin packages for local builds,
+        but any model-pack packages their items reference."""
+        return oscairn.model_packages(used_items)
 
 
 DEFAULT_VERSION = "0.1.0"  # for an engine whose build is not here, or not loadable on this machine

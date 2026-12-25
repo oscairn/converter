@@ -220,7 +220,9 @@ class Published(unittest.TestCase):
                 used = {n["plugin"]["id"] for n in doc["nodes"]}
                 self.assertIn(effects.REVERB, used)  # the default Reverb type: two plugins from one package, named once
                 self.assertEqual(manifest["dependencies"], {"packages": [
-                    {"id": "org.oscairn.effects", "version": "0.7.4"}, {"id": "org.oscairn.fm", "version": "0.6.1"}]})
+                    {"id": "org.oscairn.effects", "version": "0.7.4"},
+                    {"id": "org.oscairn.effects.yamaha", "version": oscairn.MODEL_PACKAGES["org.oscairn.effects.yamaha"]},
+                    {"id": "org.oscairn.fm", "version": "0.6.1"}]})
 
     def test_pack_published_carries_every_platform_s_signed_build(self):
         args = ("--pack-published", "--device", "macos-arm64", "--device", "linux-arm64")
@@ -416,6 +418,7 @@ class Published(unittest.TestCase):
                     self.assertNotIn("pluginRepositories", manifest)  # format 4 carries repository on dependencies.packages
                     self.assertEqual(manifest["dependencies"], {"packages": [
                         {"id": "org.oscairn.effects", "version": "0.7.4", "repository": web},
+                        {"id": "org.oscairn.effects.yamaha", "version": oscairn.MODEL_PACKAGES["org.oscairn.effects.yamaha"]},
                         {"id": "org.oscairn.fm", "version": "0.6.1", "repository": web}]})
                     self.assertNotIn("pluginRepositories", doc)
             with self.assertRaisesRegex(published.Unavailable, "not a repository address"):
@@ -454,6 +457,10 @@ class Official(unittest.TestCase):
                 self.assertTrue(published.supported(pid, found[0][1]))
                 self.assertEqual(performance.RELEASED.get(pid, found[0][1]), found[0][1])
         self.assertIn(("org.oscairn.sample-types", "1.0.2"), [(r["id"], r["release"]) for r in self.records["releases"]])
+        releases = {(r["id"], r["release"]) for r in self.records["releases"]}
+        for pkg_id in ("org.oscairn.effects.yamaha", "org.oscairn.fm.yamaha", "org.oscairn.sampler.yamaha", "org.oscairn.va.yamaha"):
+            with self.subTest(model_pack=pkg_id):
+                self.assertIn((pkg_id, oscairn.MODEL_PACKAGES[pkg_id]), releases)
 
 
 PUB = _keys(b"p" * 32)
@@ -760,6 +767,109 @@ class Format4(unittest.TestCase):
             mac["listing"] = put(json.dumps(lst).encode())
         with self.assertRaisesRegex(published.Unavailable, "not allowed: 'evil'"):
             published.Plugins(self._repo("extra", manifest_edit=add_extra)).version("org.oscairn.fm")
+
+    def test_model_pack_dependencies_resolved_from_format4_repository(self):
+        blobs = {}
+
+        def put(data):
+            sha = hashlib.sha256(data).hexdigest()
+            blobs[sha] = data
+            return {"sha256": sha, "size": len(data)}
+
+        def make_model_ver(pkg_id, rel, items_list, *, channel="stable", yanked=None):
+            listing = put(json.dumps({"format": "oscairn.part", "version": 1, "files": [
+                {"path": "Models/m.json", "sha256": hashlib.sha256(b"{}").hexdigest(), "size": 2},
+            ]}).encode())
+            manifest = {
+                "format": "oscairn.package", "version": 4, "id": pkg_id, "name": pkg_id, "release": rel,
+                "plugins": [],
+                "parts": [{
+                    "kind": "library", "role": "required", "id": pkg_id, "version": "1", "name": pkg_id,
+                    "listing": listing, "installed": 2,
+                    "items": [{"kind": k, "id": i, "name": i, "path": f"Models/{i}", "signatures": []} for k, i in items_list],
+                }],
+            }
+            m_bytes = json.dumps(manifest).encode()
+            types = {}
+            for k, _ in items_list:
+                types[k] = types.get(k, 0) + 1
+            return {
+                "version": rel, "channel": channel, "yanked": yanked,
+                "manifest": put(m_bytes),
+                "signature": put(json.dumps({"key": PUB[3], "signature": _sign(PUB, b"oscairn-archive-1\0" + m_bytes)}).encode()),
+                "types": types,
+            }
+
+        pub_info = {"id": "org.example", "name": "Example", "key": published.key_id(PUB[3])}
+        packages = [
+            {"id": "org.oscairn.fm.yamaha", "publisher": pub_info, "versions": [
+                make_model_ver("org.oscairn.fm.yamaha", "0.1.1", [("org.oscairn.fm.model", "org.oscairn.fm.yamaha-fm-x")]),
+                make_model_ver("org.oscairn.fm.yamaha", "0.2.0", [("org.oscairn.fm.model", "org.oscairn.fm.yamaha-fm-x")]),
+                make_model_ver("org.oscairn.fm.yamaha", "0.2.1", [("org.oscairn.fm.model", "org.oscairn.fm.yamaha-fm-x")], yanked="bad"),
+                make_model_ver("org.oscairn.fm.yamaha", "0.3.0-beta.1", [("org.oscairn.fm.model", "org.oscairn.fm.yamaha-fm-x")], channel="beta"),
+            ]},
+            {"id": "org.oscairn.effects.yamaha", "publisher": pub_info, "versions": [
+                make_model_ver("org.oscairn.effects.yamaha", "0.4.2", [("org.oscairn.effects.reverb-model", "org.oscairn.reverb.yamaha-rev-x-hall")]),
+            ]},
+            {"id": "org.oscairn.effects.roland", "publisher": pub_info, "versions": [
+                make_model_ver("org.oscairn.effects.roland", "0.1.0", [("org.oscairn.effects.chorus-model", "org.oscairn.chorus.roland-ce-1")]),
+            ]},
+            {"id": "org.oscairn.organ.roland", "publisher": pub_info, "versions": [
+                make_model_ver("org.oscairn.organ.roland", "0.1.2", [("org.oscairn.organ.voicing", "org.oscairn.organ.roland-vtw")]),
+            ]},
+        ]
+        dest = _make_repo_v2(os.path.join(self.tmp.name, "models-repo"), packages, blobs)
+        repo = published.Repository(dest, ROOT[3], os.path.join(self.tmp.name, "cache-models"))
+        plugins = published.Plugins(repo)
+
+        # Picks newest stable non-yanked release (0.2.0, not yanked 0.2.1 or beta 0.3.0-beta.1)
+        sha = "b" * 64
+        deps = plugins.dependencies(set(), {
+            ("org.oscairn.fm.model", "org.oscairn.fm.yamaha-fm-x", sha),
+            ("org.oscairn.effects.reverb-model", "org.oscairn.reverb.yamaha-rev-x-hall", sha),
+            ("org.oscairn.organ.voicing", "org.oscairn.organ.roland-vtw", sha),
+            ("org.oscairn.va.model", "org.oscairn.va.yamaha-an-x", sha),  # not in this repo -> static fallback
+        })
+        self.assertEqual(deps, [
+            {"id": "org.oscairn.effects.yamaha", "version": "0.4.2"},
+            {"id": "org.oscairn.fm.yamaha", "version": "0.2.0"},
+            {"id": "org.oscairn.organ.roland", "version": "0.1.2"},
+            {"id": "org.oscairn.va.yamaha", "version": oscairn.MODEL_PACKAGES["org.oscairn.va.yamaha"]},
+        ])
+
+        # Web repository attaches `repository` only to packs resolved from that repository.
+        web = "https://packages.example.org/models"
+
+        def urlopen(url, timeout=None):
+            if url.startswith(web + "/"):
+                return open(os.path.join(dest, *url[len(web) + 1:].split("/")), "rb")
+            raise OSError(f"not here: {url}")
+
+        with mock.patch("urllib.request.urlopen", urlopen):
+            web_repo = published.Repository(web, ROOT[3], os.path.join(self.tmp.name, "cache-models-web"))
+            web_plugins = published.Plugins(web_repo)
+            root = os.path.join(self.tmp.name, "lib-web")
+            nodes = [
+                oscairn.node("node-1", "FM", "org.oscairn.fm", "0.6.16", "oscairn-fm.clap",
+                             assets=[oscairn.model_asset("org.oscairn.fm.model", "org.oscairn.fm.yamaha-fm-x", sha)]),
+                oscairn.effect_node("node-2", "Rev", "org.oscairn.effects.reverb", "0.11.1", "oscairn-effects.clap",
+                                    assets=[oscairn.model_asset("org.oscairn.effects.reverb-model", "org.oscairn.reverb.yamaha-rev-x-hall", sha)]),
+                oscairn.node("node-3", "VA", "org.oscairn.va", "0.18.2", "oscairn-va.clap",
+                             assets=[oscairn.model_asset("org.oscairn.va.model", "org.oscairn.va.yamaha-an-x", sha)]),
+            ]
+            parts = [oscairn.part(1, "P", ["node-1", "node-2", "node-3"], [oscairn.zone()])]
+            doc = oscairn.performance_doc(oscairn.info("0123456789abcdef", "Web"), 120, nodes, oscairn.part_wires(parts, nodes), parts)
+            oscairn.write_item(os.path.join(root, "Performances", "Web.oscairn"), doc, {}, "performance.json")
+            out_olib = os.path.join(self.tmp.name, "web.olib")
+            manifest = oscairn.write_archive(out_olib, "lib-id", "Web", root,
+                                             [("performance", "0123456789abcdef", "Web", "Performances/Web.oscairn")],
+                                             dependencies=web_plugins.dependencies, release="2")
+            self.assertEqual(manifest["release"], "2")
+            self.assertEqual(manifest["dependencies"], {"packages": [
+                {"id": "org.oscairn.effects.yamaha", "version": "0.4.2", "repository": web},
+                {"id": "org.oscairn.fm.yamaha", "version": "0.2.0", "repository": web},
+                {"id": "org.oscairn.va.yamaha", "version": oscairn.MODEL_PACKAGES["org.oscairn.va.yamaha"]},
+            ]})
 
 
 if __name__ == "__main__":

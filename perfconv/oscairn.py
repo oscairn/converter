@@ -6,6 +6,7 @@ computes it: SHA-256 over the document without its info object, a newline, then 
 under nodes/ as "<path> <sha256>\\n" in path order.
 """
 import hashlib
+import inspect
 import io
 import json
 import os
@@ -340,6 +341,41 @@ SAMPLE_TYPES = {f"Types/org.oscairn.sample-types/{kind}.json": (
     f' "recognize": {{"extensions": [".{ext}"]}}, "storage": "content", "folder": "Items/org.oscairn.sample-types.{kind}", "identity": "content", "handler": "{kind}", "fields": []}}\n').encode()
     for kind, plural, ext in (("sample", "Samples", "osp"), ("waveform", "Waveforms", "owf"))}
 SAMPLE_TYPES_PACKAGE = {"id": "org.oscairn.sample-types", "version": "1.0.2"}
+# Model-pack packages published in the official repository, pinned to their minimum release versions
+# (used when no repository is queried, or when a custom/local repository does not publish the pack).
+MODEL_PACKAGES = {
+    "org.oscairn.effects.yamaha": "0.4.1",
+    "org.oscairn.effects.roland": "0.1.0",
+    "org.oscairn.fm.yamaha": "0.1.1",
+    "org.oscairn.sampler.yamaha": "0.1.1",
+    "org.oscairn.va.yamaha": "0.1.1",
+    "org.oscairn.organ.hammond": "0.1.1",
+    "org.oscairn.organ.nord": "0.1.1",
+    "org.oscairn.organ.roland": "0.1.1",
+    "org.oscairn.organ.setbfree": "0.1.1",
+}
+
+
+def model_package_for(item_type, item_id):
+    """The model-pack package ID providing `(item_type, item_id)`, or None if built-in or unknown."""
+    leaf = item_id.rsplit(".", 1)[-1]
+    vendor = leaf.split("-", 1)[0]
+    if item_type.startswith("org.oscairn.effects.") and item_type.endswith("-model"):
+        candidate = f"org.oscairn.effects.{vendor}"
+    elif item_type in ("org.oscairn.fm.model", "org.oscairn.sampler.model", "org.oscairn.va.model"):
+        candidate = f"{item_type.removesuffix('.model')}.{vendor}"
+    elif item_type == "org.oscairn.organ.voicing":
+        candidate = f"org.oscairn.organ.{vendor}"
+    else:
+        return None
+    return candidate if candidate in MODEL_PACKAGES else None
+
+
+def model_packages(used_items):
+    """`dependencies.packages` entries for known model-pack packages referenced by `used_items`
+    ({(type, id, sha256)})."""
+    pkgs = {pkg_id for item_type, item_id, _ in used_items if (pkg_id := model_package_for(item_type, item_id))}
+    return [{"id": pkg_id, "version": MODEL_PACKAGES[pkg_id]} for pkg_id in sorted(pkgs)]
 
 
 def _in_order(paths):
@@ -393,9 +429,34 @@ def _used(root, items):
     return used
 
 
-def plugin_packages(used):
-    """write_archive's `dependencies` for plugins published each in a package of its own ID and version."""
-    return [{"id": pid, "version": version} for _, pid, version in sorted(used)]
+def _used_items(root, items):
+    """{(type, id, sha256)} of every model item dependency the items' documents declare."""
+    used = set()
+    for it in items:
+        for doc in ("performance.json", "sound.json"):
+            p = os.path.join(root, it[3], doc)
+            if os.path.isfile(p):
+                with open(p, encoding="utf-8") as f:
+                    for dep in json.load(f).get("dependencies", {}).get("items", ()):
+                        used.add((dep["type"], dep["id"], dep["sha256"]))
+    return used
+
+
+def plugin_packages(used, used_items=()):
+    """write_archive's `dependencies` for plugins published each in a package of its own ID and version,
+    plus any model-pack packages their items reference."""
+    by_id = {pid: {"id": pid, "version": version} for _, pid, version in sorted(used)}
+    for pkg in model_packages(used_items):
+        by_id.setdefault(pkg["id"], pkg)
+    return [by_id[k] for k in sorted(by_id)]
+
+
+def _call_dependencies(dependencies, used, used_items):
+    params = list(inspect.signature(dependencies).parameters.values())
+    accepts_two = len(params) >= 2 or any(p.kind == inspect.Parameter.VAR_POSITIONAL for p in params)
+    if accepts_two:
+        return list(dependencies(used, used_items))
+    return list(dependencies(used)) + model_packages(used_items)
 
 
 def _plugin_entries(used, builds):
@@ -601,6 +662,7 @@ def write_archive(path, library_id, name, root, items, plugins=None, packer=None
         raise ValueError(f"release {release!r}: not a plainId (letters, digits, '.', '_', '-'; at most 64, not ending in '.')")
     rel = _in_order([f for it in items for f in _item_files(root, it[3], (packs or {}).get(it[3], ()))])
     used = _used(root, items)
+    used_items = _used_items(root, items)
     packed, build_parts, license_files = packer(used) if packer else _plugin_entries(used, plugins)
     types = SAMPLE_TYPES if any(r.startswith((SAMPLES, WAVEFORMS)) for r in rel) else {}
 
@@ -659,9 +721,14 @@ def write_archive(path, library_id, name, root, items, plugins=None, packer=None
         "name": safe_name,
         "release": release,
     }
-    needs = (dependencies(used) if dependencies else []) + ([SAMPLE_TYPES_PACKAGE] if types else [])
+    needs = (_call_dependencies(dependencies, used, used_items) if dependencies else model_packages(used_items))
+    if types:
+        needs.append(SAMPLE_TYPES_PACKAGE)
     if needs:
-        manifest["dependencies"] = {"packages": sorted(needs, key=lambda d: d["id"])}
+        by_id = {}
+        for d in needs:
+            by_id.setdefault(d["id"], d)
+        manifest["dependencies"] = {"packages": [by_id[k] for k in sorted(by_id)]}
     manifest["plugins"] = packed
     manifest["parts"] = parts
 
