@@ -174,6 +174,16 @@ class Choice(unittest.TestCase):
         self.assertEqual((vals["Filter Cutoff EG Decay Time"][0], vals["Box2 Controller Set Switch"][0]), (144, 0))
         self.assertEqual([g["fix"] for g in gaps], ["clamped to 144, the range its law was measured over", "box 2 switched off"])
 
+    def test_a_box_on_an_envelope_follower_is_switched_off_though_the_engine_plays_it(self):
+        for src, on in ((21, True), (22, False), (37, False)):
+            p = analog(Voltage_Drift=0)
+            fx.set_values(p, ("ctrlbox", 2), "part.ctrlbox", _={"Controller Set Switch": 1, "Controller Set Source": src,
+                                                                "Controller Set Destination": 131, "Controller Set Polarity": 1})
+            rep, ns, _ = convert(p)  # an engine that covers everything
+            self.assertEqual(patch_of(ns.state).get("Box3ControllerSetSwitch", "0") == "1", on)
+            self.assertEqual([(i["status"], i["param"], i["value"]) for i in rep.parts[0]["items"] if i["block"] == "va"],
+                             [] if on else [("dropped", "Box3ControllerSetSource", src)])
+
     def test_surge_never_asks_the_engine(self):
         def never(text):
             raise AssertionError("asked")
