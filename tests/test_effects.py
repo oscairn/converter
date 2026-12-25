@@ -370,11 +370,11 @@ class InThePart(unittest.TestCase):
                         self.assertTrue(lo - 0.02 * (hi - lo) <= law(v) <= hi + 0.02 * (hi - lo), (effects.type_name(t), n, v, law(v), lo, hi))
 
     def test_a_box_on_the_rotary_balance_moves_both_levels(self):
-        raw = [40, 50, 80, 90, 60, 60, 64, 64, 64, 0, 20, 64, 40, 64, 30, 0]
-        found = effects._type_boxes(effects.ROTARY_SPEAKER_1, raw, (5, 8, 9, 11), "Insertion A", True, effects.TYPE_MODELS)
-        self.assertEqual({n: [s[1] for s in f] for n, f in found.items() if n != 11}, {5: [11, 12], 8: [14, 15], 9: [3, 4]})
-        self.assertIn("has no parameter for it", found[11])
-        horn, drum = found[9]
+        raw = [0, 0, 50, 64, 127, 1, 64, 0, 0, 0, 64, 64, 65, 65, 64, 64, 64, 64]
+        found = effects._type_boxes(effects.ROTARY_SPEAKER_2, raw, (4, 8, 9, 11), "Insertion A", True, effects.TYPE_MODELS)
+        self.assertEqual({n: [s[1] for s in f] for n, f in found.items() if n != 9}, {4: [3, 4], 8: [14, 15], 11: [7]})
+        self.assertIn("has no parameter for it", found[9])
+        horn, drum = found[4]
         for v in (1, 64, 127):
             self.assertEqual((horn[5](v), drum[5](v)), effects._rotary_balance(v))
 
@@ -1220,34 +1220,6 @@ class RotarySpeakerABAndVersionGating(unittest.TestCase):
         self.assertTrue(published.holds("org.oscairn.effects", effects.ROTARY))
         self.assertFalse(published.holds("org.oscairn.sampler", effects.ROTARY))
 
-    def test_rotary_speaker_1_parameter_mapping(self):
-        values, clamped = effects.rotary_speaker_1(self.RS1_DEFAULT)
-        self.assertEqual(clamped, [])
-        self.assertEqual(values[1], 5)
-        self.assertEqual((values[24], values[25], values[2]), (0, 0, 1))
-        self.assertAlmostEqual(values[3], 0.8)
-        self.assertAlmostEqual(values[4], 0.8)
-        self.assertAlmostEqual(values[9], effects.speed_hz(19))
-        self.assertAlmostEqual(values[5], effects.speed_hz(26))
-        self.assertAlmostEqual(values[10], effects.speed_hz(91))
-        self.assertAlmostEqual(values[6], effects.speed_hz(93))
-        self.assertAlmostEqual(values[11], 0.03768 * 77)
-        self.assertAlmostEqual(values[12], 0.03577 * 77)
-        self.assertAlmostEqual(values[7], 0.0374 * 14)
-        self.assertAlmostEqual(values[8], 0.0364 * 14)
-        self.assertEqual(values[13], 800.0)
-        self.assertAlmostEqual(values[14], 0.7)
-        self.assertAlmostEqual(values[15], 0.7)
-        self.assertEqual(values[17], 90.0)
-        self.assertEqual(values[26], effects.VCM_NOISE_OFF)
-        # Fast speed and extreme balance
-        fast_horn = list(self.RS1_DEFAULT)
-        fast_horn[8], fast_horn[15] = 127, 1
-        v2, _ = effects.rotary_speaker_1(fast_horn)
-        self.assertEqual((v2[24], v2[25], v2[2]), (1, 0, 2))
-        self.assertAlmostEqual(v2[3], 0.8)
-        self.assertAlmostEqual(v2[4], 0.0)
-
     def test_rotary_speaker_2_parameter_mapping(self):
         values, clamped = effects.rotary_speaker_2(self.RS2_DEFAULT)
         self.assertEqual(clamped, [])
@@ -1298,18 +1270,18 @@ class RotarySpeakerABAndVersionGating(unittest.TestCase):
             self.assertEqual(oscs(states[key].state)[0], 4)
             self.assertEqual(oscs_model(states[key].state), "org.oscairn.rotary.yamaha-vcm-studio")
 
-        # Rotary Speaker 1 (06 20): tremolo-rotary at 0.3.9 and 0.4.1, org.oscairn.rotary at 0.4.2
-        rs1_perf = self.ins_perf(effects.ROTARY_SPEAKER_1, self.RS1_DEFAULT)
-        for ver in ("0.3.9", "0.4.1"):
-            _, doc, _ = self.convert(rs1_perf, ver)
-            ids = [n["plugin"]["id"] for n in doc["nodes"]]
-            self.assertIn(effects.TREMOLO_ROTARY, ids)
-            self.assertNotIn(effects.ROTARY, ids)
-        _, doc42, states42 = self.convert(rs1_perf, "0.4.2")
-        (key,) = [n["key"] for n in doc42["nodes"] if n["plugin"]["id"] == effects.ROTARY]
-        self.assertEqual(oscs(states42[key].state)[0], 4)
-        self.assertEqual(oscs(states42[key].state)[1][1], 5.0)
-        self.assertEqual(oscs_model(states42[key].state), "org.oscairn.rotary.yamaha-rotary-speaker-1")
+        # Rotary Speaker 1 (06 20): tremolo-rotary at every version, its EQ gains (-3 and +5 dB here) converted
+        raw = list(self.RS1_DEFAULT)
+        raw[11], raw[13] = 61, 69
+        rs1_perf = self.ins_perf(effects.ROTARY_SPEAKER_1, raw)
+        for ver in ("0.3.9", "0.4.1", "0.4.2", "0.7.5"):
+            rep, doc, states = self.convert(rs1_perf, ver)
+            self.assertNotIn(effects.ROTARY, [n["plugin"]["id"] for n in doc["nodes"]])
+            (key,) = [n["key"] for n in doc["nodes"] if n["plugin"]["id"] == effects.TREMOLO_ROTARY]
+            self.assertFalse([i for i in rep.parts[0]["items"] if i["block"] == "part.ins.0"])
+            state = states[key].state
+            values = oscs(state)[1] if isinstance(state, bytes) else {int(k): float(v) for k, v in (ln.split("=") for ln in state.splitlines()[1:])}
+            self.assertEqual((values[267], values[269]), (-3, 5))
 
         # Rotary Speaker 2 (06 30): dropped at 0.3.9 and 0.4.1, org.oscairn.rotary at 0.4.2
         rs2_perf = self.ins_perf(effects.ROTARY_SPEAKER_2, self.RS2_DEFAULT)
@@ -1323,13 +1295,13 @@ class RotarySpeakerABAndVersionGating(unittest.TestCase):
         self.assertEqual(oscs_model(states42[key].state), "org.oscairn.rotary.yamaha-rotary-speaker-2")
 
     def test_rotary_ab_boxes_and_rest_state_preserve_model_id(self):
-        # RS1 Speed Control box (p16 -> param 24) at 0.4.2
+        # RS1 Speed Control box (p16 -> Rotary A's Speed, 256) at 0.7.5
         perf1 = self.ins_perf(effects.ROTARY_SPEAKER_1, self.RS1_DEFAULT, boxes=((1, 16, 64, False),))
-        _, doc1, states1 = self.convert(perf1, "0.4.2")
-        (key1,) = [n["key"] for n in doc1["nodes"] if n["plugin"]["id"] == effects.ROTARY]
+        _, doc1, states1 = self.convert(perf1, "0.7.5")
+        (key1,) = [n["key"] for n in doc1["nodes"] if n["plugin"]["id"] == effects.TREMOLO_ROTARY]
         (wheel,) = [c for c in doc1["controls"] if c["name"] == "Mod Wheel"]
-        self.assertEqual((wheel["targets"][0]["node"], wheel["targets"][0]["param"]), (key1, 24))
-        self.assertEqual(oscs_model(states1[key1].state), "org.oscairn.rotary.yamaha-rotary-speaker-1")
+        self.assertEqual((wheel["targets"][0]["node"], wheel["targets"][0]["param"]), (key1, 256))
+        self.assertIn(b"org.oscairn.rotary.yamaha-rotary-speaker-1", states1[key1].state)
 
         # RS2 Speed Control (p1 -> param 24) and Drive (p2 -> param 21) with bipolar knob at top
         raw2 = list(self.RS2_DEFAULT)
@@ -1353,9 +1325,9 @@ class RotarySpeakerABAndVersionGating(unittest.TestCase):
             "Master Effect Type": effects.ROTARY_SPEAKER_2,
             **{f"Master Effect Parameter {n}": v for n, v in enumerate(self.RS2_DEFAULT, 1)}})
         _, doc, states = self.convert(perf, "0.4.2")
-        rotaries = {n["role"]: n["key"] for n in doc["nodes"] if n["plugin"]["id"] == effects.ROTARY}
+        rotaries = {n["role"]: n["key"] for n in doc["nodes"] if n["plugin"]["id"] in (effects.ROTARY, effects.TREMOLO_ROTARY)}
         self.assertEqual(set(rotaries), {"variation", "master-effect"})
-        self.assertEqual(oscs_model(states[rotaries["variation"]].state), "org.oscairn.rotary.yamaha-rotary-speaker-1")
+        self.assertEqual(effects.plugin_of(states[rotaries["variation"]].state), effects.TREMOLO_ROTARY)
         self.assertEqual(oscs_model(states[rotaries["master-effect"]].state), "org.oscairn.rotary.yamaha-rotary-speaker-2")
 
 
@@ -1468,8 +1440,8 @@ class Rfc52ModelDependenciesAndModeSplit(unittest.TestCase):
             self.assertEqual(params[key[1] << 8 | 1], 2.5)
             self.assertEqual(effects.decode_mode_model_body(effects.decode_oscs_body(raw)), (want_type, want_id, sha))
             self.assertEqual(effects.plugin_of(raw), key[0])
-        # Plus all 5 rotary models in org.oscairn.rotary (32 distinct Yamaha models total)
-        self.assertEqual(len(effects.ROTARY_MODEL_SHAS), 5)
+        # Plus the 4 rotary models used in org.oscairn.rotary (32 distinct Yamaha models total)
+        self.assertEqual(len(effects.ROTARY_MODEL_SHAS), 4)
         self.assertEqual(len({v[1] for v in effects.MODE_MODELS.values()} | set(effects.ROTARY_MODEL_SHAS)), 32)
         for mid, sha in effects.ROTARY_MODEL_SHAS.items():
             self.assertRegex(sha, r"^[0-9a-f]{64}$", mid)

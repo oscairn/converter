@@ -46,14 +46,11 @@ plan measured (section 15), written again for this converter:
   63, then 1024 + 32 (i - 64), 1472 + 64 (i - 77), 2304 + 128 (i - 89), 4096 + 256 (i - 102),
   7424 + 512 (i - 114) and 14080 + 1024 (i - 126) from 64, 77, 89, 102, 114 and 126 (Table #1
   prints these to 0.01 Hz).
-* ROTARY SPEAKER 1 (06 20): before org.oscairn.effects 0.4.2, maps to Tremolo & Rotary's Rotary A mode:
+* ROTARY SPEAKER 1 (06 20): Tremolo & Rotary's Rotary A mode:
   Speed Control (parameter 16) 0 slow, 1 fast; the four speeds s(i); rotor and horn ramp times 0.1 v s;
   depths 100 v / 127 %; balance 100 (v - 64) / 63 %; EQ shelves Table #3 at v, gains v - 64 dB; mic angle
-  3 v degrees. From org.oscairn.effects 0.4.2 on, maps to Oscairn Rotary (`org.oscairn.rotary`, state v4
-  `MDL1` model `org.oscairn.rotary.yamaha-rotary-speaker-1`): speeds s(i), time constants scaled from the
-  measured defaults (rotor 0.03768 / 0.03577 s/step, horn 0.0374 / 0.0364 s/step), balance 0.8 linear
-  crossfade around R=H (64), Doppler/AM scaled around default depths (49, 56 -> 0.7), mic angle 3 v deg,
-  Speed Control 0 Slow / 1 Fast.
+  3 v degrees. Not Oscairn Rotary's model of the same id, which has no EQ: at nine stock settings that mode is within
+  0.1 dB of the reference and the model 0.2 to 9.9 dB off.
 * ROTARY SPEAKER 2 (06 30, from org.oscairn.effects 0.4.2): Oscairn Rotary (`org.oscairn.rotary`, state v4
   `MDL1` model `org.oscairn.rotary.yamaha-rotary-speaker-2`): Speed Control (p1) 0 Slow / 1 Fast; Drive (p2)
   and Tone (p3) v / 100; Rotor/Horn Balance (p4) 0.8 linear crossfade around 64; Output Level (p5, 20 log10
@@ -346,7 +343,7 @@ MODE_STATE_VERSION = 2  # ModeFx state version 2 with MDL2 model body (effects >
 PACKAGE_ID = "org.oscairn.effects"
 PACKAGE_PLUGINS = frozenset({EQ, DELAY, DYNAMICS, REVERB, TREMOLO_ROTARY, CHORUS, AMP_CHAIN_PLUGIN, ROTARY})
 ROTARY_VCM_FROM = (0, 4, 1)  # org.oscairn.effects 0.4.1 bundles org.oscairn.rotary with the Yamaha VCM models
-ROTARY_AB_FROM = (0, 4, 2)  # org.oscairn.effects 0.4.2 adds Yamaha Rotary Speaker 1 and 2 models (06 20, 06 30)
+ROTARY_AB_FROM = (0, 4, 2)  # org.oscairn.effects 0.4.2 adds the Yamaha Rotary Speaker 2 model (06 30)
 ROTARY_MODEL_ITEMS_FROM = (0, 4, 5)  # org.oscairn.effects 0.4.5 ships RFC 0052 rotary-model items (org.oscairn.rotary 0.2.1)
 MODE_MODELS_FROM = (0, 5, 0)  # org.oscairn.effects 0.5.0 splits Mode -> Type + Model (MDL2, RFC 0052 item types)
 TYPE_MODELS_FROM = (0, 6, 0)  # org.oscairn.effects 0.6.0 adds the models that never were Modes (TYPE_MODELS)
@@ -375,14 +372,12 @@ ROTARY_MODEL_IDS = {
     0x06 * 128 + 0x42: (2, "org.oscairn.rotary.yamaha-vcm-studio"),
     0x06 * 128 + 0x40: (3, "org.oscairn.rotary.yamaha-vcm-classic"),
     0x06 * 128 + 0x41: (4, "org.oscairn.rotary.yamaha-vcm-overdrive"),
-    ROTARY_SPEAKER_1: (5, "org.oscairn.rotary.yamaha-rotary-speaker-1"),
     ROTARY_SPEAKER_2: (6, "org.oscairn.rotary.yamaha-rotary-speaker-2"),
 }
 ROTARY_MODEL_SHAS = {
     "org.oscairn.rotary.yamaha-vcm-studio": "ee722605b8fb58897912b8efbdf970356f47f7a5e50e5288792adf7beeb92ab8",
     "org.oscairn.rotary.yamaha-vcm-classic": "7aa600acc4a939e5cf07dc864563be6fe9da1e88b136609a5b33ff793087248c",
     "org.oscairn.rotary.yamaha-vcm-overdrive": "affb6693960564a25c66a70586f3475be5864c32f996871f8fbe8e653bcef160",
-    "org.oscairn.rotary.yamaha-rotary-speaker-1": "4ce9470fa2f174a9cde8a0b04117c9f58ec7d53c312f42a43e40c93ffdb28acd",
     "org.oscairn.rotary.yamaha-rotary-speaker-2": "86d23178763046cc8cfa03f3e924e40c1c5d37db0443f50f815b7db53fa6832c",
 }
 # Legacy (plugin_id, mode) -> (effect_type, model_id, item_type, picker_id, sha256) matching oscairn/effects plugin/src/modes.rs.
@@ -629,7 +624,7 @@ def rotary_vcm_enabled(available, effects_version=None):
 
 
 def rotary_ab_enabled(available, effects_version=None):
-    """Whether Rotary Speaker 1 & 2 (06 20, 06 30) route to org.oscairn.rotary (>= 0.4.2)."""
+    """Whether Rotary Speaker 2 (06 30) routes to org.oscairn.rotary (>= 0.4.2)."""
     return bool(available) and effects_version is not None and _version(effects_version) >= ROTARY_AB_FROM
 
 
@@ -1323,44 +1318,6 @@ def _rotary_balance(bal):
     """Rotor/Horn Balance (1-127, 64 = R=H) -> (horn_level, drum_level), both 0.8 at center."""
     b = (min(127, max(1, bal)) - 64) / 63.0
     return 0.8 * (1.0 - max(0.0, -b)), 0.8 * (1.0 - max(0.0, b))
-
-
-def rotary_speaker_1(params):
-    """Parameter 1-16 (raw) of Rotary Speaker 1 (06 20) -> Oscairn Rotary's parameters {ID: value} with
-    org.oscairn.rotary.yamaha-rotary-speaker-1."""
-    c, p = Clamp(), params
-    fast = 1 if p[15] else 0
-    horn_level, drum_level = _rotary_balance(p[8])
-    depth = min(1.0, max(0.0, 0.7 * (min(127, max(0, p[6])) + min(127, max(0, p[7]))) / 105.0))
-    values = {
-        1: ROTARY_MODEL_IDS[ROTARY_SPEAKER_1][0],
-        2: 2 if fast else 1,
-        3: horn_level,
-        4: drum_level,
-        5: c("Horn Speed Slow", speed_hz(p[1]), 0.2, 4.0),
-        6: c("Horn Speed Fast", speed_hz(p[3]), 2.0, 14.0),
-        7: c("Horn Acceleration", 0.0374 * p[5], 0.05, 40.0),
-        8: c("Horn Deceleration", 0.0364 * p[5], 0.05, 40.0),
-        9: c("Rotor Speed Slow", speed_hz(p[0]), 0.1, 2.0),
-        10: c("Rotor Speed Fast", speed_hz(p[2]), 0.5, 13.0),
-        11: c("Rotor Acceleration", 0.03768 * p[4], 0.05, 40.0),
-        12: c("Rotor Deceleration", 0.03577 * p[4], 0.05, 40.0),
-        13: 800.0,
-        14: depth,
-        15: depth,
-        16: 0.42,
-        17: c("Mic L-R Angle", 3 * p[14], 0.0, 180.0),
-        18: 0.5,
-        19: 1.0,
-        20: 0.0,
-        21: 0.0,
-        22: 1.0,
-        23: 1.0,
-        24: fast,
-        25: 0,
-        26: VCM_NOISE_OFF,
-    }
-    return values, c.out
 
 
 RS2_MIC_ANGLES = (0.0, 90.0, 120.0, 180.0)
@@ -2484,18 +2441,6 @@ REVERB_USES = {REV_X_ROOM: ("Reverb",), R3_ROOM: ("Reverb",), SPX_ROOM: ("Reverb
 
 def build(sec, b, prefix, t, rotary_ab=False, mode_models=False, type_models=(), exact=()):
     """A built type's state from its block's parameters (the block is finished here). `exact`: exact_types."""
-    if rotary_ab and t == ROTARY_SPEAKER_1:
-        for n in (*range(1, 10), *range(11, 17)):
-            b[f"{prefix} Parameter {n}"]
-        raw = [b.peek(f"{prefix} Parameter {n}") for n in range(1, 17)]
-        values, out = rotary_speaker_1(raw)
-        _clamped(sec, b.label, out)
-        for idx, name in ((11, "Low Gain"), (13, "High Gain")):
-            if raw[idx] != 64:
-                add(sec, APPROXIMATED, b.label, f"{prefix} Parameter {idx + 1}",
-                    f"EQ {name}: {ROTARY} has no built-in 2-band shelf EQ", raw[idx])
-        b.finish("unused by this type")
-        return rotary_state(values, ROTARY_MODEL_IDS[ROTARY_SPEAKER_1][1])
     if rotary_ab and t == ROTARY_SPEAKER_2:
         for n in (*range(1, 9), *range(11, 19)):
             b[f"{prefix} Parameter {n}"]
@@ -2872,7 +2817,6 @@ ROTARY_PARAM_RANGES = {
     25: (0.0, 1.0, True), 26: (-120.0, 0.0, False),
 }
 # Parameter number -> the plugin parameters it moves (the ramps and depths of both rotors, and the balance as the two levels)
-RS1_ROTARY_BOX = {1: (9,), 2: (5,), 3: (10,), 4: (6,), 5: (11, 12), 6: (7, 8), 7: (14, 15), 8: (14, 15), 9: (3, 4), 15: (17,), 16: (24,)}
 RS2_ROTARY_BOX = {1: (24,), 2: (21,), 3: (18,), 4: (3, 4), 5: (20,), 6: (17,), 7: (20,), 8: (14, 15), 11: (7,), 12: (8,), 13: (9,), 14: (5,),
                   15: (10,), 16: (6,), 17: (11,), 18: (12,)}
 
@@ -3006,8 +2950,7 @@ def _type_boxes(t, raw, numbers, label, rotary_ab=False, type_models=()):
     """{n: [(effect name `label`, parameter ID, min, max, stepped, raw value -> the parameter's, stored raw value, its raw range)] or the
     reason a box on it is not converted} for Parameters `numbers` of a built type with the stored values `raw`: the plugin parameters each
     moves (several: the balance of a rotary, a switch that flattens the whole effect)."""
-    rotary_fn, rotary_box = {ROTARY_SPEAKER_1: (rotary_speaker_1, RS1_ROTARY_BOX), ROTARY_SPEAKER_2: (rotary_speaker_2, RS2_ROTARY_BOX)}.get(
-        t, (None, None)) if rotary_ab else (None, None)
+    rotary_fn, rotary_box = (rotary_speaker_2, RS2_ROTARY_BOX) if rotary_ab and t == ROTARY_SPEAKER_2 else (None, None)
     ranges = RAW_RANGES.get(t) or REVERB_RAW_RANGES.get(t, {})
 
     def law(fn, n, index):  # Parameter n's raw value -> the plugin parameter's
