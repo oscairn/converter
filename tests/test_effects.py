@@ -372,7 +372,7 @@ class InThePart(unittest.TestCase):
     def test_a_box_on_the_rotary_balance_moves_both_levels(self):
         raw = [0, 0, 50, 64, 127, 1, 64, 0, 0, 0, 64, 64, 65, 65, 64, 64, 64, 64]
         found = effects._type_boxes(effects.ROTARY_SPEAKER_2, raw, (4, 8, 9, 11), "Insertion A", True, effects.TYPE_MODELS)
-        self.assertEqual({n: [s[1] for s in f] for n, f in found.items() if n != 9}, {4: [3, 4], 8: [14, 15], 11: [7]})
+        self.assertEqual({n: [s[1] for s in f] for n, f in found.items() if n != 9}, {4: [3, 4], 8: [15], 11: [7]})
         self.assertIn("has no parameter for it", found[9])
         horn, drum = found[4]
         for v in (1, 64, 127):
@@ -1249,11 +1249,19 @@ class RotarySpeakerABAndVersionGating(unittest.TestCase):
         self.assertEqual((v2[24], v2[25], v2[2]), (0, 0, 1))
         self.assertAlmostEqual(v2[21], 0.75)
         self.assertAlmostEqual(v2[18], 0.80)
-        self.assertAlmostEqual(v2[3], 0.0)
+        self.assertAlmostEqual(v2[3], 0.8 * (1 / 64.0) ** 2)
         self.assertAlmostEqual(v2[4], 0.8)
         self.assertEqual(v2[17], 180.0)
         self.assertAlmostEqual(v2[20], 3.0)
-        self.assertAlmostEqual(v2[14], 1.0)
+        self.assertAlmostEqual(v2[14], 0.7)
+        self.assertAlmostEqual(v2[15], 1.0)
+        # Half-output (40 log10 law) and asymmetric balance (square law)
+        half = list(self.RS2_DEFAULT)
+        half[3], half[4] = 96, 64
+        v3, _ = effects.rotary_speaker_2(half)
+        self.assertAlmostEqual(v3[3], 0.8)
+        self.assertAlmostEqual(v3[4], 0.8 * ((127 - 96) / 63.0) ** 2)
+        self.assertAlmostEqual(v3[20], 40 * math.log10(64 / 127.0))
         self.assertAlmostEqual(v2[7], 0.275)
         self.assertAlmostEqual(v2[8], 0.325)
         self.assertAlmostEqual(v2[11], 3.0)

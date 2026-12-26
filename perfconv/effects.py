@@ -53,10 +53,11 @@ plan measured (section 15), written again for this converter:
   0.1 dB of the reference and the model 0.2 to 9.9 dB off.
 * ROTARY SPEAKER 2 (06 30, from org.oscairn.effects 0.4.2): Oscairn Rotary (`org.oscairn.rotary`, state v4
   `MDL1` model `org.oscairn.rotary.yamaha-rotary-speaker-2`): Speed Control (p1) 0 Slow / 1 Fast; Drive (p2)
-  and Tone (p3) v / 100; Rotor/Horn Balance (p4) 0.8 linear crossfade around 64; Output Level (p5, 20 log10
-  (v / 127) dB) plus Input Level (p7, (v - 64) * 0.5 dB) as Output; Mic L-R Angle (p6) 0/90/120/180 deg;
-  Modulation Depth (p8) 0.7 + 0.3 v / 63; speeds (p13-16) Tables #56-59 / 60 Hz; Horn/Rotor Accel/Decel
-  (p11, p12, p17, p18) model default time constant / Table #49 multiplier.
+  and Tone (p3) v / 100; Rotor/Horn Balance (p4) 0.8 square-law crossfade around 64 (horn (v / 64)^2 below,
+  drum ((127 - v) / 63)^2 above); Output Level (p5, 40 log10 (v / 127) dB) plus Input Level (p7,
+  (v - 64) * 0.5 dB) as Output; Mic L-R Angle (p6) 0/90/120/180 deg; Modulation Depth (p8) AM 0.7 + 0.3 v / 63
+  (Doppler fixed at 0.7); speeds (p13-16) Tables #56-59 / 60 Hz; Horn/Rotor Accel/Decel (p11, p12, p17, p18)
+  model default time constant / Table #49 multiplier.
 * AUTO PAN: speed s(v); L/R depth 100 trunc(32768 v / 127) / 32768 %; F/R depth
   100 floor(v / 4) / 31 %; direction, wave and input mode as stored; low, high and mid frequency
   Table #3 at v, gains v - 64 dB, mid width v / 10.
@@ -378,7 +379,7 @@ ROTARY_MODEL_SHAS = {
     "org.oscairn.rotary.yamaha-vcm-studio": "ee722605b8fb58897912b8efbdf970356f47f7a5e50e5288792adf7beeb92ab8",
     "org.oscairn.rotary.yamaha-vcm-classic": "7aa600acc4a939e5cf07dc864563be6fe9da1e88b136609a5b33ff793087248c",
     "org.oscairn.rotary.yamaha-vcm-overdrive": "affb6693960564a25c66a70586f3475be5864c32f996871f8fbe8e653bcef160",
-    "org.oscairn.rotary.yamaha-rotary-speaker-2": "86d23178763046cc8cfa03f3e924e40c1c5d37db0443f50f815b7db53fa6832c",
+    "org.oscairn.rotary.yamaha-rotary-speaker-2": "4b623869e40446cf35956210eda13f1e69de36d159b808fb4a1a724e7d8b3d66",
 }
 # Legacy (plugin_id, mode) -> (effect_type, model_id, item_type, picker_id, sha256) matching oscairn/effects plugin/src/modes.rs.
 MODE_MODELS = {
@@ -1316,8 +1317,10 @@ def vcm_rotary(params, kind=0x06 * 128 + 0x42):
 
 def _rotary_balance(bal):
     """Rotor/Horn Balance (1-127, 64 = R=H) -> (horn_level, drum_level), both 0.8 at center."""
-    b = (min(127, max(1, bal)) - 64) / 63.0
-    return 0.8 * (1.0 - max(0.0, -b)), 0.8 * (1.0 - max(0.0, b))
+    v = min(127, max(1, bal))
+    horn = 0.8 * (v / 64.0) ** 2 if v < 64 else 0.8
+    drum = 0.8 * ((127 - v) / 63.0) ** 2 if v > 64 else 0.8
+    return horn, drum
 
 
 RS2_MIC_ANGLES = (0.0, 90.0, 120.0, 180.0)
@@ -1329,7 +1332,7 @@ def rotary_speaker_2(params):
     c, p = Clamp(), params
     fast = 1 if p[0] else 0
     horn_level, drum_level = _rotary_balance(p[3])
-    out_db = 20 * math.log10(p[4] / 127.0) if p[4] > 0 else -60.0
+    out_db = 40 * math.log10(p[4] / 127.0) if p[4] > 0 else -60.0
     in_db = (p[6] - 64) * 0.5
     mod_depth = 0.7 + 0.3 * min(63, max(0, p[7])) / 63.0
     values = {
@@ -1346,7 +1349,7 @@ def rotary_speaker_2(params):
         11: c("Rotor Acceleration", 6.0 / vcm_multiplier(p[16]), 0.05, 40.0),
         12: c("Rotor Deceleration", 3.8 / vcm_multiplier(p[17]), 0.05, 40.0),
         13: 600.0,
-        14: mod_depth,
+        14: 0.7,
         15: mod_depth,
         16: 0.42,
         17: RS2_MIC_ANGLES[min(3, max(0, p[5]))],
@@ -2817,7 +2820,7 @@ ROTARY_PARAM_RANGES = {
     25: (0.0, 1.0, True), 26: (-120.0, 0.0, False),
 }
 # Parameter number -> the plugin parameters it moves (the ramps and depths of both rotors, and the balance as the two levels)
-RS2_ROTARY_BOX = {1: (24,), 2: (21,), 3: (18,), 4: (3, 4), 5: (20,), 6: (17,), 7: (20,), 8: (14, 15), 11: (7,), 12: (8,), 13: (9,), 14: (5,),
+RS2_ROTARY_BOX = {1: (24,), 2: (21,), 3: (18,), 4: (3, 4), 5: (20,), 6: (17,), 7: (20,), 8: (15,), 11: (7,), 12: (8,), 13: (9,), 14: (5,),
                   15: (10,), 16: (6,), 17: (11,), 18: (12,)}
 
 
