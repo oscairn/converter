@@ -19,9 +19,9 @@ _OPCODE = re.compile(r"(\w+)=(.*?)(?=\s+\w+=|$)")
 
 
 def parse_sfz(text):
-    """SFZ text -> (control opcodes, [region opcodes with group opcodes merged in])."""
+    """SFZ text -> (control opcodes, [region opcodes with global, master and group opcodes merged in])."""
     text = re.sub(r"//[^\n]*", "", text)
-    control, group, regions, current = {}, {}, [], None
+    control, levels, regions, current = {}, {"global": {}, "master": {}, "group": {}}, [], None
     for token in re.split(r"(<\w+>)", text):
         token = token.strip()
         if not token:
@@ -29,11 +29,12 @@ def parse_sfz(text):
         if token.startswith("<"):
             header = token[1:-1]
             if header == "region":
-                current = dict(group)
+                current = {k: v for level in levels.values() for k, v in level.items()}
                 regions.append(current)
-            elif header in ("group", "global", "master"):
-                group, current = {}, None
-                current = group
+            elif header in levels:  # a header starts its level and the ones inside it afresh
+                for inner in list(levels)[list(levels).index(header):]:
+                    levels[inner] = {}
+                current = levels[header]
             elif header == "control":
                 current = control
             else:
@@ -44,8 +45,6 @@ def parse_sfz(text):
         for line in token.splitlines():
             for k, v in _OPCODE.findall(line.strip()):
                 current[k] = v.strip()
-    # A region defined before its group's opcodes were read keeps what it had; good enough for
-    # the one-group files providers write.
     return control, regions
 
 

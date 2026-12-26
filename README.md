@@ -63,6 +63,21 @@ For archive builds of personal patches add `--arp-only-when-on`:
 python3 -m perfconv convert user --out ~/converted/mine --arp-only-when-on
 ```
 
+`python3 -m perfconv piano-sfz PIANO.sfz -o PIANO.olib` converts an SFZ acoustic piano into a model for Oscairn Piano
+(`org.oscairn.piano` 0.2.0 or later): a library archive with one `.opiano-model`, its key map (`.owf`) and its samples (one `.osp` pack
+each, stored once however many regions use it). It needs `samplepack` (`--samplepack`, below). The recordings play the notes and
+Oscairn Piano models the open strings, soundboard and dampers around them.
+
+- Read: `<control>`, `<global>`, `<master>`, `<group>` and `<region>`, `#include` and `#define`; keys, velocities, tuning, `volume`,
+  `amp_veltrack`, `pan`, `offset`/`end`, loops (the WAV's own too) and `ampeg_release`, which sets the dampers' time.
+- `--pedal up` (the default) takes the recordings that play with the sustain pedal (CC 64) up. `--pedal down` takes the pedal-down
+  layer instead and leaves the modeled resonance off, since those recordings hold it. A model has one of the two.
+- Left out, and printed with the number of regions: release samples and the other pedal layer, which the model format has no place
+  for; round robins and further microphones, as one recording sounds a note. Opcodes not converted, such as `group` and `off_by`, are
+  printed too.
+- 24- and 32-bit samples are dithered to 16 bits, the packs' depth; a 24-bit FLAC needs the `flac` tool on the PATH.
+- Oscairn Piano holds at most 128 MiB of decoded samples, so a larger piano is refused: thin out its velocity layers first.
+
 `python3 -m perfconv liveset path/to/010000-LiveSet.lst` prints a Live Set (pages, slots, the performance
 each slot points at) as JSON; see `perfconv/liveset.py` for the file layout.
 
