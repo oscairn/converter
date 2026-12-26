@@ -517,6 +517,7 @@ def convert(data, source, waves, plugins, arps=None, with_effects=True, arp_only
         part_sends[part_id] = sends
         scene_offsets = ((key, pcm.SCENE_OFFSETS, pcm_sound["part"]) if plugin_id == pcm.PLUGIN_ID and pcm._v0_11(pcm_version)
                          else (key, va.SCENE_OFFSETS, {}) if plugin_id == va.PLUGIN_ID and va.has_scene_offsets(plugins.version(va.PLUGIN_ID))
+                         else (key, fm2.SCENE_OFFSETS, {}) if plugin_id == fm2.PLUGIN_ID
                          else None)
         scene_parts.append({"id": part_id, "sec": sec, "scenes": p["scenes"], "offset": boxes.volume - p2.peek("Volume"),
                             "arp": chain[0] if arp_part else None, "arp_switch": p1.peek("Part Arp Switch"),

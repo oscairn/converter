@@ -117,6 +117,8 @@ PART_P2 = {
     "AEG Release Time": "amp_eg_release_offset", "FEG Depth": "filter_eg_depth_offset", "Filter Cutoff Frequency": "cutoff_offset",
     "Filter Resonance/ Width": "resonance_offset",
 }
+# The plugin parameters a scene's Part offsets move, as pcm.SCENE_OFFSETS: each is the offset itself (the Part's and the Performance's).
+SCENE_OFFSETS = {kind: {k: (PARAMS[PART_P2[k]][0], None, 1, -64, 63) for k in keys} for kind, keys in pcm.SCENE_OFFSETS.items()}
 PART_P3 = {
     "Pitch Bend Range Upper": "bend_up", "Pitch Bend Range Lower": "bend_down", "Detune": "detune", "Note Shift": "note_shift",
     "Portamento Time": "portamento_time", "Portamento Mode": "portamento_mode", "Portamento Time Mode": "portamento_time_mode",

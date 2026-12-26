@@ -6,8 +6,8 @@ the kinds converted:
 * Mixing: each Part's level, pan and mute (scope `mix` and `mutes`), its level from the scene's
   Part Volume, Dry Level and Pan by the same laws as the Part's own (perfconv/levels.py), with the
   Part's controller boxes at rest; its sends into built buses; the Reverb and Variation Return as their buses' levels; and a
-  sample Part's cutoff, resonance and filter envelope depth offsets, which the reference recalls with the mix.
-* AEG: a sample Part's attack, decay, sustain and release offsets.
+  Part's cutoff, resonance and filter envelope depth offsets (Oscairn Sampler, FM and VA), which the reference recalls with the mix.
+* AEG: such a Part's attack, decay, sustain and release offsets.
 * Arpeggio: the arpeggiator's Slot (the scene's Arpeggio Select) and Switch (the Part's switch), as
   parameters, and the scene's Arpeggio Master Switch as the value of the Performance's arpeggio switch control.
 * Arp/MS FX: the arpeggiator's Swing, Unit Multiply, Gate Rate and Velocity Rate, the Part's and
@@ -116,7 +116,7 @@ def convert(sec, c, master, parts, buses, on_bus, super_knob, arp_control=None, 
                     )
                     if not target:
                         if value != p["own"][k]:
-                            add(p["sec"], DROPPED, pb[i].label, k, "a scene's AEG and filter offsets are converted for Parts on Oscairn Sampler and Oscairn VA (0.18.2+) only", value)
+                            add(p["sec"], DROPPED, pb[i].label, k, "a scene's AEG and filter offsets are converted for Parts on Oscairn Sampler, Oscairn FM and Oscairn VA (0.18.2+) only", value)
                         continue
                     node, offset_map, sound = target
                     param, own, steps, lo, hi = offset_map[kind][k]
