@@ -417,9 +417,16 @@ class Documents(unittest.TestCase):
             f.write("{}")
         groups = [[("performance", "0123456789abcdef", "P", "Performances/P.oscairn")]]
         base = os.path.join(self.tmp.name, "Lib")
-        self.assertEqual(oscairn.read_archive(oscairn.write_archives(base, "id", "Lib", root, groups)[0])[0]["release"], "1")
-        path = oscairn.write_archives(base, "id", "Lib", root, groups, release="2")[0]
-        self.assertEqual(oscairn.read_archive(path)[0]["release"], "2")
+        m1 = oscairn.read_archive(oscairn.write_archives(base, "id", "Lib", root, groups)[0])[0]
+        self.assertEqual(m1["release"], "1")
+        self.assertEqual(next(p for p in m1["parts"] if p["kind"] == "library")["version"], "1")
+        m3 = oscairn.read_archive(oscairn.write_archives(base, "id", "Lib", root, groups, release="3")[0])[0]
+        m4 = oscairn.read_archive(oscairn.write_archives(base, "id", "Lib", root, groups, release="4")[0])[0]
+        v3 = next(p for p in m3["parts"] if p["kind"] == "library")["version"]
+        v4 = next(p for p in m4["parts"] if p["kind"] == "library")["version"]
+        self.assertEqual((m3["release"], v3), ("3", "3"))
+        self.assertEqual((m4["release"], v4), ("4", "4"))
+        self.assertNotEqual(v3, v4)
         for bad in ("", "2.", ".2", "a b", "x" * 65, "2/3"):
             with self.subTest(release=bad), self.assertRaises(ValueError):
                 oscairn.write_archive(os.path.join(self.tmp.name, "bad.olib"), "id", "Lib", root, groups[0], release=bad)

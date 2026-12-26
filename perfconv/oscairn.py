@@ -678,7 +678,7 @@ def write_archive(path, library_id, name, root, items, plugins=None, packer=None
         "kind": "library",
         "role": "required",
         "id": library_id,
-        "version": "1",
+        "version": release,
         "name": safe_name,
         "listing": lib_listing,
         "installed": lib_installed,
