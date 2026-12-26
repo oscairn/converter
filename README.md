@@ -215,6 +215,15 @@ the two curves added (Part Volume 71 under Performance Volume 118: 0.375 dB less
 (not measured) is taken as the master's balance and reported. A scene that stores the mix holds
 the master with its own Pan.
 
+### Ribbon Grid
+
+With Ribbon Grid Mode at 5 step or 3 step, the ribbon sets one destination to a stored value in each of five or three equal zones.
+It becomes an absolute table target on the ribbon's control (`strip:1`), of the Ribbon Grid Control Part or of the Performance
+(Common), for these destinations: a Part's Volume, Reverb and Variation Send and insertion parameters, Part 1's VCM Rotary
+parameters, and in Common a Reverb, Variation or Master Effect parameter and the Reverb and Variation Return. Any other is
+reported with its reason. Nothing moves until the ribbon is touched. At Continuous, the usual setting, the ribbon plays the
+controller boxes and the grid's settings do nothing (Yamaha's Operation Manual), so they are not reported.
+
 ### Controllers
 
 `perfconv/controls.py`. A controller box moves its destination by s × ratio × c(x), x being the

@@ -2981,11 +2981,11 @@ class Off(str):
     """A box's reason for an effect that is switched off: the box moves nothing on the reference either."""
 
 
-def box_params(p, p1, vcm=False, rotary_ab=False, type_models=()):
+def box_params(p, p1, vcm=False, rotary_ab=False, type_models=(), also=()):
     """{controller box destination 1-48 (Insertion A and B Parameter 1-24): _type_boxes' value}; only the destinations the Part's
-    active boxes have."""
+    active boxes have, and `also` (the Ribbon Grid's)."""
     boxed = {b["Controller Set Destination"] for b in (pfm.decode(raw, "part.ctrlbox") for raw in p["ctrlbox"])
-             if b["Controller Set Switch"]}
+             if b["Controller Set Switch"]} | set(also)
     out = {}
     for i, letter in enumerate("AB"):
         first, prefix = INS_PARAM_FIRST[i], f"Insertion-{letter}"
@@ -3014,10 +3014,10 @@ def _box_blocker(t, prefix, v, rotary_ab, type_models):
 SYSTEM_BOXES = ((151, "reverb", "Reverb", "Reverb"), (175, "variation", "Variation", "Variation"), (199, "mfx", "Master Effect", "Master Effect"))
 
 
-def system_box_params(c, c1, fx, rotary_ab=False, type_models=()):
-    """{common box destination 151-222: _type_boxes' value}, only the destinations the Performance's active boxes have. `fx`: `common`'s
+def system_box_params(c, c1, fx, rotary_ab=False, type_models=(), also=()):
+    """{common box destination 151-222: _type_boxes' value}, only the destinations the Performance's active boxes have and `also`. `fx`: `common`'s
     effects, or None without them."""
-    numbers = {b["Controller Set Destination"] for b in (pfm.decode(raw, "common.ctrlbox") for raw in c["ctrlbox"]) if b["Controller Set Switch"]}
+    numbers = {b["Controller Set Destination"] for b in (pfm.decode(raw, "common.ctrlbox") for raw in c["ctrlbox"]) if b["Controller Set Switch"]} | set(also)
     out = {}
     for first, key, prefix, label in SYSTEM_BOXES:
         ns = [d - first + 1 for d in numbers if first <= d < first + 24]

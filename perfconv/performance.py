@@ -204,6 +204,9 @@ def convert(data, source, waves, plugins, arps=None, with_effects=True, arp_only
 
     nodes, parts, states, sounds, assets, inner_zones, part_sends, scene_parts = [], [], {}, [], {}, {}, {}, []
     perf_controls, perf_assignments, knob_ids = [], [], {}
+    grid = controls.ribbon_grid(pfm.decode(c["ctrl"], "common.ctrl"))
+    grid_part = grid[0] if grid else None
+    grid_left = "its Part is empty or switched off" if grid and grid_part != controls.GRID_COMMON else None  # until its Part takes it
     for index, p in enumerate(perf["parts"]):
         engine = pfm.ENGINES.get(p["engine"], str(p["engine"]))
         if p["engine"] == 255:
@@ -296,7 +299,8 @@ def convert(data, source, waves, plugins, arps=None, with_effects=True, arp_only
             rotary_entry, rotary_why = effects.rotary_part(sec, fx, index, p1, rotary_avail, effects_version=rotary_ev)
         else:
             rotary_entry, rotary_why = None, None
-        fx_params = effects.box_params(p, p1, vcm=bool(rotary_entry), rotary_ab=rotary_ab, type_models=type_models) if with_effects else {}
+        fx_params = effects.box_params(p, p1, vcm=bool(rotary_entry), rotary_ab=rotary_ab, type_models=type_models,
+                                       also=grid[1:2] if grid_part == index else ()) if with_effects else {}
         if with_effects:
             fx_params.update(effects.rotary_box_params(fx, index, rotary_why))
         # boxes on the sends; None: the effect is switched off
@@ -410,6 +414,9 @@ def convert(data, source, waves, plugins, arps=None, with_effects=True, arp_only
             node_assets += pcm.model_assets(plugins.version(pcm.PLUGIN_ID))
             assets.update(pcm_sound["assets"])  # Samples/ and Waveforms/ files: no node lists them, the plugin reports them
             plugin_id = pcm.PLUGIN_ID
+        if grid_part == index:
+            grid_left = boxes.ribbon_grid(*grid[1:], fx_params, send_map)
+
         def unique(base, among=nodes):
             return _unique(base, among)
         snodes, sstates = [], {}
@@ -529,8 +536,11 @@ def convert(data, source, waves, plugins, arps=None, with_effects=True, arp_only
             pb["arp"].finish("no arpeggio is selected in the part", whole=True)
         _finish_part(sec, p, pb, effects_read=bool(plugin_id) and with_effects)
 
+    if grid_left:
+        add(common, DROPPED, "common.ctrl", "Ribbon Grid Control Destination", f"Part {grid_part + 1}: {grid_left}", grid[1])
     pcs, pas, ctrl, sk = controls.common(common, c, c1, c2, knob_ids, len(perf_controls) + 1, scene_select + 1, perf["parts"], fx,
-                                         effects.system_box_params(c, c1, fx, rotary_ab, type_models))
+                                         effects.system_box_params(c, c1, fx, rotary_ab, type_models,
+                                                                   also=grid[1:2] if grid_part == controls.GRID_COMMON else ()))
     perf_controls += pcs
     perf_assignments += pas
     arp_control = None

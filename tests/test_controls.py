@@ -68,6 +68,101 @@ class Deterministic(unittest.TestCase):
         self.assertEqual(len(doc["parts"][0]["sends"]), 2)
 
 
+class RibbonGrid(unittest.TestCase):
+    def perf(self, dst, steps, mode=2, part=0, p=None, other=()):
+        perf = fx.performance(p or fx.part(2), *other)
+        fx.set_values(perf["common"], ("ctrl",), "common.ctrl", _={
+            "Ribbon Grid Mode": mode, "Ribbon Grid Control Part": part, "Ribbon Grid Control Destination": dst,
+            **{f"Ribbon Grid Step Value {n}": v for n, v in enumerate(steps, 1)}})
+        return perf
+
+    def grid(self, perf):
+        """(the ribbon's control or None, its assignment, the report's items on the grid, the document)."""
+        rep, doc, _, _ = convert(perf)
+        ribbon = next((c for c in doc["controls"] if c["name"] == "Ribbon"), None)
+        items = [(i["status"], i["param"], i.get("note", "")) for s in (rep.items, *(p["items"] for p in rep.parts)) for i in s
+                 if i["param"].startswith("Ribbon Grid")]
+        return ribbon, [a for a in doc["assignments"] if a["control"] == "strip:1"], items, doc
+
+    def zones(self, t, n):
+        """The target's values in the middle of each of the ribbon's zones."""
+        return [t["start"] + (t["end"] - t["start"]) * shape(t, (i + 0.5) / n) for i in range(n)]
+
+    def test_continuous_moves_nothing(self):  # Yamaha's manual: the ribbon then plays the Control Assign settings
+        ribbon, assigned, items, _ = self.grid(self.perf(55, (1, 2, 3, 4, 5), mode=0))
+        self.assertEqual((ribbon, assigned, items), (None, [], []))
+
+    def test_part_volume(self):
+        p = fx.part(2)
+        fx.set_values(p, ("p2",), "part.p2", _={"Volume": 40})
+        steps = (10, 40, 70, 100, 127)
+        ribbon, assigned, items, doc = self.grid(self.perf(55, steps, mode=1, p=p))
+        (t,) = ribbon["targets"]
+        self.assertEqual((t["kind"], t["part"], items), ("partLevel", 1, []))
+        for i, v in enumerate(steps):
+            self.assertAlmostEqual(drive((t, (i + 0.5) / 5)), levels.part_level(v, 127, 64)[0])
+        self.assertAlmostEqual(ribbon["value"], 0.3)  # on the stored value's step
+        self.assertAlmostEqual(doc["parts"][0]["level"], levels.part_level(40, 127, 64)[0])  # nothing moves at load
+        self.assertEqual(assigned, [{"control": "strip:1", "kind": "control", "id": ribbon["id"], "part": 1}])
+
+    def test_vcm_rotary_speed(self):  # as the factory organs have it: Stop, Slow, Fast from the left
+        p = fx.part(2)
+        fx.set_values(p, ("p1",), "part.p1", _={"Insertion FX B Switch": 1})
+        perf = self.perf(379, (1, 0, 2), p=p)
+        fx.set_values(perf["common"], ("c2",), "common.c2", _={"VCM Rotary Speaker Switch": 1})
+        fx.set_values(perf["common"], ("rotary",), "common.rotary", _={
+            "VCM Rotary Speaker Type": 0x06 * 128 + 0x42, **{f"VCM Rotary Speaker Parameter {n}": 0 if n == 3 else 64 for n in range(1, 16)}})
+        ribbon, _, items, doc = self.grid(perf)
+        self.assertEqual({t["param"]: self.zones(t, 3) for t in ribbon["targets"]}, {24: [0, 0, 1], 25: [1, 0, 0]})
+        self.assertEqual({t["node"] for t in ribbon["targets"]}, {n["key"] for n in doc["nodes"] if n["plugin"]["id"] == effects.ROTARY})
+        self.assertEqual((ribbon["value"], items), (0.5, []))
+
+    def test_insertion_parameter_and_send(self):
+        p = fx.part(2)
+        fx.set_values(p, ("ins", 0), "part.ins.0", _={
+            "Insertion-A Type": effects.ROTARY_SPEAKER_1, "Insertion-A Parameter 7": 127, "Insertion-A Parameter 16": 0})
+        ribbon, _, items, _ = self.grid(self.perf(7, (0, 127, 500), p=p))  # Rotor Depth, 100 v / 127 %; a step past its range
+        (t,) = ribbon["targets"]
+        self.assertEqual((t["kind"], items), ("parameter", []))
+        for a, b in zip(self.zones(t, 3), (0, 1, 1)):
+            self.assertAlmostEqual(a, b)
+        ribbon, _, items, doc = self.grid(self.perf(50, (0, 64, 127)))
+        (t,) = ribbon["targets"]
+        self.assertEqual((t["kind"], t["bus"], items), ("sendLevel", doc["parts"][0]["sends"][0]["bus"], []))
+        for a, v in zip(self.zones(t, 3), (0, 64, 127)):
+            self.assertAlmostEqual(a, min(1, effects.send_gain(v) / levels.part_level(127, 127, 64)[0]))
+
+    def test_common_return_and_system_parameter(self):
+        ribbon, assigned, items, doc = self.grid(self.perf(359, (0, 64, 127), part=16))  # Reverb Return
+        (t,) = ribbon["targets"]
+        bus = next(p["id"] for p in doc["parts"] if p["name"] == "Reverb")
+        self.assertEqual((t["kind"], t["part"], items, assigned[0]["part"]), ("partLevel", bus, [], 0))
+        for a, v in zip(self.zones(t, 3), (0, 64, 127)):
+            self.assertAlmostEqual(a, min(1, effects.return_gain(v)))
+        ribbon, _, items, doc = self.grid(self.perf(151, (0, 30, 69), part=16))  # Reverb Parameter 1
+        self.assertEqual((ribbon["targets"][0]["kind"], items), ("parameter", []))
+        self.assertIn(ribbon["targets"][0]["node"], [n["key"] for n in doc["nodes"] if n.get("role") == "reverb"])
+
+    def test_what_has_no_target_is_reported_with_its_reason(self):
+        off = fx.part(2)
+        fx.set_values(off, ("p1",), "part.p1", _={"Part Switch": 0})
+        for perf, why in ((self.perf(138, (1, 2, 3)), "step values yet"), (self.perf(55, (1, 2, 3), part=5), "empty or switched off"),
+                          (self.perf(55, (1, 2, 3), p=off), "empty or switched off"), (self.perf(354, (1, 2, 3), part=16), "no Oscairn control target")):
+            ribbon, _, items, _ = self.grid(perf)
+            self.assertIsNone(ribbon)
+            ((status, param, note),) = items
+            self.assertEqual((status, param), ("dropped", "Ribbon Grid Control Destination"))
+            self.assertIn(why, note)
+
+    def test_beside_boxes(self):
+        p = fx.part(2)
+        box(p, 0, 1, 55, 32)  # the wheel on the same destination
+        box(p, 1, 6, 50, 32)  # the ribbon's own box
+        ribbon, _, items, _ = self.grid(self.perf(55, (10, 60, 100), p=p))
+        self.assertEqual(sorted(t["kind"] for t in ribbon["targets"]), ["partLevel", "sendLevel"])
+        self.assertEqual(sorted(i[:2] for i in items), [("approximated", "Ribbon Grid Control Destination"), ("approximated", "Ribbon Grid Mode")])
+
+
 class Law(unittest.TestCase):
     def test_the_box_curves_are_the_sample_engines_145(self):
         # (bank, type, parameter 1, parameter 2): one of the 64 curves the table gained (type 2's second parameter counts)
