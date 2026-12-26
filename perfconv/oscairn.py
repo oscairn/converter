@@ -72,18 +72,6 @@ def asset(file_name, data):
     return {"library": "user", "path": path, "sha256": h}, "Assets/" + path
 
 
-_digests = {}
-
-
-def file_asset(path, library="user"):
-    """asset() for a file on disk, hashed once per run; `library`: the asset library it is in."""
-    if path not in _digests:
-        _digests[path] = _sha256_file(path)
-    h = _digests[path]
-    name = _UNSAFE.sub("_", os.path.basename(path)).lstrip(".") or "sample"
-    return {"library": library, "path": f"{h[:16]}/{name}", "sha256": h}, f"Assets/{h[:16]}/{name}"
-
-
 def wire(kind, part, src, dst, fader, level=1, pan=0, mute=False, zones=(), send=0):
     w = {"kind": kind, "owner": "part", "part": part, "from": src, "to": dst, "fromPort": 0, "toPort": 0,
          "channels": [], "level": level, "pan": pan, "mute": mute, "solo": False, "zones": list(zones), "send": send,
@@ -175,9 +163,8 @@ def _sha256_file(path):
 # other instrument (notes in, audio out, no audio in, no notes out) it wraps in a pool of prepared
 # instances, whose snapshot is `pool 1`, and a native one refuses a pool. The converter asks each
 # build it finds (perfconv/clapinfo.py); this set is only for an engine whose build is not here or
-# not loadable here: the released builds of Octet, Oscairn Sampler and Oscairn Analog (0.2.0 on) speak draft 5.
-NATIVE_CONTEXTS = frozenset({"org.oscairn.fm", "org.oscairn.sfizz", "org.oscairn.analog", "org.oscairn.va",
-                             "org.oscairn.sampler", "org.oscairn.fm-dexed"})
+# not loadable here: the released builds of these speak draft 5.
+NATIVE_CONTEXTS = frozenset({"org.oscairn.fm", "org.oscairn.va", "org.oscairn.sampler"})
 
 
 def _quoted(name):

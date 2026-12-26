@@ -12,11 +12,12 @@ import tempfile
 import unittest
 import wave
 import zlib
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import redirect_stdout
 
 from perfconv import cli, oscairn, pcm, performance, pfm, report
 from perfconv.waves import Waves
 from tests import fixtures as fx
+from tests.fixtures import FakePacks
 
 COVERED = lambda text, store: []  # noqa: E731
 SFZ = """<control>
@@ -31,20 +32,6 @@ ampeg_release=0.3
 def blocks(param="fil_type", value=1, why="filter types other than 0", element=0):
     """A stand-in for the engine's report: the gap while the sound still has the value."""
     return lambda text, store: [{"param": param, "value": value, "why": why, "element": element}] if f"{param}={value}" in text else []
-
-
-class FakePacks(pcm.Packs):
-    """Packs without samplepack's tool: a sample's id is its file's SHA-256 and its pack the file itself."""
-
-    def __init__(self):
-        self.ids, self.by_id, self.source, self.checked, self.seconds, self.verify = {}, {}, {}, set(), 0.0, False
-
-    def record(self, path):
-        if path not in self.ids:
-            sid = oscairn._sha256_file(path)
-            self.ids[path] = (sid, path)
-            self.by_id[sid] = self.source[sid] = path
-        return self.ids[path]
 
 
 class Base(unittest.TestCase):
@@ -73,12 +60,11 @@ class Base(unittest.TestCase):
             fx.set_values(p, ("ctrlbox", n - 1), "part.ctrlbox", Controller_Set_Switch=1, **v)
         return p
 
-    def convert(self, part, mode="pcm", coverage=COVERED, contexts=False, library="test", version=None, **kw):
+    def convert(self, part, coverage=COVERED, contexts=False, version=None, **kw):
         """(report, the Part's NodeState or None, the Performance doc, assets)"""
         plugins = performance.Plugins(contexts={pcm.PLUGIN_ID: contexts}, versions={pcm.PLUGIN_ID: version} if version else None)
-        rep, (doc, states), _, assets = performance.convert(pfm.write(fx.performance(part)), "t.pfm", self.waves, plugins, None, None,
-                                                            pack_samples=library, sample_engine=mode, pcm_coverage=coverage, pcm_packs=self.packs, **kw)
-        node = next((n for n in doc["nodes"] if n["plugin"]["id"] in (pcm.PLUGIN_ID, "org.oscairn.sfizz")), None)
+        rep, (doc, states), _, assets = fx.convert(pfm.write(fx.performance(part)), "t.pfm", self.waves, plugins, pcm_coverage=coverage, pcm_packs=self.packs, **kw)
+        node = next((n for n in doc["nodes"] if n["plugin"]["id"] == pcm.PLUGIN_ID), None)
         return rep, node and states[node["key"]], doc, assets
 
     def written_key_assign(self, node):
@@ -118,8 +104,7 @@ class Portamento(Base):
         perf = fx.performance(part)
         fx.set_values(perf, ("common", "c1"), "common.c1", Portamento_Switch=1 if common is None else common)
         fx.set_values(perf, ("common", "c2"), "common.c2", Portamento_Time=64 + offset)
-        rep, (doc, states), _, _ = performance.convert(pfm.write(perf), "t.pfm", self.waves, performance.Plugins(contexts={pcm.PLUGIN_ID: False}), None, None,
-                                                       pack_samples="test", sample_engine="pcm", pcm_coverage=COVERED, pcm_packs=self.packs)
+        rep, (doc, states), _, _ = fx.convert(pfm.write(perf), "t.pfm", self.waves, performance.Plugins(contexts={pcm.PLUGIN_ID: False}), pcm_coverage=COVERED, pcm_packs=self.packs)
         node = next(n for n in doc["nodes"] if n["plugin"]["id"] == pcm.PLUGIN_ID)
         blob = base64.b64decode(states[node["key"]].state.decode().split("\n")[1].split(" ")[67])
         ids = [r[0] for r in pcm.TABLE["part"]]
@@ -161,8 +146,7 @@ class SceneOffsets(Base):
         for i, (kinds, _, common_values) in scenes.items():
             fx.set_values(perf, ("common", "scenes", i, "s1"), "common.scene1", _={f"Scene {k} Memorize Switch": 1 for k in kinds})
             fx.set_values(perf, ("common", "scenes", i, "s2"), "common.scene2", _=common_values)
-        rep, (doc, _), _, _ = performance.convert(pfm.write(perf), "t.pfm", self.waves, performance.Plugins(contexts={pcm.PLUGIN_ID: False}), None, None,
-                                                  pack_samples="test", sample_engine="pcm", pcm_coverage=COVERED, pcm_packs=self.packs)
+        rep, (doc, _), _, _ = fx.convert(pfm.write(perf), "t.pfm", self.waves, performance.Plugins(contexts={pcm.PLUGIN_ID: False}), pcm_coverage=COVERED, pcm_packs=self.packs)
         node = next(n["key"] for n in doc["nodes"] if n["plugin"]["id"] == pcm.PLUGIN_ID)
         self.assertTrue(all(v["node"] == node for s in doc["scenes"] for v in s["values"]))
         return [{v["param"]: v["value"] for v in s["values"]} for s in doc["scenes"]], [s["scope"] for s in doc["scenes"]], \
@@ -424,7 +408,7 @@ class Choice(Base):
             fx.set_values(p, ("elements", i, "e1"), "el.e1", Element_Switch=1)
         layers = lambda text, store: [{"param": "region", "value": 0, "why": "a note starts more regions than a note may"}] \
             if text.count("\nelement ") > 4 else []  # noqa: E731
-        snd, blockers, why = pcm.choose("pcm", p, self.waves, {}, 0, layers, self.packs)
+        snd, blockers, why = pcm.choose(p, self.waves, {}, 0, layers, self.packs)
         self.assertEqual((snd["text"].count("\nelement "), why), (4, None))
         self.assertEqual([b["fix"] for b in blockers], [f"element {n} left out" for n in range(12, 4, -1)])
 
@@ -496,13 +480,6 @@ class Choice(Base):
         with self.assertRaisesRegex(RuntimeError, "does not take the converter's sound"):
             self.convert(self.part(), coverage=lambda t, st: [{"param": "sound", "value": None, "why": "line 2: bad value"}])
 
-    def test_sfizz_stays_selectable_and_never_asks(self):
-        def never(text, store):
-            raise AssertionError("asked")
-        rep, ns, _, _ = self.convert(self.part(), mode="sfizz", coverage=never)
-        self.assertEqual(ns.plugin_id, "org.oscairn.sfizz")
-        self.assertNotIn("pcm_blocked", rep.parts[0])
-
     def test_a_drum_part_is_muted_with_the_reason(self):
         rep, ns, doc, _ = self.convert(fx.part(1, "Kit"), version="0.10.4")
         sec = rep.parts[0]
@@ -538,9 +515,8 @@ class Choice(Base):
         # 0.11.0: emitted as a waveform-backed drum kit
         seen = []
         plugins = performance.Plugins(contexts={pcm.PLUGIN_ID: False}, versions={pcm.PLUGIN_ID: "0.11.0"})
-        rep, (doc, states), _, _ = performance.convert(pfm.write(fx.performance(p)), "t.pfm", waves, plugins, None, None,
-                                                       pack_samples="test", sample_engine="pcm",
-                                                       pcm_coverage=lambda t, st: seen.append(t) or [], pcm_packs=self.packs)
+        rep, (doc, states), _, _ = fx.convert(pfm.write(fx.performance(p)), "t.pfm", waves, plugins,
+                                              pcm_coverage=lambda t, st: seen.append(t) or [], pcm_packs=self.packs)
         sec = rep.parts[0]
         self.assertEqual((sec["target"], sec["pcm_blocked"]), ("Oscairn Sampler", []))
         self.assertFalse(doc["parts"][0]["mute"])
@@ -573,7 +549,7 @@ class Choice(Base):
                 f.write(f"<region> sample=../samples/low.wav lokey=0 hikey=127 pitch_keycenter=60 lovel=1 hivel=127 tune={i}\n")
             fx.set_values(p, ("keys", i), "drum.key", Drum_Key_Switch=1, Wave_Select=0, Wave_Number=100 + i)
         waves = Waves(preset=os.path.join(self.tmp.name, "sfz"))
-        snd, blockers, why = pcm.choose("pcm", p, waves, {}, 0, COVERED, self.packs, version="0.11.0")
+        snd, blockers, why = pcm.choose(p, waves, {}, 0, COVERED, self.packs, version="0.11.0")
         self.assertEqual((blockers, why), ([], None))
         self.assertEqual(len(snd["waveform_ids"]), 73)
         self.assertEqual(len(snd["elements"]), 73)
@@ -738,18 +714,16 @@ class Choice(Base):
         t = [(t["kind"], t["param"]) for c in doc["controls"] for t in c["targets"]]
         self.assertEqual(t, [("parameter", 4)])  # knob 2 is id 4 (the engine's docs/parameters.md)
 
-    def test_pcm_needs_the_engines_coverage_tool_and_auto_is_gone(self):
+    def test_pcm_needs_the_engines_coverage_tool(self):
         src = os.path.join(self.tmp.name, "400001-Performance.pfm")
         with open(src, "wb") as f:
             f.write(pfm.write(fx.performance(self.part())))
         old = {k: os.environ.get(k) for k in ("PERFCONV_PCBENCH", "PATH")}
         os.environ.update(PERFCONV_PCBENCH="", PATH=self.tmp.name)
         try:
-            with self.assertRaises(SystemExit) as e:  # pcm is the default
-                cli.main(["convert", src, "--out", os.path.join(self.tmp.name, "out"), "--plugin-dir", self.tmp.name, "--analog-engine", "surge", "--fm-engine", "fm"])
+            with self.assertRaises(SystemExit) as e:
+                cli.main(["convert", src, "--out", os.path.join(self.tmp.name, "out"), "--plugin-dir", self.tmp.name, "--va-coverage", "vcbench"])
             self.assertIn("pcbench", str(e.exception))
-            with self.assertRaises(SystemExit), redirect_stderr(io.StringIO()):
-                cli.main(["convert", src, "--out", os.path.join(self.tmp.name, "out"), "--sample-engine", "auto"])
         finally:
             for k, v in old.items():
                 os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
@@ -826,9 +800,8 @@ class Packed(Base):
         self.packs = pcm.Packs(os.environ["SAMPLEPACK"], os.path.join(self.tmp.name, "cache"), True)
 
     def convert1(self, *parts):
-        rep, (doc, states), _, assets = performance.convert(pfm.write(fx.performance(*parts)), "t.pfm", self.waves,
-                                                            performance.Plugins(contexts={pcm.PLUGIN_ID: False}), None, None,
-                                                            pack_samples="test", sample_engine="pcm", pcm_coverage=COVERED, pcm_packs=self.packs)
+        rep, (doc, states), _, assets = fx.convert(pfm.write(fx.performance(*parts)), "t.pfm", self.waves,
+                                                   performance.Plugins(contexts={pcm.PLUGIN_ID: False}), pcm_coverage=COVERED, pcm_packs=self.packs)
         return rep, doc, states, assets
 
     def test_samples_become_packs_and_the_multisample_a_waveform_the_tool_accepts(self):
@@ -946,8 +919,7 @@ class Archive(Base):
         out = os.path.join(self.tmp.name, "out")
         with redirect_stdout(io.StringIO()):
             cli.main(["convert", src, "--out", out, "--name", "T", "--pcm-coverage", tool, "--samplepack", packer, "--package-cache", os.path.join(self.tmp.name, "cache"),
-                      "--waves", os.path.join(self.tmp.name, "sfz"), "--plugin-dir", self.tmp.name, "--analog-engine", "surge",
-                      "--fm-engine", "fm", "--sample-library", "test"])  # a sample library does not take the packs: they stay in the archive
+                      "--waves", os.path.join(self.tmp.name, "sfz"), "--plugin-dir", self.tmp.name, "--va-coverage", tool, "--fm2-coverage", tool])
         _, files = oscairn.read_archive(os.path.join(out, "T.olib"))
         names = list(files)
         self.assertEqual([n.rsplit("/", 1)[0] for n in names[:3]], ["Items/org.oscairn.sample-types.sample", "Items/org.oscairn.sample-types.sample", "Items/org.oscairn.sample-types.waveform"])
@@ -1031,7 +1003,7 @@ class TheEngine(Base):
         lines = ns.state.decode().split("\n")
         tokens = lines[1].split(" ")
         blob = base64.b64decode(tokens[67])
-        blob_text = pcm.choose("pcm", p, self.waves, {}, 0, cov, self.packs)[0]["text"]  # the same sound as text
+        blob_text = pcm.choose(p, self.waves, {}, 0, cov, self.packs)[0]["text"]  # the same sound as text
         with_text = lines[0] + "\n" + " ".join(tokens[:67] + [base64.b64encode(blob_text.encode()).decode()] + tokens[68:]) + "\n"
         self.assertEqual(blob[:4], b"OSMP")
         for path, data in ((state, ns.state), (snapshot, snap.state), (text, with_text.encode()), (store, "\n".join(index).encode())):

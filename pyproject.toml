@@ -17,4 +17,4 @@ performance-converter = "perfconv.cli:main"
 packages = ["perfconv"]
 
 [tool.setuptools.package-data]
-perfconv = ["*.json", "templates/*.xml"]
+perfconv = ["*.json"]

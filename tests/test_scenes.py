@@ -29,8 +29,7 @@ class Scenes(unittest.TestCase):
         self.tmp.cleanup()
 
     def convert(self, perf):
-        rep, (doc, _), _, _ = performance.convert(pfm.write(perf), "x.pfm", Waves(None, None, []), performance.Plugins(),
-                                                  None, arp.Library(self.fac, self.usr))
+        rep, (doc, _), _, _ = fx.convert(pfm.write(perf), "x.pfm", Waves(None, None, []), performance.Plugins(), arp.Library(self.fac, self.usr))
         return rep, doc
 
     def test_no_memorize_switch_no_scenes(self):
@@ -102,8 +101,8 @@ class Scenes(unittest.TestCase):
         fx.set_values(perf["common"], ("c1",), "common.c1", _={"Arpeggio Master Switch": master})
         if scene_on:
             scene(perf, 2, s1={"Scene Arpeggio Memorize Switch": 1, "Scene Arpeggio Master Switch": 1})
-        rep, (doc, _), _, _ = performance.convert(pfm.write(perf), "x.pfm", Waves(None, None, []), performance.Plugins(), None,
-                                                  arp.Library(self.fac, self.usr), arp_only_when_on=option)
+        rep, (doc, _), _, _ = fx.convert(pfm.write(perf), "x.pfm", Waves(None, None, []), performance.Plugins(),
+                                         arp.Library(self.fac, self.usr), arp_only_when_on=option)
         return rep, [n["plugin"]["id"] for n in doc["nodes"]]
 
     def test_arp_only_when_on(self):

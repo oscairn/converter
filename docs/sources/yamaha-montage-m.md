@@ -51,12 +51,10 @@ The shared flags and the Oscairn target's (engines, plugins, packaging).
 
 | Flag | Required | Default | What |
 | --- | --- | --- | --- |
-| `--analog-engine` | no | `va` (one of va, surge) | what an AN-X Part becomes: Oscairn VA (va, the default), best effort: what the engine does not cover is neutralised and listed in the report (va_blocked); or Oscairn Analog (surge) |
 | `--content` | no |  | what to convert, repeatable; this source's selectors are listed below (default: user) |
 | `--device` | no |  | a platform whose plugin builds the library names and (with --pack-published) carries: linux-arm64, linux-x86_64, macos-arm64, macos-x86_64, windows-x86_64, or a device profile (fantom-07). Repeatable. Default: this machine's platform. A plugin with no build for a platform asked for is warned about; the library keeps the other builds and every Performance |
-| `--drawbar-organ` | no |  | an AWM2 Part built from the tonewheel drawbar waveforms becomes Oscairn Organ (org.oscairn.organ): its element levels as drawbar positions, its percussion and key click elements as the organ's; a Part with drawbar waveforms it cannot map stays on the sample engine, the reason in the report (organ_not_mapped). Off by default: --sample-engine plays every AWM2 Part |
-| `--fm-engine` | no | `fm2` (one of fm, fm2) | what an eight-operator FM Part becomes: Oscairn FM, org.oscairn.fm (fm2, the default): what the engine does not play is listed in the report (fm2_blocked); or the retired Octet, org.oscairn.fm-dexed (fm) |
-| `--fm2-coverage` | no |  | the engine's own coverage report for fm2: its fmbench, built from the source of the pinned org.oscairn.fm (default: $PERFCONV_FMBENCH, or fmbench on the PATH) |
+| `--drawbar-organ` | no |  | an AWM2 Part built from the tonewheel drawbar waveforms becomes Oscairn Organ (org.oscairn.organ): its element levels as drawbar positions, its percussion and key click elements as the organ's; a Part with drawbar waveforms it cannot map stays on the sample engine, the reason in the report (organ_not_mapped). Off by default: Oscairn Sampler plays every AWM2 Part |
+| `--fm2-coverage` | no |  | Oscairn FM's own coverage report, for FM-X Parts: its fmbench, built from the source of the pinned org.oscairn.fm (default: $PERFCONV_FMBENCH, or fmbench on the PATH) |
 | `--from` | no | `yamaha-montage-m` | the source instrument and format, which picks the reader (`perfconv sources` lists them; default: yamaha-montage-m, as before this flag) |
 | `--key-assign` | no | `source` (one of single, source) | the Key Assign of a sample, Oscairn VA or Oscairn FM Part. source (the default): the source's value is carried, the faithful mapping. single: every such Part is written as Single, a difference from the source instrument, which stacks a voice on every strike of a sounding key in its Multi mode (the report says so for each Part whose source is Multi) |
 | `--limit` | no |  | convert at most this many performances |
@@ -67,9 +65,8 @@ The shared flags and the Oscairn target's (engines, plugins, packaging).
 | `--out` | yes |  | output folder (created; never inside this repository) |
 | `--pack-plugins` | no |  | testing only: carry local builds (from --plugin-dir or the standard CLAP folders) in the archive |
 | `--pack-published` | no |  | as --published, and carry the published, signed build of each platform --device names (default: this machine's) in the archive |
-| `--pack-samples` | no |  | carry sample Parts' samples in the archive as assets, for a library that plays on any device |
 | `--package-cache` | no | `~/.cache/performance-converter` | where package files are kept by their hash |
-| `--pcm-coverage` | no |  | the engine's own coverage report: its pcbench, built from the source of the pinned org.oscairn.sampler (default: $PERFCONV_PCBENCH, or pcbench on the PATH) |
+| `--pcm-coverage` | no |  | Oscairn Sampler's own coverage report, for AWM2 and drum Parts: its pcbench, built from the source of the pinned org.oscairn.sampler (default: $PERFCONV_PCBENCH, or pcbench on the PATH) |
 | `--pcm-verify` | no |  | check every waveform written with samplepack waveform check and show |
 | `--pin-newest` | no |  | with --published: take every plugin's newest stable published version, whatever its series (--plugin-version still pins one), as a re-issue of a library on newer plugins wants |
 | `--plugin-dir` | no |  | testing only: a folder holding local builds of the engines' .clap files |
@@ -78,11 +75,9 @@ The shared flags and the Oscairn target's (engines, plugins, packaging).
 | `--release` | no | `1` | the library's own version (default: 1); raise it at every re-issue, as the engine refuses a different library under a version it already has |
 | `--repository` | no | `https://packages.oscairn.org` | the package repository, in RFC 0031's form with releases in pieces: an https:// address or a folder of the same layout (default: Oscairn's official one) |
 | `--repository-key` | no | `6a7eceba0a34104fea44e99e8c904fc53f410b4ad7ee615bbb51bf6876630841` | the repository's root key, trusted (default: the official repository's) |
-| `--sample-engine` | no | `pcm` (one of pcm, sfizz) | what an AWM2 or drum Part becomes: org.oscairn.sampler (pcm, the default), best effort: what the engine does not cover is left out and listed in the report (pcm_blocked), a Part it cannot play is muted (pcm_unplayable); or Oscairn Sampler (sfizz) |
-| `--sample-library` | no |  | make sample Parts' samples assets of a local asset library with this ID, written to DIR/sample-library/ for packing as an asset package; the archive does not carry them |
 | `--samplepack` | no |  | samplepack's command-line tool, for the sample engine's packs (default: $PERFCONV_SAMPLEPACK, or samplepack on the PATH) |
 | `--unlocked` | no |  | the same archive (.olib); only the report's install instructions change: install it as the user's own items (library.install with asLibrary false: each item is copied into the user's storage under a new id) instead of as a locked library (asLibrary true, the default) |
-| `--va-coverage` | no |  | the engine's own coverage report for va: its vcbench, built from the source of the pinned Oscairn VA (default: $PERFCONV_VCBENCH, or vcbench on the PATH) |
+| `--va-coverage` | no |  | Oscairn VA's own coverage report, for AN-X Parts: its vcbench, built from the source of the pinned Oscairn VA (default: $PERFCONV_VCBENCH, or vcbench on the PATH) |
 | `INPUT... (the old form of --content)` | no |  | the old form of --content: the same selectors, as positional arguments |
 
 A flag a source does not accept is an error naming the source. Names this page can be run as: `--from yamaha-montage-m`, `--from yamaha-modx-m`.

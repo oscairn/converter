@@ -1,8 +1,11 @@
 """Synthetic performances built from the documented block layout (every value at its default
 unless a test sets it). No file from any instrument is used."""
 import copy
+import os
+import wave
+from unittest import mock
 
-from perfconv import pfm
+from perfconv import oscairn, pcm, performance as converter, pfm
 
 D = pfm.default_block
 
@@ -63,3 +66,53 @@ def set_values(tree, path, block, **values):
         node = node[h]
     node[last] = pfm.encode(named, block, node[last])
     return tree
+
+
+# The engines' coverage tools and samplepack are not in CI: these engines cover everything a Part uses.
+COVERED = {"va_coverage": lambda text: [], "pcm_coverage": lambda text, store: [], "fm2_coverage": lambda text: []}
+
+
+def convert(*args, **kw):
+    """performance.convert with the stand-in coverage where the test gives none."""
+    return converter.convert(*args, **{**COVERED, **kw})
+
+
+def write_waves(folder, *numbers):
+    """Preset waveforms `numbers`, each one short sample over every key, as an extraction holds them; the folder for --waves."""
+    sfz, samples = os.path.join(folder, "sfz"), os.path.join(folder, "samples")
+    os.makedirs(sfz)
+    os.makedirs(samples)
+    for n in numbers:
+        with wave.open(os.path.join(samples, f"{n}.wav"), "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(44100)
+            w.writeframes(bytes(2000))
+        with open(os.path.join(sfz, f"{n:04d} Wave.sfz"), "w") as f:
+            f.write(f"<region> sample=../samples/{n}.wav lokey=0 hikey=127 pitch_keycenter=60\n")
+    return sfz
+
+
+class FakePacks(pcm.Packs):
+    """Packs without samplepack's tool: a sample's id is its file's SHA-256 and its pack the file itself."""
+
+    def __init__(self):
+        self.ids, self.by_id, self.source, self.checked, self.seconds, self.verify = {}, {}, {}, set(), 0.0, False
+
+    def record(self, path):
+        if path not in self.ids:
+            sid = oscairn._sha256_file(path)
+            self.ids[path] = (sid, path)
+            self.by_id[sid] = self.source[sid] = path
+        return self.ids[path]
+
+
+def stand_in_engines(test):
+    """For a test of the command line: the same stand-ins in place of the tools it looks for."""
+    for name, stand_in in (("va.find_tool", lambda explicit: "vcbench"), ("va.Coverage", lambda tool: COVERED["va_coverage"]),
+                           ("pcm.find_tool", lambda explicit: "pcbench"), ("pcm.Coverage", lambda tool: COVERED["pcm_coverage"]),
+                           ("fm2.find_tool", lambda explicit: "fmbench"), ("fm2.Coverage", lambda tool: COVERED["fm2_coverage"]),
+                           ("targets.oscairn_engines._packs", lambda args: FakePacks())):
+        p = mock.patch("perfconv." + name, stand_in)
+        p.start()
+        test.addCleanup(p.stop)

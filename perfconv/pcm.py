@@ -3,7 +3,7 @@
 The sound (the engine's docs/sound-format.md, v1) is the Part's elements in their raw units, each playing the wave
 provider's key banks as a waveform (or, where that cannot be, explicit regions), and the samples as references to
 one-record Oscairn Sample Packs. Element parameters take the ids of the engine's
-core/params.inc (the sfizz fork's `oscairn_*` opcode stems, so awm2.ELEMENT_OPCODES names most of them), part
+core/params.inc (awm2.ELEMENT_OPCODES names most of them), part
 parameters those of core/partparams.inc: bend range, mono, key assign, portamento, velocity sensitivity, the controller boxes
 raw and the knob values. perfconv/pcm_params.json (tools/import_pcm_params.py) holds the ids, their order, ranges and
 defaults with the commit and SHA-256s of the lists; tests/test_pcm.py fails when it is stale.
@@ -12,12 +12,12 @@ What the engine covers is its own verdict: `Coverage` runs `pcbench coverage` (b
 sound's text form, against a store folder holding the packs and waveforms the sound names. The converter adds what the format cannot hold (BLOCKED_ELEMENT, BLOCKED_PART, Part offsets whose
 step is not known, boxes 17-32, ...). Best effort: what either reports is left out or neutralised (build, fix) and
 listed per Part; a Part that cannot play at all (a drum kit, no element left) is
-muted. Nothing goes to Oscairn Sampler (sfizz) unless `--sample-engine sfizz` asks for it. A box on a host destination (HOST: the insertion and system effects, the sends, Part Volume, the
-part knobs, the non-tone-generator parameters) stays outside the sound and is converted as on the sfizz path, or, where
+muted. A box on a host destination (HOST: the insertion and system effects, the sends, Part Volume, the
+part knobs, the non-tone-generator parameters) stays outside the sound and is converted by controls.Part, or, where
 the converter has no host target for it yet, reported by name (`host_missing`) without blocking the Part; every other box is the engine's, and one from a knob, the ribbon or the
 switches drives the plugin's parameter of that source (ids 3-13, the same as Oscairn VA's: va.source_param).
 
-Held outside the sound, as on the sfizz path: the Part's level and pan, its key and velocity limits, Note Shift and
+Held outside the sound: the Part's level and pan, its key and velocity limits, Note Shift and
 the Zone's shift (Oscairn's zones on the wire), the HOST boxes, insertion effects (the chain; elements play on the
 main output, `split_outputs` 0).
 """
@@ -71,7 +71,7 @@ POLYPHONY = 64  # the shell's default
 DESTINATIONS = 11  # parameters 14-24, the box destinations: offsets, 0 here
 MOD_WHEEL, ELFO = 1, {64: "elfo_pitch_ratio", 65: "elfo_amp_ratio"}  # the mod wheel's element LFO boxes are element ratios
 PART_VOLUME = 55  # a box on it is the part's level (controls.py), not the engine's
-# Box destinations outside the sound, the host's (controls.Part takes them as on the sfizz path): the insertion effects'
+# Box destinations outside the sound, the host's (controls.Part takes them): the insertion effects'
 # parameters (1-48; they become effect targets), the sends (50, 51), Part Volume, the reverb, variation and
 # master effects' parameters (151-222), the part knobs (226-353) and the non-tone-generator parameters (354-374).
 HOST = frozenset(range(1, 49)) | {50, 51, PART_VOLUME} | frozenset(range(151, 223)) | frozenset(range(226, 375))
@@ -760,16 +760,14 @@ def find_tool(explicit=None):
     return explicit or os.environ.get("PERFCONV_PCBENCH") or shutil.which("pcbench")
 
 
-def choose(mode, p, waves, offsets, portamento_master, coverage, packs, key_assign="source", version="0.10.2"):
-    """(sound or None, blockers, why the Part cannot play or None) for a sample Part, `mode` "pcm" (else None, [], None).
+def choose(p, waves, offsets, portamento_master, coverage, packs, key_assign="source", version="0.10.2"):
+    """(sound or None, blockers, why the Part cannot play or None) for a sample Part.
     Best effort: the sound holds everything the engine supports; what it does not is left out or neutralised (build, fix)
     and listed in the blockers with what was done (an empty list: fully covered). Unplayable, and muted by the caller: a
     drum kit on Sampler before 0.11.0, or a Part none of whose elements can play. `packs`: the Packs that make the sample engine's samples (to_v1). The sound:
     {"blob", "text", "library", "path", "assets": [(archive path, file or bytes)], "part", ...}. `coverage`: as Coverage,
     called with the sound's text and a store folder holding its packs and waveforms. A sound the engine refuses is a
     converter bug: it raises."""
-    if mode != "pcm":
-        return None, [], None
     if p["engine"] != 0 and not (p["engine"] == 1 and _v0_11(version)):
         return None, [{"param": "Drum Part", "value": p["engine"], "why": "the converter writes no drum kit for the engine",
                        "fix": "the part is muted", "status": DROPPED}], "a drum kit (no drum-kit form in the engine's sound format)"

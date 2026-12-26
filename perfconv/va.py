@@ -1,10 +1,10 @@
-"""AN-X Part -> Oscairn VA (org.oscairn.va) patch, where the engine covers everything the Part uses.
+"""AN-X Part -> Oscairn VA (org.oscairn.va) patch, best effort.
 
 Oscairn VA's sound is the reference model's own parameters in their raw units (the engine's core/params.inc:
 671 values), so nothing is converted: a Part's blocks are copied by name. What the engine covers is the
 ENGINE's verdict, not a rule copied here: `Coverage` runs the engine's own report (`vcbench coverage PATCH`,
-built from the same source as the plugin) on the patch this module writes. Anything it reports keeps the Part on
-Oscairn Analog. A controller box from an Assignable Knob is the engine's: the knob is a CLAP parameter of the plugin
+built from the same source as the plugin) on the patch this module writes. Anything it reports is neutralised and
+listed in the Part's report (`choose`). A controller box from an Assignable Knob is the engine's: the knob is a CLAP parameter of the plugin
 (`KNOB_PARAM`), so the knob's Oscairn control (and the Super Knob chain into it) targets that parameter; coverage is
 judged at the knob's stored value, which `engine_boxes` lets the converter warn about.
 
@@ -53,7 +53,7 @@ SCENE_OFFSETS = {
             "AEG Sustain Level": (84, None, 1, -64, 63),
             "AEG Release Time": (85, None, 1, -64, 63)},
 }
-POLYPHONY = 16  # as Oscairn Analog's polyphony limit (anx.build); the shell's own limit, 1-64
+POLYPHONY = 16  # the shell's own limit, 1-64
 PART_VOLUME = 55  # a box on it is the Part's level (controls.py), not the engine's
 
 with open(os.path.join(os.path.dirname(__file__), "va_params.json")) as _f:
@@ -213,12 +213,10 @@ def find_tool(explicit=None):
     return explicit or os.environ.get("PERFCONV_VCBENCH") or shutil.which("vcbench")
 
 
-def choose(mode, a, p, portamento_master, coverage, offsets=None, key_assign="source"):
-    """(patch text or None, blockers, values): the Part on Oscairn VA unless `mode` is "surge". Best effort ("va"): what the
+def choose(a, p, portamento_master, coverage, offsets=None, key_assign="source"):
+    """(patch text, blockers, values): the Part on Oscairn VA. Best effort: what the
     engine does not cover is neutralised (fix) and listed in the blockers with what was done (none: fully covered).
     `coverage`: a callable as Coverage; a patch the engine refuses to read raises there (a converter bug)."""
-    if mode == "surge":
-        return None, [], {}
     vals = values(a, p, portamento_master, offsets, key_assign)
     blockers = []
     for n in patch_text(vals)[1]:

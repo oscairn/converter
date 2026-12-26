@@ -1,11 +1,11 @@
-"""Eight-operator FM Parts on org.oscairn.fm2 (perfconv/fm2.py): the sound text, ranges, the state, the report."""
+"""Eight-operator FM Parts on org.oscairn.fm (perfconv/fm2.py): the sound text, ranges, the state, the report."""
 import os
 import subprocess
 import tempfile
 import types
 import unittest
 
-from perfconv import controls, fm2, fmx, performance, pfm, report
+from perfconv import fm2, performance, pfm, report
 from perfconv.report import Block
 from perfconv.waves import Waves
 from tests import fixtures as fx
@@ -159,25 +159,20 @@ class State(unittest.TestCase):
 
 class Selection(unittest.TestCase):
     def run_perf(self, part, **kw):
-        plugins = performance.Plugins(contexts={fm2.PLUGIN_ID: True, fmx.PLUGIN_ID: True})
-        rep, (doc, states), _, _ = performance.convert(pfm.write(fx.performance(part)), "t.pfm", Waves(None, None, []), plugins, None, None,
-                                                       **kw)
+        plugins = performance.Plugins(contexts={fm2.PLUGIN_ID: True})
+        rep, (doc, states), _, _ = fx.convert(pfm.write(fx.performance(part)), "t.pfm", Waves(None, None, []), plugins,
+                                              **kw)
         node = doc["nodes"][0]
         return rep.parts[0], node, states[node["key"]]
-
-    def test_the_library_default_is_octet_under_its_own_id(self):
-        sec, node, ns = self.run_perf(fx.part(2))
-        self.assertEqual((node["plugin"]["id"], ns.plugin_id), ("org.oscairn.fm-dexed", "org.oscairn.fm-dexed"))
-        self.assertNotIn("fm2_blocked", sec)
 
     def test_fm2_writes_the_engines_state_and_lists_what_it_does_not_play(self):
         p = fm_part(common={"Algorithm Number": 11}, op2={"Operator Level": 90})
         fx.set_values(p, ("ctrlbox", 0), "part.ctrlbox", Controller_Set_Switch=1, Controller_Set_Source=1,  # the mod wheel
-                      Controller_Set_Destination=controls.FMX_CUTOFF, Controller_Set_Ratio=128 + 64)
+                      Controller_Set_Destination=102, Controller_Set_Ratio=128 + 64)
         seen = []
         gaps = [{"param": "op2.ctrl_set3", "value": 0, "why": "M7 (controllers, tuning)"},
                 {"param": "slfo_tempo_sync", "value": 1, "why": "not covered (no tempo input)"}]
-        sec, node, ns = self.run_perf(p, fm_engine="fm2", fm2_coverage=lambda t: seen.append(t) or gaps)
+        sec, node, ns = self.run_perf(p, fm2_coverage=lambda t: seen.append(t) or gaps)
         self.assertEqual((node["plugin"]["id"], ns.plugin_id, sec["target"]), ("org.oscairn.fm", "org.oscairn.fm", "Oscairn FM"))
         self.assertEqual(ns.state, fm2.state(seen[0], sec["name"], version=performance.RELEASED[fm2.PLUGIN_ID]))
         self.assertIn("algorithm=12", seen[0])
@@ -191,8 +186,8 @@ class Selection(unittest.TestCase):
     def test_a_converted_part_names_the_model_by_the_target_version(self):
         for version, has_model in (("0.6.9", False), ("0.6.10", True)):
             plugins = performance.Plugins(versions={fm2.PLUGIN_ID: version}, contexts={fm2.PLUGIN_ID: True})
-            _, (doc, states), _, _ = performance.convert(pfm.write(fx.performance(fm_part())), "t.pfm", Waves(None, None, []),
-                                                         plugins, None, None, fm_engine="fm2", fm2_coverage=lambda t: [])
+            _, (doc, states), _, _ = fx.convert(pfm.write(fx.performance(fm_part())), "t.pfm", Waves(None, None, []),
+                                                plugins, fm2_coverage=lambda t: [])
             node = next(n for n in doc["nodes"] if n["plugin"]["id"] == fm2.PLUGIN_ID)
             self.assertEqual(b"\nmodel org.oscairn.fm.yamaha-fm-x\n" in states[node["key"]].state, has_model)
 
@@ -203,8 +198,8 @@ class Selection(unittest.TestCase):
         for version, has_kb in (("0.6.11", False), ("0.6.12", True)):
             plugins = performance.Plugins(versions={fm2.PLUGIN_ID: version}, contexts={fm2.PLUGIN_ID: True})
             seen = []
-            performance.convert(pfm.write(fx.performance(p)), "t.pfm", Waves(None, None, []),
-                                plugins, None, None, fm_engine="fm2", fm2_coverage=lambda t: seen.append(t) or [])
+            fx.convert(pfm.write(fx.performance(p)), "t.pfm", Waves(None, None, []),
+                       plugins, fm2_coverage=lambda t: seen.append(t) or [])
             self.assertEqual("key_box1_dst=12" in seen[0], has_kb)
             self.assertEqual("key_box1_ratio=30" in seen[0], has_kb)
 
@@ -213,7 +208,7 @@ class Selection(unittest.TestCase):
             p = fm_part()
             fx.set_values(p, ("p1",), "part.p1", Key_Assign_Mode=mode)
             for kw, written, reported in (({"key_assign": "single"}, 0, bool(mode)), ({}, mode, False)):
-                sec, _, ns = self.run_perf(p, fm_engine="fm2", fm2_coverage=lambda t: [], **kw)
+                sec, _, ns = self.run_perf(p, fm2_coverage=lambda t: [], **kw)
                 self.assertEqual(b"key_assign=0" in ns.state, written == 0)  # the default, multi, is left out of the text
                 items = [i for i in sec["items"] if i["param"] == "Key Assign Mode"]
                 self.assertEqual([i["status"] for i in items], ["approximated"] if reported else [])
@@ -226,7 +221,7 @@ class Selection(unittest.TestCase):
         gaps = [{"param": "box2_dst", "value": 107, "why": "not covered (a destination without a law, or not the engine's)"},
                 {"param": "box3_dst", "value": 102, "why": "not covered (a source the host does not send)"},
                 {"param": "box4_dst", "value": 102, "why": "not covered (a curve not measured: played as linear)"}]
-        sec, _, _ = self.run_perf(p, fm_engine="fm2", fm2_coverage=lambda t: gaps)
+        sec, _, _ = self.run_perf(p, fm2_coverage=lambda t: gaps)
         self.assertEqual(sec["fm2_boxes"], {"played": [106, 102], "not_played": [107, 102]})
         items = {(i["block"], i["param"]): i for i in sec["items"] if i["status"] != "converted"}
         self.assertEqual(items[("part.ctrlbox[2]", "Controller Set Destination")]["value"], 107)
@@ -244,7 +239,7 @@ class Selection(unittest.TestCase):
         fx.set_values(p, ("ctrlbox", 1), "part.ctrlbox", Controller_Set_Switch=1, Controller_Set_Source=6,
                       Controller_Set_Destination=106, Controller_Set_Ratio=128 + 10)
         fx.set_values(p, ("p2",), "part.p2", _={"Assignable Knob 2 Value": 700})
-        sec, node, ns = self.run_perf(p, fm_engine="fm2", fm2_coverage=lambda t: [])
+        sec, node, ns = self.run_perf(p, fm2_coverage=lambda t: [])
         self.assertIn(b"knob2=700", ns.state)
         self.assertIn(b"ribbon=64", ns.state)  # the ribbon rests centred, as for the sibling engines
         self.assertEqual((fm2.source_param(9), fm2.source_param(6), fm2.source_param(16), fm2.source_param(1)), (257, 264, 265, None))
@@ -254,6 +249,40 @@ class Selection(unittest.TestCase):
         self.assertEqual([fm2.motion_lane_param(s, "0.6.17") for s in sources], [None, 267, 268, 269, 270, None])
         self.assertEqual([fm2.motion_lane_param(s, "0.7.0") for s in sources], [None, 267, 268, 269, 270, None])
         self.assertEqual([fm2.motion_lane_param(s, "0.6.16") for s in sources], [None] * 6)
+
+
+class PerformanceOffsets(unittest.TestCase):
+    def test_performance_offsets_add_to_the_parts(self):
+        q = fx.part(2)
+        fx.set_values(q, ("p2",), "part.p2", _={"AEG Attack Time": 64 + 10, "Filter Cutoff Frequency": 64 + 60})
+        perf = fx.performance(q)
+        fx.set_values(perf, ("common", "c2"), "common.c2", _={"AEG Attack Time": 64 + 5, "Cutoff Frequency": 64 + 20,
+                                                              "Resonance": 64 - 3})
+        rep, (_, states), _, _ = fx.convert(pfm.write(perf), "x.pfm", Waves(None, None, []), performance.Plugins())
+        text = states["node-1"].state
+        self.assertIn(b"amp_eg_attack_offset=15", text)
+        self.assertIn(b"cutoff_offset=63", text)  # 60 + 20, held at the top of the range (reported)
+        self.assertIn(b"resonance_offset=-3", text)
+        self.assertIn("cutoff_offset", [i["param"] for i in rep.parts[0]["items"] if i["status"] == "approximated"])
+        self.assertFalse([i for i in rep.items if i["param"] in ("AEG Attack Time", "Cutoff Frequency")])
+
+    def test_reported_where_a_part_cannot_take_them(self):
+        perf = fx.performance(fx.part(2), fx.part(3))
+        fx.set_values(perf, ("common", "c2"), "common.c2", _={"Resonance": 64 - 3})
+        rep, _, _, _ = fx.convert(pfm.write(perf), "x.pfm", Waves(None, None, []), performance.Plugins())
+        self.assertEqual([(i["status"], i["param"]) for i in rep.items if i["param"] == "Resonance"], [("dropped", "Resonance")])
+
+    def test_performance_note_shift_adds(self):
+        q, a = fx.part(2), fx.part(3)
+        for x in (q, a):
+            fx.set_values(x, ("p3",), "part.p3", _={"Note Shift": 64 + 40})
+        perf = fx.performance(q, a)
+        fx.set_values(perf, ("common", "c2"), "common.c2", _={"Performance Note Shift": 64 + 30})
+        rep, (doc, states), _, _ = fx.convert(pfm.write(perf), "x.pfm", Waves(None, None, []), performance.Plugins())
+        self.assertIn(b"note_shift=48", states["node-1"].state)  # 70, held at the top of the engine's range (reported)
+        self.assertIn("note_shift", [i["param"] for i in rep.parts[0]["items"] if i["status"] == "approximated"])
+        self.assertEqual(doc["parts"][1]["input"]["zones"][0]["transpose"], 70)
+        self.assertFalse([i for i in rep.items if i["param"] == "Performance Note Shift"])
 
 
 if __name__ == "__main__":
