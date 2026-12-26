@@ -245,7 +245,7 @@ under the box's curve. The law is measured on VCM EQ 501's Output Level, the VCM
 the other parameters. A box on a switch keeps the host's controller box form (Oscairn's `docs/performance-format.md`,
 "Controller boxes"): relative around the stored value, start 0.5 and end 0.5 + ratio / 64 unipolar, 0.5 ∓ ratio / 128 bipolar.
 Rotary Speaker 1's Speed Control, as an organ Performance drives it from the mod wheel, turns at wheel value 69 at +60 and at 32 at
-+127, as on the reference. Several boxes on one parameter from one source are one table; from several sources they are relative
++127, as on the reference; Rotary Speaker 2's turns at the same values (measured). Several boxes on one parameter from one source are one table; from several sources they are relative
 targets that add before the range limits them, reported where the type's law is not straight. The sustain pedal moves the Damper of a Damper Resonance insertion without any controller box: the reference adds CC 64
 to the stored Damper Control, up to 127 (measured as an insertion). So the Part gets a control named Sustain Pedal, assigned to
 `footswitch:1` (the sustain pedal in Oscairn's device profiles) with a relative target over the Damper's whole range, `passes` on,

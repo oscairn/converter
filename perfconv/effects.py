@@ -52,7 +52,8 @@ plan measured (section 15), written again for this converter:
   3 v degrees. Not Oscairn Rotary's model of the same id, which has no EQ: at nine stock settings that mode is within
   0.1 dB of the reference and the model 0.2 to 9.9 dB off.
 * ROTARY SPEAKER 2 (06 30, from org.oscairn.effects 0.4.2): Oscairn Rotary (`org.oscairn.rotary`, state v4
-  `MDL1` model `org.oscairn.rotary.yamaha-rotary-speaker-2`): Speed Control (p1) 0 Slow / 1 Fast; Drive (p2)
+  `MDL1` model `org.oscairn.rotary.yamaha-rotary-speaker-2`): Speed Control (p1) 0 Slow / 1 Fast (a box turns it where it
+  turns Rotary Speaker 1's: measured at +64, +60, +127 and -60); Drive (p2)
   and Tone (p3) v / 100; Rotor/Horn Balance (p4) 0.8 square-law crossfade around 64 (horn (v / 64)^2 below,
   drum ((127 - v) / 63)^2 above); Output Level (p5, 40 log10 (v / 127) dB) plus Input Level (p7,
   (v - 64) * 0.5 dB) as Output; Mic L-R Angle (p6) 0/90/120/180 deg; Modulation Depth (p8) AM 0.7 + 0.3 v / 63

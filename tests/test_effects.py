@@ -1361,6 +1361,17 @@ class RotarySpeakerABAndVersionGating(unittest.TestCase):
         self.assertAlmostEqual(oscs(states2[key2].state)[1][21], 0.65)
         self.assertEqual(oscs_model(states2[key2].state), "org.oscairn.rotary.yamaha-rotary-speaker-2")
 
+    def test_rotary_speaker_2_speed_turns_where_the_reference_does(self):
+        # measured on the reference (the wheel held, the horn's rate read): +64 from slow is fast from wheel 64, +60 from 69, +127 from
+        # 32, and -60 from fast is slow from 69
+        for stored, ratio, turns in ((0, 64, 64), (0, 60, 69), (0, 127, 32), (1, -60, 69)):
+            raw = [stored, *self.RS2_DEFAULT[1:]]
+            _, doc, states = self.convert(self.ins_perf(effects.ROTARY_SPEAKER_2, raw, boxes=((1, 1, ratio, False),)), "0.4.2")
+            ((t,),) = [c["targets"] for c in doc["controls"] if c["name"] == "Mod Wheel"]
+            self.assertEqual((t["param"], t["base"]), (24, stored))
+            fast = [math.floor(min(1, max(0, stored + (t["end"] - 0.5) * x)) + 0.5) for x in t["curve"]["points"]]
+            self.assertEqual(fast, [stored] * turns + [1 - stored] * (128 - turns), (stored, ratio))
+
     def test_rotary_ab_in_variation_and_master_effect_at_042(self):
         perf = fx.performance(fx.part(2, "Organ"))
         fx.set_values(perf["common"], ("c1",), "common.c1", _={"Variation Switch": 1, "Master Effect Switch": 1})
