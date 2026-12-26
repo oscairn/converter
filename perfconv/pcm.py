@@ -73,8 +73,9 @@ MOD_WHEEL, ELFO = 1, {64: "elfo_pitch_ratio", 65: "elfo_amp_ratio"}  # the mod w
 PART_VOLUME = 55  # a box on it is the part's level (controls.py), not the engine's
 # Box destinations outside the sound, the host's (controls.Part takes them): the insertion effects'
 # parameters (1-48; they become effect targets), the sends (50, 51), Part Volume, the reverb, variation and
-# master effects' parameters (151-222), the part knobs (226-353) and the non-tone-generator parameters (354-374).
-HOST = frozenset(range(1, 49)) | {50, 51, PART_VOLUME} | frozenset(range(151, 223)) | frozenset(range(226, 375))
+# master effects' parameters (151-222), the part knobs (226-353), the non-tone-generator parameters (354-374) and the VCM Rotary's.
+VCM_ROTARY = frozenset(range(377, 401))  # VCM Rotary Parameter 1-24
+HOST = frozenset(range(1, 49)) | {50, 51, PART_VOLUME} | frozenset(range(151, 223)) | frozenset(range(226, 375)) | VCM_ROTARY
 _NON_TG = ("Performance Volume", "Performance Pan", "Part Pan", "Portamento Time", "Variation Return", "Reverb Return", "Tempo",
            "Arp Gate Time", "Arp Velocity", "Arp Quantize Value", "Arp Quantize Strength", "Arp Octave Shift", "Arp Octave Range",
            "Arp / Motion Seq Swing", "Arp Unit Multiply", "Motion Seq Amplitude", "Motion Seq Shape", "Motion Seq Smooth",
