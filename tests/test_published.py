@@ -109,10 +109,9 @@ class Published(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.src = os.path.join(self.tmp.name, "src")
         os.makedirs(self.src)
+        fx.stand_in_engines(self)
         for p in (mock.patch("perfconv.clapinfo.descriptors", declared),
-                  mock.patch("perfconv.oscairn._platform", lambda: "macos-arm64"),
-                  mock.patch("perfconv.fm2.find_tool", lambda explicit=None: "fmbench"),  # FM parts on the default engine
-                  mock.patch("perfconv.fm2.Coverage", lambda tool: lambda text: [])):
+                  mock.patch("perfconv.oscairn._platform", lambda: "macos-arm64")):
             p.start()
             self.addCleanup(p.stop)
 
@@ -130,7 +129,7 @@ class Published(unittest.TestCase):
             f.write(pfm.write(perf))
         out = os.path.join(self.tmp.name, "out")
         with contextlib.redirect_stdout(io.StringIO()):
-            code = cli.main(["convert", "--sample-engine", "sfizz", "--analog-engine", "surge", self.src, "--out", out, "--no-arps", "--repository", REPOSITORY,
+            code = cli.main(["convert", self.src, "--out", out, "--no-arps", "--repository", REPOSITORY,
                              "--repository-key", ROOT_KEY, "--package-cache", os.path.join(self.tmp.name, "cache"), *args])
         self.assertEqual(code, 0)
         return out
@@ -177,7 +176,7 @@ class Published(unittest.TestCase):
         self.assertEqual(again[1]["id"], manifest["id"])  # a re-issue keeps the library's ID
 
     def test_an_unpublished_plugin_stops_the_run(self):
-        with self.assertRaisesRegex(SystemExit, r"org.oscairn.analog: .*\(no release holds it\)"):
+        with self.assertRaisesRegex(SystemExit, r"org.oscairn.va: .*\(no release holds it\)"):
             self.convert(fx.part(2, "FM"), fx.part(3, "AN"))
         self.assertFalse(os.path.exists(os.path.join(self.tmp.name, "out", "Converted Performances.olib")))
         with self.assertRaisesRegex(published.Unavailable, r"no version 9\.9\.9 \(published: 0\.7\.0, 0\.6\.3, 0\.6\.1, 0\.6\.0\)"):
@@ -387,19 +386,25 @@ class Published(unittest.TestCase):
             self.remade(edit)
 
     def test_a_platform_missing_from_a_package_is_refused(self):
-        # the Sampler is published for macos-arm64 only
+        # the repository's one package with a macos-arm64 build only, standing for the sample engine
+        only = "org.oscairn.sfizz"
+        for p in (mock.patch.object(pcm, "PLUGIN_ID", only), mock.patch.dict(performance.SUPPORTED, {only: "0.8"}),
+                  mock.patch.dict(performance.PLUGIN_FILES, {only: pcm.PLUGIN_FILE}),
+                  mock.patch.dict(performance.ENGINE_NAMES, {only: "Oscairn Sampler"})):
+            p.start()
+            self.addCleanup(p.stop)
         with mock.patch("perfconv.oscairn._platform", lambda: "linux-arm64"):
             with self.assertRaisesRegex(published.Unavailable, r"org\.oscairn\.sfizz 0\.8\.1 .* has no linux-arm64 build .*published: macos-arm64"):
-                published.Plugins(self.repository()).version("org.oscairn.sfizz")
+                published.Plugins(self.repository()).version(only)
         # a build the manifest lists but the pieces do not hold
         def edit(index, put, blobs):
             pieces(index, put, blobs, "org.oscairn.fm", "0.6.1", lambda ps: ps.remove(next(p for p in ps if p.get("platform") == "linux-arm64")))
         with self.assertRaisesRegex(published.Unavailable, "its linux-arm64 build is not among its pieces"):
             published.Plugins(self.remade(edit)).version("org.oscairn.fm")
         # packing carries the builds there are
-        _, manifest, _ = self.archive(self.convert(fx.part(0), args=("--pack-published",)))
+        _, manifest, _ = self.archive(self.convert(fx.part(0), args=("--pack-published", "--waves", fx.write_waves(self.tmp.name, 6))))
         sampler_platforms = [p["platform"] for p in manifest["parts"]
-                             if p["kind"] == "build" and any(b["id"] == "org.oscairn.sfizz" for b in p["builds"])]
+                             if p["kind"] == "build" and any(b["id"] == only for b in p["builds"])]
         self.assertEqual(sampler_platforms, ["macos-arm64"])
 
     def test_the_library_names_the_repository_of_each_plugin_on_the_web(self):
@@ -431,7 +436,7 @@ class Published(unittest.TestCase):
             f.write(pfm.write(fx.performance(fx.part(2, "FM"))))
         err = io.StringIO()
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
-            cli.main(["convert", "--sample-engine", "sfizz", "--analog-engine", "surge", "--fm-engine", "fm", self.src, "--out", os.path.join(self.tmp.name, "out"), "--plugin-dir", self.tmp.name])
+            cli.main(["convert", self.src, "--out", os.path.join(self.tmp.name, "out"), "--plugin-dir", self.tmp.name])
         self.assertIn("local, self-signed plugin builds and is for testing only", err.getvalue())
 
 

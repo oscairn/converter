@@ -28,15 +28,15 @@ class Source:
 
 
 class Prepared:
-    """What a source hands the shared side for one run: `files` (paths, in order), `convert(data, path, sfz_dir,
-    plugins, options)` giving what `performance.convert` gives, `reference` (a JSON-able record of the reference
+    """What a source hands the shared side for one run: `files` (paths, in order), `convert(data, path, plugins,
+    options)` giving what `performance.convert` gives, `reference` (a JSON-able record of the reference
     material used, for the report), `warnings`, and `finish(staging, made)` giving ([item groups for the archive],
     [extra reports]) for what the source adds after the files (a setlist); `close()` releases temporary files."""
     files = ()
     reference = None
     warnings = ()
 
-    def convert(self, data, path, sfz_dir, plugins, options):
+    def convert(self, data, path, plugins, options):
         raise NotImplementedError
 
     def finish(self, staging, made):

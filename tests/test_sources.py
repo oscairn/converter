@@ -9,7 +9,7 @@ import unittest
 import zipfile
 from unittest import mock
 
-from perfconv import cli, oscairn, performance, pfm, sourcedocs, sources
+from perfconv import cli, oscairn, pfm, sourcedocs, sources
 from perfconv.oscairn import _platform as real_platform
 from perfconv.sources import Prepared, Source, yamaha
 from tests import fixtures as fx
@@ -24,9 +24,8 @@ class Base(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.src = os.path.join(self.tmp.name, "src")
         os.makedirs(self.src)
-        for p in (mock.patch("perfconv.clapinfo.descriptors", declared), mock.patch("perfconv.oscairn._platform", lambda: "macos-arm64"),
-                  mock.patch("perfconv.fm2.find_tool", lambda explicit=None: "fmbench"),
-                  mock.patch("perfconv.fm2.Coverage", lambda tool: lambda text: [])):
+        fx.stand_in_engines(self)
+        for p in (mock.patch("perfconv.clapinfo.descriptors", declared), mock.patch("perfconv.oscairn._platform", lambda: "macos-arm64")):
             p.start()
             self.addCleanup(p.stop)
 
@@ -44,7 +43,7 @@ class Base(unittest.TestCase):
         self.out = out
         try:
             with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
-                return cli.main(["convert", "--sample-engine", "sfizz", "--analog-engine", "surge", *([] if "stub-test" in args else ["--no-arps"]), "--repository", REPOSITORY,
+                return cli.main(["convert", *([] if "stub-test" in args else ["--no-arps"]), "--repository", REPOSITORY,
                                  "--repository-key", ROOT_KEY, "--package-cache", os.path.join(self.tmp.name, "cache"), *args, "--out", out])
         finally:
             self.err = err.getvalue()
@@ -219,7 +218,7 @@ class Output(Base):
         self.assertEqual(self.run_cli("--from", "yamaha-modx-m", "--content", self.src, "--limit", "1"), 0)
         command = self.report()["command"]
         self.assertEqual(command[0], "perfconv")
-        self.assertEqual(command[1:5], ["convert", "--sample-engine", "sfizz", "--analog-engine"])
+        self.assertEqual(command[1:4], ["convert", "--no-arps", "--repository"])
         self.assertIn("yamaha-modx-m", command)
         self.assertEqual(command[-2:], ["--out", self.out])
 
@@ -242,8 +241,8 @@ class Stub(Source):
         p.files = [os.path.join(out, "stub.txt")]  # the source's own "file": any bytes the reader takes
         with open(p.files[0], "w") as f:
             f.write(args.stub_title)
-        p.convert = lambda data, path, sfz, plugins, options: performance.convert(
-            pfm.write(fx.performance(fx.part(2, "FM"), name=data.decode())), path, None, plugins, sfz, None, **options)
+        p.convert = lambda data, path, plugins, options: fx.convert(
+            pfm.write(fx.performance(fx.part(2, "FM"), name=data.decode())), path, None, plugins, **options)
         return p
 
 

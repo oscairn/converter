@@ -16,6 +16,7 @@ from tests.test_liveset import build
 
 class Export(unittest.TestCase):
     def setUp(self):
+        fx.stand_in_engines(self)
         self.tmp = tempfile.TemporaryDirectory()
         self.user = os.path.join(self.tmp.name, "user")
         self.factory = os.path.join(self.tmp.name, "factory")
@@ -41,7 +42,7 @@ class Export(unittest.TestCase):
         out = os.path.join(self.tmp.name, "out")
         buf = io.StringIO()
         with redirect_stdout(buf):
-            code = cli.main(["convert", "--sample-engine", "sfizz", "--analog-engine", "surge", "--fm-engine", "fm", os.path.join(self.user, "400000-Performance.pfm"), "--out", out,
+            code = cli.main(["convert", os.path.join(self.user, "400000-Performance.pfm"), "--out", out,
                              "--plugin-dir", self.tmp.name, "--liveset", self.live,
                              "--liveset-performances", self.user, "--liveset-factory", self.factory, *args])
         self.assertEqual(code, want)

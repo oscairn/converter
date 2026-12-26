@@ -1,8 +1,8 @@
 """FM-X Part -> Oscairn FM (org.oscairn.fm) sound.
 
 The engine's sound is the model's raw values by name (docs/sound-format.md of the engine: `fm-sound/1`, names `name` and
-`opN.name`), so a Part's blocks are read by key and only lose their storage offset, which `fmx`'s tables hold (the same
-source fields feed Octet). What the engine plays is the ENGINE's verdict: `Coverage` runs its `fmbench coverage` on the sound
+`opN.name`), so a Part's blocks are read by key and only lose their storage offset, which `fmx`'s tables hold.
+What the engine plays is the ENGINE's verdict: `Coverage` runs its `fmbench coverage` on the sound
 this module writes and everything it reports is listed in the Part's report (nothing is neutralised: the values stay, the
 engine ignores them until it plays them).
 
@@ -167,13 +167,8 @@ def motion_lane_param(src, version):
     return MOTION_LANE_PARAM + src - 18 if 18 <= src <= 21 and _version(version) >= MOTION_LANES_FROM else None
 
 
-def _offsets(rows):
-    return {key: off for key, _, off in rows}
-
-
-_OFFSETS = {"common": _offsets(fmx.COMMON), "filter": _offsets(fmx.FILTER), "op": {**_offsets(fmx.OPERATOR), **OPERATOR_OFFSETS},
-            "p2": _offsets(fmx.PART_P2), "p3": _offsets(fmx.PART_P3),
-            "lfo": _offsets(fmx.PART_LFO)}
+_OFFSETS = {"common": fmx.COMMON, "filter": fmx.FILTER, "op": {**fmx.OPERATOR, **OPERATOR_OFFSETS}, "p2": fmx.PART_P2, "p3": fmx.PART_P3,
+            "lfo": fmx.PART_LFO}
 
 
 def _apply(values, block, names, offsets, prefix=""):
@@ -182,9 +177,8 @@ def _apply(values, block, names, offsets, prefix=""):
 
 
 def convert(f, pb, section, portamento_master, offsets=None, note_shift=0, boxes=(), key_assign="source", version="0.6.8"):
-    """{engine name: value} for the Part (`f`: its FM-X engine data, `pb`: its part blocks, as fmx.convert; `boxes`:
-    engine_boxes(p)). Reads every
-    field fmx reads, and the controller sets, sensitivities and micro tuning it leaves out; the boxes by the engine's raw
+    """{engine name: value} for the Part (`f`: its FM-X engine data, `pb`: its part blocks, report.Block by name; `boxes`:
+    engine_boxes(p)). Reads every field, the controller sets, sensitivities and micro tuning too; the boxes by the engine's raw
     fields, and the box sources' own parameters: the assignable knobs at their stored values, the ribbon at its resting
     position when a box uses it (the switches rest off, as for the sibling engines). A value outside the engine's
     range is a ValueError, except the Part offsets that add the Performance's (and the note shift): those are clamped and
@@ -211,7 +205,7 @@ def convert(f, pb, section, portamento_master, offsets=None, note_shift=0, boxes
     p1 = pb["p1"]
     values["mono_poly"], source_assign = p1["Mono/Poly Mode"], p1["Key Assign Mode"]
     values["key_assign"] = source_assign if key_assign == "source" else 0  # both 0 single, 1 multi
-    values["portamento"] = 1 if (p1["Portamento Switch"] and portamento_master) else 0  # both switches, as fmx
+    values["portamento"] = 1 if (p1["Portamento Switch"] and portamento_master) else 0  # on only when both switches are
     values["slfo_tempo_sync"] = p1["LFO Tempo Sync"]
     _apply(values, pb["p2"], PART_P2, _OFFSETS["p2"])
     for key, name in PART_P2.items():

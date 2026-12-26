@@ -1,5 +1,4 @@
 """End to end: synthetic .pfm files through the command line."""
-import hashlib
 import io
 import json
 import os
@@ -12,13 +11,14 @@ import zipfile
 from contextlib import redirect_stdout
 from unittest import mock
 
-from perfconv import clapinfo, cli, oscairn, performance, pfm, report
+from perfconv import clapinfo, cli, oscairn, pcm, performance, pfm, report, va
 from perfconv.waves import Waves
 from tests import fixtures as fx
 
 
 class Cli(unittest.TestCase):
     def setUp(self):
+        fx.stand_in_engines(self)
         self.tmp = tempfile.TemporaryDirectory()
         self.src = os.path.join(self.tmp.name, "src")
         os.makedirs(self.src)
@@ -33,7 +33,7 @@ class Cli(unittest.TestCase):
     def run_cli(self, *args):
         out = os.path.join(self.tmp.name, "out")
         with redirect_stdout(io.StringIO()):
-            code = cli.main(["convert", "--sample-engine", "sfizz", "--analog-engine", "surge", "--fm-engine", "fm", self.src, "--out", out, "--plugin-dir", self.tmp.name, *args])
+            code = cli.main(["convert", self.src, "--out", out, "--plugin-dir", self.tmp.name, *args])
         return code, out
 
 
@@ -46,23 +46,22 @@ class Convert(Cli):
         self.write("400002-Performance.pfm", fx.performance(fx.part(3, "AN"), fx.part(3, "AN"), name="Twins"))
         with open(os.path.join(self.src, "400003-Performance.pfm"), "wb") as f:
             f.write(b"\0\0\0\x15broken")
-        code, out = self.run_cli()
+        code, out = self.run_cli("--waves", fx.write_waves(self.tmp.name, 6))
         self.assertEqual(code, 1)  # one file could not be read
         data = json.load(open(os.path.join(out, "report.json")))
         self.assertEqual(len(data["summary"]["errors"]), 1)
         perfs = {p["name"]: p for p in data["performances"]}
         targets = [p["target"] for p in perfs["All"]["parts"]]
-        self.assertEqual(targets[:2], ["Octet", "Oscairn Analog"])
-        self.assertTrue(targets[2].startswith("Oscairn Sampler") and targets[3].startswith("Oscairn Sampler"))
+        self.assertEqual(targets[:3], ["Oscairn FM", "Oscairn VA", "Oscairn Sampler"])
+        self.assertTrue(targets[3].startswith("muted ("))  # its waveform is not there: never a stand-in
         self.assertEqual(targets[4], "off")
         manifest, files = oscairn.read_archive(os.path.join(out, "Converted Performances.olib"))
         lib_part = next(p for p in manifest["parts"] if p["kind"] == "library")
         kinds = sorted(i["kind"] for i in lib_part["items"])
-        self.assertEqual(kinds, ["performance", "performance"] + ["sound"] * 6)  # sample Parts' too
+        self.assertEqual(kinds, ["performance", "performance"] + ["sound"] * 5)  # the sample Part's too, none for the muted one
         doc = next(json.loads(files[i["path"] + "/performance.json"]) for i in lib_part["items"] if i["name"] == "Twins")
         self.assertEqual(len({n["name"] for n in doc["nodes"]}), 4)  # node names unique (two parts, the Reverb and the Variation)
         self.assertTrue(all(p["from"]["sound"] for p in doc["parts"] if p["input"]["kind"] != "bus"))
-        self.assertTrue(os.path.isdir(os.path.join(out, "sfz")))
 
     def test_converting_again_keeps_ids(self):
         self.write("400001-Performance.pfm", fx.performance(fx.part(2)))
@@ -92,8 +91,8 @@ class Zones(unittest.TestCase):
     def convert(self, *parts, arps=None):
         from perfconv import performance
         from perfconv.waves import Waves
-        rep, (doc, _), _, _ = performance.convert(pfm.write(fx.performance(*parts)), "x.pfm", Waves(None, None, []),
-                                                  performance.Plugins(), None, arps)
+        rep, (doc, _), _, _ = fx.convert(pfm.write(fx.performance(*parts)), "x.pfm", Waves(None, None, []),
+                                         performance.Plugins(), arps)
         return rep, doc
 
     def test_zone_limits_the_keys_played_then_transposes(self):
@@ -121,13 +120,13 @@ class Names(unittest.TestCase):
         from perfconv import performance
         from perfconv.waves import Waves
         suffixed, bare = fx.part(3, f"Init Normal ({pfm.ENGINES[3]})"), fx.part(3, f"({pfm.ENGINES[3]})")
-        rep, (doc, _), sounds, _ = performance.convert(pfm.write(fx.performance(suffixed, bare)), "x.pfm", Waves(None, None, []),
-                                                       performance.Plugins(), None)
+        rep, (doc, _), sounds, _ = fx.convert(pfm.write(fx.performance(suffixed, bare)), "x.pfm", Waves(None, None, []),
+                                              performance.Plugins())
         instruments = [p for p in doc["parts"] if p["input"]["kind"] != "bus"]
-        self.assertEqual([p["name"] for p in instruments], ["Init Normal", "Analog"])
-        self.assertEqual([doc["nodes"][int(p["chain"][0].split("-")[1]) - 1]["name"] for p in instruments], ["Init Normal", "Analog"])
-        self.assertEqual([s["info"]["name"] for s, _ in sounds], ["Init Normal", "Analog"])
-        self.assertEqual([p["name"] for p in rep.parts], ["Init Normal", "Analog"])
+        self.assertEqual([p["name"] for p in instruments], ["Init Normal", "VA"])
+        self.assertEqual([doc["nodes"][int(p["chain"][0].split("-")[1]) - 1]["name"] for p in instruments], ["Init Normal", "VA"])
+        self.assertEqual([s["info"]["name"] for s, _ in sounds], ["Init Normal", "VA"])
+        self.assertEqual([p["name"] for p in rep.parts], ["Init Normal", "VA"])
 
 
 class Receive(unittest.TestCase):
@@ -176,7 +175,7 @@ class Receive(unittest.TestCase):
                 fx.set_values(perf["parts"][0], ("p1",), "part.p1", _={"Receive After Touch": rat, "Receive PAT": rpat})
                 from perfconv import performance
                 from perfconv.waves import Waves
-                rep, (doc, _), _, _ = performance.convert(pfm.write(perf), "x.pfm", Waves(None, None, []), performance.Plugins(), None)
+                rep, (doc, _), _, _ = fx.convert(pfm.write(perf), "x.pfm", Waves(None, None, []), performance.Plugins())
                 self.assertEqual(doc["parts"][0]["input"].get("receive"), want)
                 self.assertFalse([i for i in rep.parts[0]["items"] if i["param"].startswith("Receive ")])
 
@@ -188,7 +187,7 @@ class PerformanceControls(unittest.TestCase):
         perf = fx.performance(fx.part(3))
         fx.set_values(perf, ("common", "c1"), "common.c1", _=common)
         fx.set_values(perf, ("common", "c2"), "common.c2", _=dict(c2))
-        rep, (doc, _), _, _ = performance.convert(pfm.write(perf), "x.pfm", Waves(None, None, []), performance.Plugins(), None)
+        rep, (doc, _), _, _ = fx.convert(pfm.write(perf), "x.pfm", Waves(None, None, []), performance.Plugins())
         return [i["param"] for i in rep.items], doc
 
     def test_a_momentary_assignable_switch_does_not_latch(self):
@@ -210,7 +209,7 @@ class PerformanceControls(unittest.TestCase):
             p = fx.part(engine)
             fx.set_values(p, ("p1",), "part.p1", _={"Mono/Poly Mode": poly})
             fx.set_values(p, ("p3",), "part.p3", _={"Legato Slope": 5})
-            rep, _, _, _ = performance.convert(pfm.write(fx.performance(p)), "x.pfm", Waves(None, None, []), performance.Plugins(), None)
+            rep, _, _, _ = fx.convert(pfm.write(fx.performance(p)), "x.pfm", Waves(None, None, []), performance.Plugins())
             self.assertNotIn("Legato Slope", [i["param"] for i in rep.parts[0]["items"]], (engine, poly))
 
     def _part_items(self, p, c1=None, c2=None):
@@ -219,7 +218,7 @@ class PerformanceControls(unittest.TestCase):
         perf = fx.performance(p)
         fx.set_values(perf, ("common", "c1"), "common.c1", _=c1 or {})
         fx.set_values(perf, ("common", "c2"), "common.c2", _=c2 or {})
-        rep, _, _, _ = performance.convert(pfm.write(perf), "x.pfm", Waves(None, None, []), performance.Plugins(), None)
+        rep, _, _, _ = fx.convert(pfm.write(perf), "x.pfm", Waves(None, None, []), performance.Plugins())
         return rep
 
     def test_sends_to_a_switched_off_effect_are_not_reported(self):  # they reach nothing on the reference either
@@ -262,67 +261,18 @@ class Plugins(unittest.TestCase):
                 found = cli.find_plugins(["."])
             finally:
                 os.chdir(here)
-            self.assertEqual(found["org.oscairn.fm-dexed"], os.path.join(os.path.realpath(d), "oscairn-fm.clap"))
+            self.assertEqual(found["org.oscairn.fm"], os.path.join(os.path.realpath(d), "oscairn-fm.clap"))
 
 
-class Samples(Cli):
-    def test_pack_samples_carries_them_as_assets(self):
-        waves_dir, samples = os.path.join(self.tmp.name, "sfz"), os.path.join(self.tmp.name, "samples")
-        os.makedirs(waves_dir)
-        os.makedirs(samples)
-        with open(os.path.join(waves_dir, "0006 Wave.sfz"), "w") as f:
-            f.write("<region> sample=../samples/low.wav lokey=0 hikey=127 pitch_keycenter=60\n")
-        with open(os.path.join(samples, "low.wav"), "wb") as f:
-            f.write(b"RIFFlow")
-        self.write("400001-Performance.pfm", fx.performance(fx.part(0, "PCM"), fx.part(0, "PCM 2")))
-        _, out = self.run_cli("--waves", waves_dir, "--pack-samples")
-        h = hashlib.sha256(b"RIFFlow").hexdigest()
-        ref = {"library": "user", "path": f"{h[:16]}/low.wav", "sha256": h}
-        manifest, files = oscairn.read_archive(os.path.join(out, "Converted Performances.olib"))
-        lib_part = next(p for p in manifest["parts"] if p["kind"] == "library")
-        self.assertEqual(files[f"Assets/{h[:16]}/low.wav"], b"RIFFlow")
-        docs = [json.loads(files[i["path"] + ("/performance.json" if i["kind"] == "performance" else "/sound.json")])
-                for i in lib_part["items"]]
-        sfizz = [n for d in docs for n in d["nodes"] if n["plugin"]["id"] == "org.oscairn.sfizz"]
-        self.assertEqual(len(sfizz), 4)  # both parts, in the Performance and in their Sounds
-        self.assertTrue(all(n["assets"] == [ref] for n in sfizz))
-
-    def test_sample_library_references_them_and_leaves_them_out_of_the_archive(self):
-        waves_dir, samples = os.path.join(self.tmp.name, "sfz"), os.path.join(self.tmp.name, "samples")
-        os.makedirs(waves_dir)
-        os.makedirs(samples)
-        with open(os.path.join(waves_dir, "0006 Wave.sfz"), "w") as f:
-            f.write("<region> sample=../samples/low.wav lokey=0 hikey=127 pitch_keycenter=60\n")
-        with open(os.path.join(samples, "low.wav"), "wb") as f:
-            f.write(b"RIFFlow")
-        self.write("400001-Performance.pfm", fx.performance(fx.part(0, "PCM")))
-        _, out = self.run_cli("--waves", waves_dir, "--sample-library", "local.samples")
-        h = hashlib.sha256(b"RIFFlow").hexdigest()
-        ref = {"library": "local.samples", "path": f"{h[:16]}/low.wav", "sha256": h}
-        with open(os.path.join(out, "sample-library", h[:16], "low.wav"), "rb") as f:
-            self.assertEqual(f.read(), b"RIFFlow")
-        manifest, files = oscairn.read_archive(os.path.join(out, "Converted Performances.olib"))
-        lib_part = next(p for p in manifest["parts"] if p["kind"] == "library")
-        self.assertFalse([n for n in files if n.startswith("Assets/")])
-        docs = [json.loads(files[i["path"] + ("/performance.json" if i["kind"] == "performance" else "/sound.json")])
-                for i in lib_part["items"]]
-        sfizz = [n for d in docs for n in d["nodes"] if n["plugin"]["id"] == "org.oscairn.sfizz"]
-        self.assertEqual(len(sfizz), 2)  # the part, in the Performance and in its Sound
-        self.assertTrue(all(n["assets"] == [ref] for n in sfizz))
-
+class Archive(Cli):
     def test_a_packed_archive_holds_no_path_of_this_machine(self):
-        waves_dir, samples, plugins = (os.path.join(self.tmp.name, d) for d in ("sfz", "samples", "plugins"))
-        for d in (waves_dir, samples, plugins):
-            os.makedirs(d)
-        with open(os.path.join(waves_dir, "0006 Wave.sfz"), "w") as f:
-            f.write("<region> sample=../samples/low.wav lokey=0 hikey=127 pitch_keycenter=60\n")
-        with open(os.path.join(samples, "low.wav"), "wb") as f:
-            f.write(b"RIFFlow")
+        waves_dir, plugins = fx.write_waves(self.tmp.name, 6), os.path.join(self.tmp.name, "plugins")
+        os.makedirs(plugins)
         with open(os.path.join(plugins, "oscairn-fm.clap"), "wb") as f:
             f.write(b"another platform's build")
         self.write("400001-Performance.pfm", fx.performance(fx.part(0, "PCM"), fx.part(2, "FM"), fx.part(3, "AN")))
-        _, out = self.run_cli("--waves", waves_dir, "--plugin-dir", plugins, "--plugin-version", "org.oscairn.fm-dexed=1.0.0",
-                              "--pack-plugins", "--pack-samples")
+        _, out = self.run_cli("--waves", waves_dir, "--plugin-dir", plugins, "--plugin-version", "org.oscairn.fm=1.0.0",
+                              "--pack-plugins")
         local = [p.encode() for p in {self.tmp.name, os.path.realpath(self.tmp.name), os.path.expanduser("~")}]
         manifest, files = oscairn.read_archive(os.path.join(out, "Converted Performances.olib"))
         hints = {json.loads(data)["nodes"][0]["plugin"]["pathHint"] for n, data in files.items()
@@ -345,7 +295,7 @@ FAKE_CLAP = r"""
 #include <stdlib.h>
 #include <string.h>
 #ifndef ID
-#define ID "org.oscairn.fm-dexed"
+#define ID "org.oscairn.fm"
 #endif
 #ifndef VERSION
 #define VERSION "2.3.4"
@@ -442,11 +392,11 @@ class Versions(Cli):
         self.write("400001-Performance.pfm", fx.performance(fx.part(2, "FM")))
         _, out = self.run_cli("--plugin-dir", plugins, "--pack-plugins")
         manifest, versions = self.performance_nodes(out)
-        self.assertEqual(versions["org.oscairn.fm-dexed"], "2.3.4")
-        self.assertEqual([(p["id"], p["version"]) for p in manifest["plugins"]], [("org.oscairn.fm-dexed", "2.3.4")])
+        self.assertEqual(versions["org.oscairn.fm"], "2.3.4")
+        self.assertEqual([(p["id"], p["version"]) for p in manifest["plugins"]], [("org.oscairn.fm", "2.3.4")])
         build_parts = [p for p in manifest["parts"] if p["kind"] == "build"]
         self.assertEqual([(b["id"], b["version"], b["path"]) for p in build_parts for b in p["builds"]],
-                         [("org.oscairn.fm-dexed", "2.3.4", "oscairn-fm.clap")])
+                         [("org.oscairn.fm", "2.3.4", "oscairn-fm.clap")])
 
     @unittest.skipUnless(shutil.which("cc"), "needs a C compiler")
     def test_builds_declare_their_sound_contexts(self):
@@ -454,7 +404,7 @@ class Versions(Cli):
         build_fake_clap(d, "none.clap")
         build_fake_clap(d, "empty.clap", "CONTEXTS=0")
         build_fake_clap(d, "eight.clap", "CONTEXTS=8")
-        self.assertEqual({f: clapinfo.descriptors(os.path.join(d, f))["org.oscairn.fm-dexed"]["contexts"]
+        self.assertEqual({f: clapinfo.descriptors(os.path.join(d, f))["org.oscairn.fm"]["contexts"]
                           for f in ("none.clap", "empty.clap", "eight.clap")},
                          {"none.clap": False, "empty.clap": False, "eight.clap": True})
 
@@ -471,7 +421,7 @@ class Versions(Cli):
                 _, out = self.run_cli("--plugin-dir", plugins)
                 _, files = oscairn.read_archive(os.path.join(out, "Converted Performances.olib"))
                 doc = json.loads(next(v for n, v in files.items() if n.endswith("/performance.json")))
-                node = next(n for n in doc["nodes"] if n["plugin"]["id"] == "org.oscairn.fm-dexed")
+                node = next(n for n in doc["nodes"] if n["plugin"]["id"] == "org.oscairn.fm")
                 self.assertEqual(node["outputs"], outputs)
 
     @unittest.skipUnless(shutil.which("cc"), "needs a C compiler")
@@ -479,8 +429,8 @@ class Versions(Cli):
         d = os.path.join(self.tmp.name, "builds")
         build_fake_clap(d, "none.clap")
         build_fake_clap(d, "some.clap", "PARAMS=1,42,49")
-        self.assertIsNone(clapinfo.descriptors(os.path.join(d, "none.clap"))["org.oscairn.fm-dexed"]["params"])
-        self.assertEqual(clapinfo.descriptors(os.path.join(d, "some.clap"))["org.oscairn.fm-dexed"]["params"], [1, 42, 49])
+        self.assertIsNone(clapinfo.descriptors(os.path.join(d, "none.clap"))["org.oscairn.fm"]["params"])
+        self.assertEqual(clapinfo.descriptors(os.path.join(d, "some.clap"))["org.oscairn.fm"]["params"], [1, 42, 49])
 
     def test_a_control_targeting_an_undeclared_parameter_is_refused(self):
         from perfconv import performance
@@ -496,7 +446,7 @@ class Versions(Cli):
         d = os.path.join(self.tmp.name, "builds")
         build_fake_clap(d, "noisy.clap", "STDOUT")
         build_fake_clap(d, "quits.clap", "EXIT")
-        self.assertEqual(clapinfo.descriptors(os.path.join(d, "noisy.clap"))["org.oscairn.fm-dexed"]["version"], "2.3.4")
+        self.assertEqual(clapinfo.descriptors(os.path.join(d, "noisy.clap"))["org.oscairn.fm"]["version"], "2.3.4")
         with mock.patch("sys.stderr", io.StringIO()) as err:
             self.assertIsNone(clapinfo.descriptors(os.path.join(d, "quits.clap")))
         self.assertIn("cannot read its descriptors", err.getvalue())
@@ -509,46 +459,24 @@ class Versions(Cli):
             self.assertEqual(r.stdout.strip(), str((clapinfo.MEMORY_LIMIT, clapinfo.MEMORY_LIMIT)))
 
     @unittest.skipUnless(shutil.which("cc"), "needs a C compiler")
-    def test_a_sample_part_is_pooled_or_not_as_its_build_declares(self):
+    def test_a_part_is_pooled_or_not_as_its_build_declares(self):
         # Oscairn refuses a pool for an instrument that hosts its own sound contexts, and needs one otherwise
-        for defines, pooled in (([], True), (["CONTEXTS=8"], False)):
-            with self.subTest(defines=defines):
-                plugins = os.path.join(self.tmp.name, "plugins")
-                shutil.rmtree(plugins, ignore_errors=True)
-                build_fake_clap(plugins, "oscairn-sampler.clap", 'ID="org.oscairn.sfizz"', *defines)
-                self.write("400001-Performance.pfm", fx.performance(fx.part(0, "Piano")))
-                _, out = self.run_cli("--plugin-dir", plugins)
-                _, files = oscairn.read_archive(os.path.join(out, "Converted Performances.olib"))
-                item = next(n for n in files if n.endswith("/performance.json"))[:-len("performance.json")]
-                doc = json.loads(files[item + "performance.json"])
-                key = next(n["key"] for n in doc["nodes"] if n["plugin"]["id"] == "org.oscairn.sfizz")
-                snapshot = files[f"{item}nodes/{key}/snapshot"]
-                state = files[f"{item}nodes/{key}/{'0/' if pooled else ''}state/state.clap"]
-                self.assertEqual(snapshot.startswith(b"pool 1\n"), pooled)
-                self.assertTrue(state.startswith(b"oscairn-sampler-4\n" if pooled else b"oscairn-sampler-contexts-3\n"))
-
-    def test_an_analog_part_is_pooled_or_not_as_its_build_declares(self):
-        for defines, pooled in (([], True), (["CONTEXTS=8"], False)):
-            with self.subTest(defines=defines):
-                plugins = os.path.join(self.tmp.name, "plugins")
-                shutil.rmtree(plugins, ignore_errors=True)
-                build_fake_clap(plugins, "oscairn-analog.clap", 'ID="org.oscairn.analog"', *defines)
-                self.write("400001-Performance.pfm", fx.performance(fx.part(3, "Lead")))
-                _, out = self.run_cli("--plugin-dir", plugins)
-                _, files = oscairn.read_archive(os.path.join(out, "Converted Performances.olib"))
-                item = next(n for n in files if n.endswith("/performance.json"))[:-len("performance.json")]
-                doc = json.loads(files[item + "performance.json"])
-                key = next(n["key"] for n in doc["nodes"] if n["plugin"]["id"] == "org.oscairn.analog")
-                state = files[f"{item}nodes/{key}/{'0/' if pooled else ''}state/state.clap"]
-                if pooled:
-                    self.assertTrue(state.startswith(b"sub3"))
-                else:  # the plugin's own snapshot: the patch, on Main, in hex, as its one sound, every channel on it
-                    lines = state.decode().split("\n")
-                    self.assertEqual(lines[0], "oscairn-analog-sounds-2")
-                    used, name, bus, patch = lines[1].split(" ")
-                    self.assertEqual((used, name, bus), ("1", '"Lead"', "0"))
-                    self.assertTrue(bytes.fromhex(patch).startswith(b"sub3"))
-                    self.assertEqual(lines[2:], ["0"] * 15 + ["0 " * 16, ""])  # Oscairn Analog 0.4 has 16 sounds
+        waves_dir = fx.write_waves(self.tmp.name, 6)
+        for engine, file, pid, name in ((0, pcm.PLUGIN_FILE, pcm.PLUGIN_ID, b"oscairn-sampler"), (3, va.PLUGIN_FILE, va.PLUGIN_ID, b"oscairn-va")):
+            for defines, pooled in (([], True), (["CONTEXTS=8"], False)):
+                with self.subTest(plugin=pid, defines=defines):
+                    plugins = os.path.join(self.tmp.name, "plugins")
+                    shutil.rmtree(plugins, ignore_errors=True)
+                    build_fake_clap(plugins, file, f'ID="{pid}"', *defines)
+                    self.write("400001-Performance.pfm", fx.performance(fx.part(engine, "Piano")))
+                    _, out = self.run_cli("--plugin-dir", plugins, "--waves", waves_dir)
+                    _, files = oscairn.read_archive(os.path.join(out, "Converted Performances.olib"))
+                    item = next(n for n in files if n.endswith("/performance.json"))[:-len("performance.json")]
+                    doc = json.loads(files[item + "performance.json"])
+                    key = next(n["key"] for n in doc["nodes"] if n["plugin"]["id"] == pid)
+                    state = files[f"{item}nodes/{key}/{'0/' if pooled else ''}state/state.clap"]
+                    self.assertEqual(files[f"{item}nodes/{key}/snapshot"].startswith(b"pool 1\n"), pooled)
+                    self.assertTrue(state.startswith(name + (b"-state " if pooled else b"-contexts/")), state[:40])
 
     def test_a_build_that_cannot_be_loaded_takes_the_given_version(self):
         plugins = os.path.join(self.tmp.name, "plugins")
@@ -556,12 +484,12 @@ class Versions(Cli):
         with open(os.path.join(plugins, "oscairn-fm.clap"), "wb") as f:
             f.write(b"another platform's build")
         self.write("400001-Performance.pfm", fx.performance(fx.part(2, "FM")))
-        _, out = self.run_cli("--plugin-dir", plugins, "--plugin-version", "org.oscairn.fm-dexed=5.0.1", "--pack-plugins")
+        _, out = self.run_cli("--plugin-dir", plugins, "--plugin-version", "org.oscairn.fm=5.0.1", "--pack-plugins")
         manifest, versions = self.performance_nodes(out)
-        self.assertEqual(versions["org.oscairn.fm-dexed"], "5.0.1")
+        self.assertEqual(versions["org.oscairn.fm"], "5.0.1")
         build_parts = [p for p in manifest["parts"] if p["kind"] == "build"]
         self.assertEqual([(b["id"], b["version"], b["path"]) for p in build_parts for b in p["builds"]],
-                         [("org.oscairn.fm-dexed", "5.0.1", "oscairn-fm.clap")])
+                         [("org.oscairn.fm", "5.0.1", "oscairn-fm.clap")])
 
 
 class Reporting(unittest.TestCase):
@@ -592,19 +520,19 @@ class Reporting(unittest.TestCase):
     def test_summary(self):
         r = report.Report("f", "n")
         p = r.part(0, "P", "FM-X")
-        p["target"] = "Octet"
+        p["target"] = "Oscairn FM"
         report.add(p, report.DROPPED, "fmx.op[1]", "X", "", 1)
         report.add(p, report.DROPPED, "fmx.op[2]", "X", "", 1)
         s = report.summary([r])
         self.assertEqual(s["dropped"]["FM-X"], [("fmx.op: X", 1)])
-        self.assertIn("Octet", report.summary_text(s))
+        self.assertIn("Oscairn FM", report.summary_text(s))
 
 
 class Ids(unittest.TestCase):
     def test_the_ids_do_not_depend_on_how_the_path_is_typed(self):
         data = pfm.write(fx.performance(fx.part(2, "FM")))
         def ids(path):
-            _, (doc, _), sounds, _ = performance.convert(data, path, Waves(None, None, []), performance.Plugins(), None, None)
+            _, (doc, _), sounds, _ = fx.convert(data, path, Waves(None, None, []), performance.Plugins())
             return doc["info"]["id"], sounds[0][0]["info"]["id"]
         self.assertEqual(ids("x.pfm"), ids("./x.pfm"))
         self.assertEqual(ids("x.pfm"), ids(os.path.abspath("x.pfm")))

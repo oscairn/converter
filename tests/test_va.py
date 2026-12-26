@@ -22,14 +22,13 @@ def blocks(reason="no measured law", param="Filter1FilterCutoff", value=1023):
     return lambda text: seen.append(text) or ([{"param": param, "value": value, "why": reason}] if len(seen) == 1 else [])
 
 
-def convert(part, mode="va", coverage=COVERED, contexts=False, **kw):
+def convert(part, coverage=COVERED, contexts=False, **kw):
     """(report, the Part's NodeState, the Performance doc); `contexts`: whether the builds host their own sound contexts
     (else each is pooled and loads its plain state)"""
     perf = pfm.write(fx.performance(part))
-    plugins = performance.Plugins(contexts={va.PLUGIN_ID: contexts, "org.oscairn.analog": contexts})
-    rep, (doc, states), _, _ = performance.convert(perf, "t.pfm", Waves(None, None, []), plugins, None, None,
-                                                   analog_engine=mode, va_coverage=coverage, **kw)
-    node = next(n for n in doc["nodes"] if n["plugin"]["id"] in (va.PLUGIN_ID, "org.oscairn.analog"))
+    plugins = performance.Plugins(contexts={va.PLUGIN_ID: contexts})
+    rep, (doc, states), _, _ = fx.convert(perf, "t.pfm", Waves(None, None, []), plugins, va_coverage=coverage, **kw)
+    node = next(n for n in doc["nodes"] if n["plugin"]["id"] == va.PLUGIN_ID)
     return rep, states[node["key"]], doc
 
 
@@ -104,8 +103,7 @@ class Forms(unittest.TestCase):
                               ("0.14.1", b'" 0 org.oscairn.va.yamaha-an-x\n')):
             perf = pfm.write(fx.performance(analog()))
             plugins = performance.Plugins(versions={va.PLUGIN_ID: version}, contexts={va.PLUGIN_ID: False})
-            _, (doc, states), _, _ = performance.convert(perf, "t.pfm", Waves(None, None, []), plugins, None, None,
-                                                         analog_engine="va", va_coverage=COVERED)
+            _, (doc, states), _, _ = fx.convert(perf, "t.pfm", Waves(None, None, []), plugins, va_coverage=COVERED)
             node = next(n for n in doc["nodes"] if n["plugin"]["id"] == va.PLUGIN_ID)
             self.assertTrue(states[node["key"]].state.endswith(tail))
 
@@ -184,11 +182,6 @@ class Choice(unittest.TestCase):
             self.assertEqual([(i["status"], i["param"], i["value"]) for i in rep.parts[0]["items"] if i["block"] == "va"],
                              [] if on else [("dropped", "Box3ControllerSetSource", src)])
 
-    def test_surge_never_asks_the_engine(self):
-        def never(text):
-            raise AssertionError("asked")
-        self.assertEqual(convert(analog(Voltage_Drift=0), mode="surge", coverage=never)[0].parts[0]["target"], "Oscairn Analog")
-
     def test_a_value_still_reported_at_the_engines_default_is_kept_and_noted(self):
         p = analog(Voltage_Drift=0)
         fx.set_values(p, ("anx", "filt", 0, "filt"), "anx.filt", Filter_Resonance=50)
@@ -236,13 +229,12 @@ class Controls(unittest.TestCase):
         self.assertEqual([i["value"] for i in warned], [143, 140])  # judged at the stored values: a warning, not a block
         self.assertEqual([i["status"] for i in warned], ["approximated"] * 2)
 
-    def convert_with_common(self, part, mode="auto", **c2):
+    def convert_with_common(self, part, **c2):
         perf = fx.performance(part)
         fx.set_values(perf["common"], ("c2",), "common.c2", **c2)
-        rep, (doc, states), _, _ = performance.convert(pfm.write(perf), "t.pfm", Waves(None, None, []),
-                                                       performance.Plugins(contexts={va.PLUGIN_ID: False}), None, None,
-                                                       analog_engine=mode, va_coverage=COVERED)
-        return rep, states[next(n for n in doc["nodes"] if n["plugin"]["id"] in (va.PLUGIN_ID, "org.oscairn.analog"))["key"]]
+        rep, (doc, states), _, _ = fx.convert(pfm.write(perf), "t.pfm", Waves(None, None, []),
+                                              performance.Plugins(contexts={va.PLUGIN_ID: False}), va_coverage=COVERED)
+        return rep, states[next(n for n in doc["nodes"] if n["plugin"]["id"] == va.PLUGIN_ID)["key"]]
 
     def test_the_performances_filter_offsets_are_folded_into_the_parts_unit_for_unit(self):
         p = analog(Voltage_Drift=0)
@@ -257,18 +249,14 @@ class Controls(unittest.TestCase):
         _, ns = self.convert_with_common(p, FEG_Depth=127)  # clamped to the parameter's range
         self.assertEqual(patch_of(ns.state)["PartFEGDepth"], "127")
 
-    def test_each_part_gets_the_offsets_once_on_whichever_engine_it_lands(self):
+    def test_the_part_gets_the_offsets_once(self):
         p = analog(Voltage_Drift=0)
         fx.set_values(p, ("p2",), "part.p2", FEG_Depth=70, Filter_Cutoff_Frequency=64)
-        for mode in ("va", "surge"):
-            rep, ns = self.convert_with_common(p, mode, FEG_Depth=65, Cutoff_Frequency=63)
-            _, plain = self.convert_with_common(p, mode)
-            self.assertNotEqual(ns.state, plain.state, mode)  # the Performance's offsets reach the node
-            items = [(i["block"], i["param"], i["status"]) for i in rep.parts[0]["items"] if i["block"] == "part.p2"]
-            self.assertNotIn(("part.p2", "FEG Depth", "dropped"), items, mode)  # and neither engine drops them
-            self.assertNotIn(("part.p2", "Filter Cutoff Frequency", "dropped"), items, mode)
-        _, a = self.convert_with_common(p, "va", FEG_Depth=65, Cutoff_Frequency=63)
-        self.assertEqual(patch_of(a.state)["PartFEGDepth"], "71")  # the Part's 70 plus 1, once
+        rep, ns = self.convert_with_common(p, FEG_Depth=65, Cutoff_Frequency=63)
+        items = [(i["block"], i["param"], i["status"]) for i in rep.parts[0]["items"] if i["block"] == "part.p2"]
+        self.assertNotIn(("part.p2", "FEG Depth", "dropped"), items)
+        self.assertNotIn(("part.p2", "Filter Cutoff Frequency", "dropped"), items)
+        self.assertEqual(patch_of(ns.state)["PartFEGDepth"], "71")  # the Part's 70 plus 1, once
 
     def test_the_super_knob_chain_ends_on_the_knob_parameter(self):
         p = analog({1: self.BOX}, Voltage_Drift=0)
@@ -276,9 +264,8 @@ class Controls(unittest.TestCase):
         fx.set_values(perf["common"], ("ctrlbox", 0), "common.ctrlbox", Controller_Set_Switch=1, Controller_Set_Source=8,
                       Controller_Set_Destination=226, Controller_Set_Ratio=128 + 64, Controller_Set_Polarity=0)
         fx.set_values(perf["common"], ("c1",), "common.c1", Assignable_Knob1_Link_Switch=1)
-        rep, (doc, states), _, _ = performance.convert(pfm.write(perf), "t.pfm", Waves(None, None, []),
-                                                       performance.Plugins(contexts={va.PLUGIN_ID: False}), None, None,
-                                                       analog_engine="auto", va_coverage=COVERED)
+        rep, (doc, states), _, _ = fx.convert(pfm.write(perf), "t.pfm", Waves(None, None, []),
+                                              performance.Plugins(contexts={va.PLUGIN_ID: False}), va_coverage=COVERED)
         by_id = {c["id"]: c for c in doc["controls"]}
         sk = next(c for c in doc["controls"] if c["name"] == "Super Knob")
         common = by_id[sk["targets"][0]["control"]]
@@ -329,25 +316,17 @@ class Switch(unittest.TestCase):
         self.assertEqual(cli.pins(["org.oscairn.va=0.18.2"]), {va.PLUGIN_ID: "0.18.2"})
         self.assertEqual(va.TABLE["plugin"], "0.18.2")
 
-    def test_va_needs_the_engines_coverage_tool_and_auto_is_gone(self):
+    def test_va_needs_the_engines_coverage_tool_and_the_engine_switches_are_gone(self):
         with tempfile.TemporaryDirectory() as tmp:
             src = os.path.join(tmp, "400001-Performance.pfm")
             open(src, "wb").write(pfm.write(fx.performance(analog(Voltage_Drift=0))))
-            with mock_env({"PERFCONV_VCBENCH": "", "PATH": tmp}), self.assertRaises(SystemExit) as e:  # va is the default
-                cli.main(["convert", src, "--out", os.path.join(tmp, "out"), "--plugin-dir", tmp, "--sample-engine", "sfizz"])
+            with mock_env({"PERFCONV_VCBENCH": "", "PATH": tmp}), self.assertRaises(SystemExit) as e:
+                cli.main(["convert", src, "--out", os.path.join(tmp, "out"), "--plugin-dir", tmp])
             self.assertIn("vcbench", str(e.exception))
-            with self.assertRaises(SystemExit), redirect_stderr(io.StringIO()):
-                cli.main(["convert", src, "--out", os.path.join(tmp, "out"), "--analog-engine", "auto"])
-
-    def test_surge_stays_selectable(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            src = os.path.join(tmp, "400001-Performance.pfm")
-            open(src, "wb").write(pfm.write(fx.performance(analog(Voltage_Drift=0))))
-            with redirect_stdout(io.StringIO()):
-                cli.main(["convert", src, "--out", os.path.join(tmp, "out"), "--plugin-dir", tmp, "--no-archive", "--analog-engine", "surge",
-                          "--sample-engine", "sfizz", "--fm-engine", "fm"])
-            rep = json.load(open(os.path.join(tmp, "out", "report.json")))
-            self.assertEqual(rep["performances"][0]["parts"][0]["target"], "Oscairn Analog")
+            for flag, value in (("--analog-engine", "surge"), ("--sample-engine", "sfizz"), ("--fm-engine", "fm")):
+                with self.assertRaises(SystemExit), redirect_stderr(io.StringIO()) as err:
+                    cli.main(["convert", src, "--out", os.path.join(tmp, "out"), flag, value])
+                self.assertIn("unrecognized arguments: " + flag, err.getvalue())
 
     def test_0_18_2_part_scene_offsets_and_motion_lanes(self):
         # VA 0.18.2 adds Part Scene offset parameters 79-85 (Cutoff, Resonance, FEG Depth, AEG A/D/S/R)
@@ -363,8 +342,7 @@ class Switch(unittest.TestCase):
         raw = pfm.write(perf)
         # On 0.18.2: all 7 offsets become scene parameter values (ids 79-85)
         plugins = performance.Plugins(versions={va.PLUGIN_ID: "0.18.2"})
-        rep, (doc, _), _, _ = performance.convert(raw, "t.pfm", Waves(None, None, []), plugins, None, None,
-                                                  analog_engine="va", va_coverage=COVERED)
+        rep, (doc, _), _, _ = fx.convert(raw, "t.pfm", Waves(None, None, []), plugins, va_coverage=COVERED)
         node_key = next(n["key"] for n in doc["nodes"] if n["plugin"]["id"] == va.PLUGIN_ID)
         scene1 = doc["scenes"][0]
         self.assertIn("parameters", scene1["scope"])
@@ -372,8 +350,7 @@ class Switch(unittest.TestCase):
         self.assertEqual(got, {79: 10, 80: -4, 81: 6, 82: 4, 83: -2, 84: 2, 85: -6})
         # On 0.17.0: offsets are dropped, not emitted as scene parameters
         old_plugins = performance.Plugins(versions={va.PLUGIN_ID: "0.17.0"})
-        old_rep, (old_doc, _), _, _ = performance.convert(raw, "t.pfm", Waves(None, None, []), old_plugins, None, None,
-                                                          analog_engine="va", va_coverage=COVERED)
+        old_rep, (old_doc, _), _, _ = fx.convert(raw, "t.pfm", Waves(None, None, []), old_plugins, va_coverage=COVERED)
         self.assertEqual([v for v in old_doc["scenes"][0]["values"] if v["param"] in range(79, 86)], [])
         self.assertTrue(any(i["status"] == "dropped" and i["param"] == "Filter Cutoff Frequency"
                             for i in old_rep.parts[0]["items"]))

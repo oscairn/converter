@@ -1,25 +1,20 @@
 """Controller boxes, Assignable Knobs and the Super Knob -> Oscairn controls (RFC 0011's control
 tree, docs/performance-format.md: `controls` and `assignments`, format 14).
 
-The law, measured on the reference with an FM-X sine probe (a Part box from Assignable Knob 1,
-the knob stored at 0-1023, ratios -128..+127): a box moves its destination by
-s x ratio x c(x) in the destination's own units, x being the source's position from 0 to 1 and
-c = 2x for a unipolar box and 2x - 1 for a bipolar one; the boxes on one destination add, and the
-result stops at the destination's range. s is measured per destination (SCALE); destinations
-without one are reported, not guessed. A preset curve other than the linear one (bank 0, type 0,
+The law, measured on the reference (a Part box from Assignable Knob 1, the knob stored at 0-1023,
+ratios -128..+127): a box moves Part Volume by ratio x c(x), x being the source's position from 0 to 1
+and c = 2x for a unipolar box and 2x - 1 for a bipolar one; the boxes on one destination add, and the
+result stops at the destination's range. Destinations without a measured law are reported, not guessed. A preset curve other than the linear one (bank 0, type 0,
 parameter 1 at 5) puts its value at x in place of x: the curves measured on the reference are the
 sample engine's (perfconv/box_curves.json, tools/import_box_curves.py). Part Volume boxes take them
 (measured: Standard at parameter 7, +48 from a knob stored at 406, plays as Part Volume 33 + 17, not
-33 + 38). Boxes on the other destinations here with another curve, or a curve not measured, are taken
-as linear and reported (on the whole-sound comparison that was much closer than leaving them out).
+33 + 38). A curve not measured is taken as linear and reported (on the whole-sound comparison that was
+much closer than leaving the box out). The boxes the engine holds itself (`handled`) are the engine's.
 
 Oscairn sums controls the same way (RFC 0011's summing rule): each destination has a base, every
 target on it adds an offset, and the sum is clamped. What a converted Performance holds:
-- each box as a target of its source's control, on the destination: an engine parameter by a
-  relative target (start 0.5, end 0.5 + u unipolar; 0.5 - u to 0.5 + u bipolar; u the box's
-  reach as a fraction of the range, signed by the ratio), the parameter's value without the
-  boxes as the base; Part Volume as the part's level, through a table of the level at each source value
-  (the Part Volume law on the volume the box gives);
+- each box as a target of its source's control, on the destination: Part Volume as the part's level,
+  through a table of the level at each source value (the Part Volume law on the volume the box gives);
 - a box reaching further than a relative target can (half the range) as an absolute target,
   which offsets by its point less the base and so sums alike over the whole range;
 - every box's effect at its source's stored or resting position already in the converted state
@@ -45,10 +40,7 @@ target on it adds an offset, and the sum is clamped. What a converted Performanc
   gives the plugin's value. Several boxes from one source are one table; from several sources they are relative targets
   that add, the same sum where the type's law is straight and reported where it is not. A box on a switch is a relative target too
   (docs/performance-format.md, "Controller boxes": start 0.5 and end 0.5 + ratio / 64 unipolar, 0.5 -+ ratio / 128 bipolar, the
-  stored value as the base);
-- an AN-X Part's boxes on Filter1-2 Cutoff, Cutoff EG Depth and Oscillator1-3 Pitch LFO Depth (anxcontrols.py: the same law with
-  its own s and its own curves; the plugin's parameter, the filter's fitted table and the cents law make the
-  target's curve a fitted one).
+  stored value as the base).
 """
 import json
 import math
@@ -60,10 +52,7 @@ from .effects import DAMPER_PARAM, Off, boxes_offsets, return_gain, send_gain as
 from .levels import pan
 from .report import APPROXIMATED, CONVERTED, DROPPED, Block, add
 
-# Destination number -> s (destination units per ratio unit at c = 1).
-# Part Volume (0-127), FM-X OP1-8 Output Level (0-99), FM-X Filter Cutoff (0-1023).
-SCALE = {55: 1.0, 106: 0.75, 102: 8.0}
-PART_VOLUME, OP_LEVEL, FMX_CUTOFF = 55, 106, 102
+PART_VOLUME = 55  # box destination
 # Sources a part control stands for: physical control, name, resting position (None: unknown).
 PHYSICAL = {1: ("wheel:2", "Mod Wheel", 0.0), 3: ("pedal:1", "Foot Controller 1", None),
             4: ("pedal:2", "Foot Controller 2", None), 5: ("footswitch:1", "Foot Switch", 0.0),
@@ -74,9 +63,6 @@ KNOB_FIRST = 8  # sources 8-15: Assignable Knobs 1-8
 MOD_WHEEL = 1
 FOOT_SWITCH = 5
 SUSTAIN_PEDAL = "footswitch:1"  # the control whose own function is the sustain pedal (CC 64) in the host's device profiles
-# Oscairn's target curves (MacroTarget::shape).
-CURVES = {"linear": lambda x: x, "exponential": lambda x: math.expm1(4 * x) / math.expm1(4),
-          "logarithmic": lambda x: math.log1p(math.expm1(4) * x) / 4, "s-curve": lambda x: x * x * (3 - 2 * x)}
 
 
 def rest_position(src, p2):
@@ -100,26 +86,14 @@ def _clamp01(v):
     return min(1.0, max(0.0, v))
 
 
-def summed_target(kind, base, lo_point, hi_point, curve="linear", section=None, label=None, what=None, **where):
+def summed_target(kind, base, lo_point, hi_point, curve="linear", **where):
     """A target adding, at its control's x, lo_point + (hi_point - lo_point) x curve(x) to the
     destination's base (fractions of its range): relative (around 0.5) when it reaches no more
     than half the range either way, else absolute (around the base), its points limited to the
-    range and reported when they had to be."""
+    range."""
     if max(abs(lo_point), abs(hi_point)) <= 0.5:
         return target(kind, 0.5 + lo_point, 0.5 + hi_point, relative=True, base=base, curve=curve, **where)
-    start, end = base + lo_point, base + hi_point
-    if not (0 <= start <= 1 and 0 <= end <= 1) and section is not None:
-        add(section, APPROXIMATED, label, what, "it reaches past the range: limited to it", round(max(abs(lo_point), abs(hi_point)), 3))
-    return target(kind, _clamp01(start), _clamp01(end), base=base, curve=curve, **where)
-
-
-def parameter_target(node, param, lo, hi, p0, k_units, bipolar, section, label):
-    """A box moving `param` by k_units x c(x) around p0 (its value without the boxes)."""
-    span = hi - lo
-    k = k_units / span
-    lo_point, hi_point = (-k, k) if bipolar else (0.0, 2 * k)
-    return summed_target("parameter", (p0 - lo) / span, lo_point, hi_point, section=section, label=label,
-                         what=str(param), node=node, param=param)
+    return target(kind, _clamp01(base + lo_point), _clamp01(base + hi_point), base=base, curve=curve, **where)
 
 
 # The box curves measured on the reference: (type, parameter 1, parameter 2) -> the value (of 1024) at the wheel's 128 values.
@@ -192,24 +166,6 @@ def box_curve(curve):
         u = max(0.0, min(1.0, (c - _wheel(v)) / (_wheel(v + 1) - _wheel(v))))
         return (y[v] + (y[v + 1] - y[v]) * u) / 1024
     return at
-
-
-def shape(curve, x):
-    """Oscairn's MacroTarget::shape for the curves written here."""
-    if not isinstance(curve, dict):
-        return CURVES[curve](x)
-    if curve["kind"] == "power":
-        return x ** curve["exponent"]
-    return 10 ** ((curve["min"] + (curve["max"] - curve["min"]) * x) / 20) if x > 0 else 0.0
-
-def fit_curve(fn):
-    """The part level curve (RFC 0011: power or dB, its parameter on a grid) whose shape is
-    closest to fn (0 at 0, 1 at 1). Returns (curve, worst difference)."""
-    xs = [i / 40 for i in range(41)]
-    curves = [{"kind": "power", "exponent": e / 100} for e in range(10, 1001)]
-    curves += [{"kind": "db", "min": m / 4, "max": 0} for m in range(-576, 0)]
-    best = min(curves, key=lambda c: sum((shape(c, x) - fn(x)) ** 2 for x in xs))
-    return best, max(abs(shape(best, x) - fn(x)) for x in xs)
 
 
 def by_control(boxes):
@@ -296,17 +252,15 @@ def rest_state(rests, effect, text, patch=None):
 
 
 class Part:
-    """One Part's boxes. `values`/`ranges`: the engine's parameters (Octet's values by ID) or None;
-    `level_of(volume)`: the part's level at a Part Volume."""
+    """One Part's boxes. `level_of(volume)`: the part's level at a Part Volume."""
 
-    def __init__(self, section, boxes, p2, opsw, values, ranges, level_of, handled=(), fx_params=None, analog=None, sends=None):
-        """`fx_params`: effects.box_params, the insertion parameters' destinations, whose boxes become targets on that
-        effect's node (or are dropped with its reason). `analog`: an
-        anxcontrols.Boxes, which takes the boxes on its destinations (a filter's cutoff and the vibrato's depth).
+    def __init__(self, section, boxes, p2, level_of, handled=(), fx_params=None, sends=None):
+        """`handled`: the (source, destination) pairs whose boxes the engine takes itself. `fx_params`: effects.box_params, the
+        insertion parameters' destinations, whose boxes become targets on that effect's node (or are dropped with its reason).
         `sends`: {50 or 51: (bus kind, whether its effect is built, None when it is switched off)} for the Part Reverb and
         Variation Send, whose boxes become send targets on the part's own control (the bus is named by its kind until the
         buses exist)."""
-        self.section, self.p2, self.values, self.ranges, self.level_of = section, p2, values, ranges, level_of
+        self.section, self.p2, self.level_of = section, p2, level_of
         fx_params = fx_params or {}
         self.fx_rest = {}  # rest_values: the insertion parameters its boxes move
         self.fx_rest_values = {}  # binary-state effect -> {parameter ID: its value with its boxes at rest}
@@ -323,7 +277,6 @@ class Part:
         self.pedal = False  # the sustain pedal also moves an effect (pedal_target)
         from . import pcm  # here: pcm imports awm2, which imports this module
         self.level = level_of(self.volume)  # with the boxes at rest
-        rest = {}  # param -> summed rest offset
         volume_boxes = []
         for k, raw in enumerate(boxes):
             b = Block(section, "part.ctrlbox", raw, f"part.ctrlbox[{k + 1}]")
@@ -344,22 +297,6 @@ class Part:
             if ratio == 0:  # moves nothing (each law above is times the ratio)
                 add(section, CONVERTED, b.label, "box")
                 continue
-            if analog is not None and dst in analog.destinations:
-                if not analog.reaches(k, dst):
-                    self.wheel_engine |= src == MOD_WHEEL
-                    add(section, DROPPED, b.label, "Controller Set Destination", "no sounding filter or oscillator takes this box", dst)
-                    continue
-                control, x = self._source(src, b)
-                if control is None:
-                    add(section, DROPPED, b.label, "Controller Set Source", source_reason(src), src)
-                    continue
-                if curve[:3] != (0, 0, 5):
-                    add(section, APPROXIMATED, b.label, "Controller Set Curve Type", "the curve is not applied on this destination: taken as linear",
-                        ":".join(map(str, curve)))
-                analog.add(k, dst, control, x, ratio, bipolar, b.label)
-                add(section, CONVERTED, b.label, "box")
-                continue
-            params = self._params(dst, k, opsw)
             if dst in fx_params:
                 if isinstance(fx_params[dst], Off):
                     add(section, CONVERTED, b.label, "box")
@@ -416,7 +353,7 @@ class Part:
                 add(section, DROPPED, b.label, "Controller Set Destination",
                     f"the {sends[dst][0].capitalize()} type is not built yet, so it works once the effect exists", dst)
                 continue
-            if params is None and dst != PART_VOLUME and dst not in sends:
+            if dst != PART_VOLUME and dst not in sends:
                 self.wheel_engine |= src == MOD_WHEEL and dst not in pcm.HOST
                 add(section, DROPPED, b.label, "Controller Set Destination", "no measured law for this destination yet", dst)
                 continue
@@ -426,23 +363,11 @@ class Part:
                 continue
             if dst == PART_VOLUME and box_curve(curve) is None:
                 add(section, APPROXIMATED, b.label, "Controller Set Curve Type", "the curve is not measured: taken as linear", ":".join(map(str, curve)))
-            elif dst != PART_VOLUME and dst not in sends and curve[:3] != (0, 0, 5):
-                add(section, APPROXIMATED, b.label, "Controller Set Curve Type", "the curve is not applied on this destination: taken as linear",
-                    ":".join(map(str, curve)))
             add(section, CONVERTED, b.label, "box")
             if dst in sends:
                 send_boxes.setdefault(dst, []).append((control, x, ratio, bipolar, box_curve(curve) or float, self._points(curve, b), b.label))
                 continue
-            if dst == PART_VOLUME:
-                volume_boxes.append((control, x, ratio, bipolar, box_curve(curve) or (lambda t: t)))
-                continue
-            for node_param, lo, hi in params:
-                p0 = values[node_param]
-                k_units = SCALE[dst] * ratio
-                rest[node_param] = rest.get(node_param, 0) + offset(SCALE[dst], ratio, x, bipolar)
-                control["targets"].append(("param", node_param, lo, hi, p0, k_units, bipolar, b.label))
-        if analog is not None:
-            analog.finish()
+            volume_boxes.append((control, x, ratio, bipolar, box_curve(curve) or (lambda t: t)))
         for dst, on in fx_boxes.items():
             straight = True
             for spec in fx_params[dst]:
@@ -463,12 +388,6 @@ class Part:
             if len(groups) > 1:
                 add(section, APPROXIMATED, on[-1][-1], "Controller Set Destination", "several controllers move the send: Oscairn adds their "
                     "levels, the reference their values", dst)
-        for param, d in rest.items():
-            lo, hi = self.ranges(param)
-            v = values[param] + d
-            if not lo <= round(v) <= hi:
-                add(section, APPROXIMATED, "part.ctrlbox", str(param), f"its stored controllers take it past {lo}..{hi}", round(v, 2))
-            values[param] = min(hi, max(lo, round(v)))
         self._volume(volume_boxes)
 
     def sends(self, sends, raw):
@@ -505,17 +424,6 @@ class Part:
         """An insertion's state with its boxes at rest (rest_state)."""
         return rest_state(self.fx_rest, effect, text, self.fx_rest_values.get(effect))
 
-    def _params(self, dst, box, opsw):
-        """[(engine parameter, lo, hi)] a destination moves, or None."""
-        if self.values is None:
-            return None
-        if dst == OP_LEVEL:
-            ops = [n for n, sw in enumerate(opsw, 1) if sw[f"Controller Set {box + 1} Switch"]]
-            return [(1000 * n + 51, *self.ranges(1000 * n + 51)) for n in ops]
-        if dst == FMX_CUTOFF:
-            return [(61, *self.ranges(61))]
-        return None
-
     def _source(self, src, b):
         """(control, resting position) for a source, or (None, None)."""
         if KNOB_FIRST <= src < KNOB_FIRST + 8:
@@ -543,15 +451,6 @@ class Part:
         control, _ = self._source(src, None)
         if ("switch", param) not in control["targets"]:
             control["targets"].append(("switch", param))
-
-    def knob_target(self, n, param):
-        """Assignable Knob n (1-8) of the Part driving the engine's own knob parameter `param` (0..1 is the knob's whole travel)."""
-        self.engine_target(KNOB_FIRST + n - 1, param)
-
-    def switch_target(self, n, param):
-        """Assign Switch n (1 or 2) setting an engine's own switch parameter `param` (0 off, 1 on)."""
-        control, _ = self._source(15 + n, None)
-        control["targets"].append(("switch", param))
 
     def pedal_target(self, effect, stored):
         """The sustain pedal moving a Damper Resonance insertion's Damper, which plays `stored` with the pedal up. Measured: the
@@ -602,15 +501,7 @@ class Part:
             ids[src] = pid
             pt, st = [], []
             for t in c["targets"]:
-                if t[0] == "param":
-                    _, param, lo, hi, p0, k_units, bipolar, label = t
-                    pt.append(parameter_target(node[0], param, lo, hi, p0, k_units, bipolar, self.section, label))
-                    st.append({**pt[-1], "node": node[1]})
-                elif t[0] == "fit":  # a box already worked out against the engine's own curve (anxcontrols)
-                    _, param, base, lo, hi, curve, _ = t
-                    pt.append(summed_target("parameter", base, lo, hi, curve=curve, node=node[0], param=param))
-                    st.append({**pt[-1], "node": node[1]})
-                elif t[0] == "switch":
+                if t[0] == "switch":
                     pt.append(target("parameter", 0.0, 1.0, node=node[0], param=t[1]))
                     st.append({**pt[-1], "node": node[1]})
                 elif t[0] in ("effect-table", "effect"):

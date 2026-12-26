@@ -177,8 +177,8 @@ class YamahaPrepared(Prepared):
         self.waves = Waves(args.waves, args.user_waves, indexes)
         self.arps = None if args.no_arps else arp.Library(args.factory_arps or esp.arpeggio, args.user_arps or arp.USER)
 
-    def convert(self, data, path, sfz_dir, plugins, options):
-        return performance.convert(data, path, self.waves, plugins, sfz_dir, self.arps, arp_only_when_on=self.args.arp_only_when_on, **options)
+    def convert(self, data, path, plugins, options):
+        return performance.convert(data, path, self.waves, plugins, self.arps, arp_only_when_on=self.args.arp_only_when_on, **options)
 
     def finish(self, staging, made):
         items, slots = [], []

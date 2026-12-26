@@ -89,16 +89,9 @@ def add_flags(c):
     c.add_argument("--pin-newest", action="store_true",
                    help="with --published: take every plugin's newest stable published version, whatever its series "
                         "(--plugin-version still pins one), as a re-issue of a library on newer plugins wants")
-    c.add_argument("--analog-engine", choices=("va", "surge"), default="va",
-                   help="what an AN-X Part becomes: Oscairn VA (va, the default), best effort: what the engine does not cover is "
-                        "neutralised and listed in the report (va_blocked); or Oscairn Analog (surge)")
     c.add_argument("--va-coverage", metavar="VCBENCH",
-                   help="the engine's own coverage report for va: its vcbench, built from the source of the pinned Oscairn VA "
+                   help="Oscairn VA's own coverage report, for AN-X Parts: its vcbench, built from the source of the pinned Oscairn VA "
                         "(default: $PERFCONV_VCBENCH, or vcbench on the PATH)")
-    c.add_argument("--sample-engine", choices=("pcm", "sfizz"), default="pcm",
-                   help="what an AWM2 or drum Part becomes: org.oscairn.sampler (pcm, the default), best effort: what the engine does not "
-                        "cover is left out and listed in the report (pcm_blocked), a Part it cannot play is muted (pcm_unplayable); "
-                        "or Oscairn Sampler (sfizz)")
     c.add_argument("--key-assign", choices=("single", "source"), default="source",
                    help="the Key Assign of a sample, Oscairn VA or Oscairn FM Part. source (the default): the source's "
                         "value is carried, the faithful mapping. single: every such Part is written as Single, a difference from "
@@ -108,25 +101,17 @@ def add_flags(c):
                    help="an AWM2 Part built from the tonewheel drawbar waveforms becomes Oscairn Organ (org.oscairn.organ): its "
                         "element levels as drawbar positions, its percussion and key click elements as the organ's; a Part with "
                         "drawbar waveforms it cannot map stays on the sample engine, the reason in the report (organ_not_mapped). "
-                        "Off by default: --sample-engine plays every AWM2 Part")
+                        "Off by default: Oscairn Sampler plays every AWM2 Part")
     c.add_argument("--pcm-coverage", metavar="PCBENCH",
-                   help="the engine's own coverage report: its pcbench, built from the source of the pinned org.oscairn.sampler "
+                   help="Oscairn Sampler's own coverage report, for AWM2 and drum Parts: its pcbench, built from the source of the pinned org.oscairn.sampler "
                         "(default: $PERFCONV_PCBENCH, or pcbench on the PATH)")
-    c.add_argument("--fm-engine", choices=("fm", "fm2"), default="fm2",
-                   help="what an eight-operator FM Part becomes: Oscairn FM, org.oscairn.fm (fm2, the default): what the engine "
-                        "does not play is listed in the report (fm2_blocked); or the retired Octet, org.oscairn.fm-dexed (fm)")
     c.add_argument("--fm2-coverage", metavar="FMBENCH",
-                   help="the engine's own coverage report for fm2: its fmbench, built from the source of the pinned org.oscairn.fm "
+                   help="Oscairn FM's own coverage report, for FM-X Parts: its fmbench, built from the source of the pinned org.oscairn.fm "
                         "(default: $PERFCONV_FMBENCH, or fmbench on the PATH)")
     _v1_options(c)
     c.add_argument("--no-effects", action="store_true", help="leave effects out (reported), as for comparisons")
     c.add_argument("--pack-plugins", action="store_true",
                    help="testing only: carry local builds (from --plugin-dir or the standard CLAP folders) in the archive")
-    c.add_argument("--pack-samples", action="store_true",
-                   help="carry sample Parts' samples in the archive as assets, for a library that plays on any device")
-    c.add_argument("--sample-library", metavar="ID",
-                   help="make sample Parts' samples assets of a local asset library with this ID, written to "
-                        "DIR/sample-library/ for packing as an asset package; the archive does not carry them")
 
 
 def _v1_options(p):
@@ -145,7 +130,7 @@ def _packs(args):
 def _pcm_tool(args):
     tool = pcm.find_tool(args.pcm_coverage)
     if not tool:
-        raise SystemExit("--sample-engine pcm (the default) and pcm-coverage need the engine's pcbench (--pcm-coverage, $PERFCONV_PCBENCH or the PATH)")
+        raise SystemExit("convert and pcm-coverage need Oscairn Sampler's pcbench (--pcm-coverage, $PERFCONV_PCBENCH or the PATH)")
     return pcm.Coverage(tool)
 
 
@@ -190,24 +175,15 @@ class OscairnTarget(Target):
 
     def options(self, args):
         """The conversion's keyword arguments; the engines' coverage tools are found here (a missing one stops the run)."""
-        coverage = None
-        if args.analog_engine != "surge":
-            tool = va.find_tool(args.va_coverage)
-            if not tool:
-                raise SystemExit("--analog-engine va (the default) needs the engine's vcbench (--va-coverage, $PERFCONV_VCBENCH or the PATH)")
-            coverage = va.Coverage(tool)
-        sample_coverage = _pcm_tool(args) if args.sample_engine == "pcm" else None
-        packs = _packs(args) if args.sample_engine == "pcm" else None
-        fm_coverage = None
-        if args.fm_engine == "fm2":
-            tool = fm2.find_tool(args.fm2_coverage)
-            if not tool:
-                raise SystemExit("--fm-engine fm2 (the default) needs the engine's fmbench (--fm2-coverage, $PERFCONV_FMBENCH or the PATH)")
-            fm_coverage = fm2.Coverage(tool)
-        return dict(with_effects=not args.no_effects, pack_samples=args.sample_library or args.pack_samples,
-                    analog_engine=args.analog_engine, va_coverage=coverage, sample_engine=args.sample_engine,
-                    pcm_coverage=sample_coverage, pcm_packs=packs, fm_engine=args.fm_engine, fm2_coverage=fm_coverage,
-                    key_assign=args.key_assign, drawbar_organ=args.drawbar_organ)
+        va_tool = va.find_tool(args.va_coverage)
+        if not va_tool:
+            raise SystemExit("convert needs Oscairn VA's vcbench (--va-coverage, $PERFCONV_VCBENCH or the PATH)")
+        sample_coverage, packs = _pcm_tool(args), _packs(args)
+        fm_tool = fm2.find_tool(args.fm2_coverage)
+        if not fm_tool:
+            raise SystemExit("convert needs Oscairn FM's fmbench (--fm2-coverage, $PERFCONV_FMBENCH or the PATH)")
+        return dict(with_effects=not args.no_effects, va_coverage=va.Coverage(va_tool), pcm_coverage=sample_coverage, pcm_packs=packs,
+                    fm2_coverage=fm2.Coverage(fm_tool), key_assign=args.key_assign, drawbar_organ=args.drawbar_organ)
 
     def plugins(self, args):
         """The run's plugins: published releases (the default) or, for testing, local builds."""

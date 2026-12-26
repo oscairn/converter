@@ -159,6 +159,7 @@ class Library(unittest.TestCase):
 
 class Convert(unittest.TestCase):
     def setUp(self):
+        fx.stand_in_engines(self)
         self.tmp = tempfile.TemporaryDirectory()
         t = self.tmp.name
         self.src, self.fac, self.usr = (os.path.join(t, d) for d in ("src", "fac/arpeggio", "usr/arpeggio"))
@@ -177,7 +178,7 @@ class Convert(unittest.TestCase):
             f.write(pfm.write(perf))
         out = os.path.join(self.tmp.name, "out")
         with redirect_stdout(io.StringIO()):
-            code = cli.main(["convert", "--sample-engine", "sfizz", "--analog-engine", "surge", "--fm-engine", "fm", self.src, "--out", out, "--plugin-dir", self.tmp.name, "--factory-arps", self.fac,
+            code = cli.main(["convert", self.src, "--out", out, "--plugin-dir", self.tmp.name, "--factory-arps", self.fac,
                             "--user-arps", self.usr, *extra])
         self.assertEqual(code, 0)
         return out
@@ -198,7 +199,7 @@ class Convert(unittest.TestCase):
         fx.set_values(perf["common"], ("c2",), "common.c2", _={"Unit Multiply": 6, "Swing Offset": 120})
         fx.set_values(perf["common"], ("arp",), "common.arp", _={"Arpeggio Select": 2, "Arpeggio Octave Range Offset": 66,
                                                                 "Arpeggio Synchro Quantize Value": 7})
-        out = self.convert(perf)
+        out = self.convert(perf, "--waves", fx.write_waves(self.tmp.name, 5148))  # the kit's waveform
         lib = os.path.join(out, "library")
         folder = os.path.join(lib, "Performances", os.listdir(os.path.join(lib, "Performances"))[0])
         doc = json.load(open(os.path.join(folder, "performance.json")))
@@ -207,11 +208,11 @@ class Convert(unittest.TestCase):
         a, engine = lead["chain"]
         self.assertEqual((nodes[a]["plugin"]["id"], nodes[a]["noteOutputs"], nodes[a]["outputs"], nodes[a]["role"]),
                          (arp.PLUGIN_ID, 1, [], "arpeggiator"))
-        self.assertEqual(nodes[engine]["plugin"]["id"], "org.oscairn.fm-dexed")
+        self.assertEqual(nodes[engine]["plugin"]["id"], "org.oscairn.fm")
         part_wires = [(w["kind"], w["from"], w["to"]) for w in doc["wires"] if w["part"] == lead["id"]]
         self.assertEqual(part_wires, [("notes", "input", a), ("notes", a, engine), ("audio", engine, "output")])
         # the sample part plays through the sample engine, after its arpeggio
-        self.assertEqual([nodes[k]["plugin"]["id"] for k in kit_part["chain"]], [arp.PLUGIN_ID, "org.oscairn.sfizz"])
+        self.assertEqual([nodes[k]["plugin"]["id"] for k in kit_part["chain"]], [arp.PLUGIN_ID, "org.oscairn.sampler"])
         self.assertEqual(len(plain_part["chain"]), 1)  # no arpeggio, no arpeggiator
         state = open(os.path.join(folder, "nodes", a, "state", "state.clap")).read()
         params = dict(tuple(map(int, l.split()[1:])) for l in state.splitlines() if l.startswith("param "))
@@ -259,7 +260,7 @@ class Convert(unittest.TestCase):
             self.assertTrue(files["Assets/" + r["path"]].startswith(b"oscairn-phrase 1\n"))
         sound = [s for s in os.listdir(os.path.join(lib, "Sounds")) if s.startswith("Lead")][0]
         sdoc = json.load(open(os.path.join(lib, "Sounds", sound, "sound.json")))
-        self.assertEqual([n["plugin"]["id"] for n in sdoc["nodes"]], [arp.PLUGIN_ID, "org.oscairn.fm-dexed"])
+        self.assertEqual([n["plugin"]["id"] for n in sdoc["nodes"]], [arp.PLUGIN_ID, "org.oscairn.fm"])
         self.assertEqual(sdoc["part"]["chain"], ["node-1", "node-2"])
 
     def test_master_switch_is_one_performance_control_on_every_arpeggiator(self):

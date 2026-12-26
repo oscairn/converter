@@ -197,19 +197,12 @@ def _convert(args, prep, tgt, options, out, staging, command, source):
         try:
             with open(f, "rb") as fh:
                 data = fh.read()
-            rep, (doc, states), sounds, assets = prep.convert(data, f, os.path.join(out, "sfz"), plugins, options)
+            rep, (doc, states), sounds, assets = prep.convert(data, f, plugins, options)
             for path, blob in assets.items():
-                sample = isinstance(blob, str) and not path.startswith((oscairn.SAMPLES, oscairn.WAVEFORMS))
-                target = (os.path.join(out, "sample-library", path.removeprefix("Assets/")) if sample and args.sample_library
-                          else os.path.join(staging, path))
+                target = os.path.join(staging, path)
                 if not os.path.exists(target):
                     os.makedirs(os.path.dirname(target), exist_ok=True)
-                    if sample and args.sample_library:
-                        try:
-                            os.link(blob, target)  # the library can be large: no second copy where a link will do
-                        except OSError:
-                            shutil.copyfile(blob, target)
-                    elif isinstance(blob, str):
+                    if isinstance(blob, str):
                         shutil.copyfile(blob, target)
                     else:
                         with open(target, "wb") as fh:
@@ -284,8 +277,13 @@ def _convert(args, prep, tgt, options, out, staging, command, source):
     return 1 if s["errors"] or split else 0
 
 
+def _uncounted(*_):
+    """The coverage of an engine whose Parts a coverage count leaves out: its tool is not asked."""
+    return []
+
+
 def pcm_coverage(args):
-    """Every sample Part of the inputs through the engine's coverage (as `convert --sample-engine auto` decides it), counted."""
+    """Every sample Part of the inputs through the engine's coverage (as `convert` decides it), counted."""
     coverage, packs = _pcm_tool(args), _packs(args)
     files, v1 = [], []
     for a in args.inputs:
@@ -295,8 +293,8 @@ def pcm_coverage(args):
     for f in files:
         try:
             with open(f, "rb") as fh:
-                rep = performance.convert(fh.read(), f, waves, performance.Plugins(), None, None, with_effects=False,
-                                          sample_engine="pcm", pcm_coverage=coverage, pcm_packs=packs)[0]
+                rep = performance.convert(fh.read(), f, waves, performance.Plugins(), with_effects=False,
+                                          va_coverage=_uncounted, pcm_coverage=coverage, pcm_packs=packs, fm2_coverage=_uncounted)[0]
         except Exception as e:  # reported; the count goes on
             errors.append({"source": f, "error": f"{type(e).__name__}: {e}"})
             continue
@@ -326,7 +324,7 @@ def pcm_coverage(args):
 
 
 def va_coverage(args):
-    """Every AN-X Part of the inputs through the engine's coverage (as `convert --analog-engine va` decides it), counted."""
+    """Every AN-X Part of the inputs through the engine's coverage (as `convert` decides it), counted."""
     tool = va.find_tool(args.va_coverage)
     if not tool:
         raise SystemExit("va-coverage needs the engine's vcbench (--va-coverage, $PERFCONV_VCBENCH or the PATH)")
@@ -339,8 +337,8 @@ def va_coverage(args):
     for f in files:
         try:
             with open(f, "rb") as fh:
-                rep = performance.convert(fh.read(), f, waves, performance.Plugins(), None, None, with_effects=False,
-                                          analog_engine="va", va_coverage=coverage, sample_engine="sfizz", fm_engine="fm")[0]
+                rep = performance.convert(fh.read(), f, waves, performance.Plugins(), with_effects=False,
+                                          va_coverage=coverage, pcm_coverage=_uncounted, fm2_coverage=_uncounted)[0]
         except Exception as e:
             errors.append({"source": f, "error": f"{type(e).__name__}: {e}"})
             continue

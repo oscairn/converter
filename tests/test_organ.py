@@ -154,13 +154,14 @@ class State(unittest.TestCase):
 
 class Convert(unittest.TestCase):
     def convert(self, perf, **kw):
-        rep, (doc, states), sounds, _ = performance.convert(pfm.write(perf), "x.pfm", Waves(None, None, []), performance.Plugins(),
-                                                            None, **kw)
+        with tempfile.TemporaryDirectory() as tmp:
+            waves = Waves(preset=fx.write_waves(tmp, 6, 491, 493))
+            rep, (doc, states), sounds, _ = fx.convert(pfm.write(perf), "x.pfm", waves, performance.Plugins(), pcm_packs=fx.FakePacks(), **kw)
         return rep, doc, states
 
     def test_off_by_default_the_sample_engine_plays_it(self):
         rep, doc, _ = self.convert(fx.performance(drawbar_part([(491, 127), (493, 127)])))
-        self.assertEqual(rep.parts[0]["target"], "Oscairn Sampler (0 regions)")
+        self.assertEqual(rep.parts[0]["target"], "Oscairn Sampler")
         self.assertNotIn(organ.PLUGIN_ID, [n["plugin"]["id"] for n in doc["nodes"]])
         self.assertNotIn("organ_not_mapped", rep.parts[0])
 
@@ -173,7 +174,7 @@ class Convert(unittest.TestCase):
         self.assertEqual(node.get("assets", []), [])  # the built-in voicing model: nothing to install
         _, v, _, _, _ = words(states[node["key"]].state)
         self.assertEqual(v[:3], [8, 0, 4])
-        self.assertTrue(rep.parts[1]["target"].startswith("Oscairn Sampler"))  # not a drawbar organ
+        self.assertEqual(rep.parts[1]["target"], "Oscairn Sampler")  # not a drawbar organ
 
     def test_a_part_it_cannot_map_is_reported_and_stays(self):
         rep, doc, _ = self.convert(fx.performance(drawbar_part([(491, 127)], extra=[(540, 60)])), drawbar_organ=True)
@@ -188,19 +189,20 @@ class Convert(unittest.TestCase):
 
 class Flag(unittest.TestCase):
     def run_cli(self, *flags):
+        fx.stand_in_engines(self)
         with tempfile.TemporaryDirectory() as tmp:
             src = os.path.join(tmp, "400001-Performance.pfm")
             with open(src, "wb") as f:
                 f.write(pfm.write(fx.performance(drawbar_part([(491, 127), (493, 127)]))))
             with redirect_stdout(io.StringIO()):
                 cli.main(["convert", src, "--out", os.path.join(tmp, "out"), "--plugin-dir", tmp, "--no-archive",
-                          "--analog-engine", "surge", "--sample-engine", "sfizz", "--fm-engine", "fm", *flags])
+                          "--waves", fx.write_waves(tmp, 491, 493), *flags])
             with open(os.path.join(tmp, "out", "report.json")) as f:
                 return json.load(f)["performances"][0]["parts"][0]["target"]
 
     def test_drawbar_organ_flag(self):
         self.assertEqual(self.run_cli("--drawbar-organ"), "Oscairn Organ")
-        self.assertTrue(self.run_cli().startswith("Oscairn Sampler"))
+        self.assertEqual(self.run_cli(), "Oscairn Sampler")
 
 
 if __name__ == "__main__":

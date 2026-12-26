@@ -92,8 +92,8 @@ class Levels(unittest.TestCase):
 
 class InThePerformance(unittest.TestCase):
     def convert(self, perf):
-        rep, (doc, _), _, _ = performance.convert(pfm.write(perf), "x.pfm", Waves(None, None, []),
-                                                  performance.Plugins(), None, None)
+        rep, (doc, _), _, _ = fx.convert(pfm.write(perf), "x.pfm", Waves(None, None, []),
+                                         performance.Plugins())
         return rep, doc
 
     def test_part_level_and_pan(self):

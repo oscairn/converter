@@ -193,7 +193,7 @@ class Documents(unittest.TestCase):
 
     def test_pool_snapshot(self):
         d = os.path.join(self.tmp.name, "n")
-        oscairn.NodeState("org.oscairn.analog", b"sub3", pool=True, name="Bass").write(d)
+        oscairn.NodeState("org.oscairn.va", b"patch", pool=True, name="Bass").write(d)
         lines = open(os.path.join(d, "snapshot")).read().splitlines()
         self.assertEqual(lines[:2], ["pool 1", '1 "Bass"'])
         self.assertEqual(len(lines), 10)
@@ -213,30 +213,30 @@ class Documents(unittest.TestCase):
         from perfconv import performance, pfm
         from perfconv.waves import Waves
         from tests import fixtures as fx
-        builds = {"org.oscairn.fm": True, "org.oscairn.sfizz": False}  # as builds might declare them
+        builds = {"org.oscairn.fm": True, "org.oscairn.sampler": False}  # as builds might declare them
+        waves = Waves(preset=fx.write_waves(self.tmp.name, 6))
         for engine, plugins in [(e, p) for e in (0, 2, 3) for p in (performance.Plugins(), performance.Plugins(contexts=builds))]:
             p = fx.part(engine)
             if engine == 0:
                 fx.set_values(p, ("p3",), "part.p3", _={"2-band EQ 1 Type": 1})
-            _, (doc, states), _, _ = performance.convert(pfm.write(fx.performance(p)), "x.pfm", Waves(None, None, []),
-                                                         plugins, None, None)
+            _, (doc, states), _, _ = fx.convert(pfm.write(fx.performance(p)), "x.pfm", waves, plugins, pcm_packs=fx.FakePacks())
             for key, ns in states.items():
                 node = next(n for n in doc["nodes"] if n["key"] == key)
                 pid = node["plugin"]["id"]
                 instrument = not node["inputs"] and node["outputs"] and not node["noteOutputs"]
                 native = plugins.contexts.get(pid, pid in oscairn.NATIVE_CONTEXTS)
                 self.assertEqual(ns.pool, bool(instrument) and not native, (engine, pid))
-                if pid == "org.oscairn.fm":  # Octet hosts its own contexts: its snapshot, no pool
-                    self.assertTrue(ns.state.startswith("oscairn-fm-contexts 2\n"))
-                if pid == "org.oscairn.sfizz":  # pooled, each instance takes the plain state
-                    self.assertTrue(ns.state.startswith(b"oscairn-sampler-4\n" if ns.pool else b"oscairn-sampler-contexts-3\n"))
+                if pid == "org.oscairn.fm":  # it hosts its own contexts: no pool
+                    self.assertTrue(ns.state.startswith(b"fm-state 1\n"))
+                if pid == "org.oscairn.sampler":  # pooled, each instance takes the plain state
+                    self.assertTrue(ns.state.startswith(b"oscairn-sampler-state " if ns.pool else b"oscairn-sampler-contexts/"))
 
     def test_released_engines_without_a_build_here(self):
-        # Octet, Oscairn Sampler and Oscairn Analog 0.2.0 host their own sound contexts
+        # Oscairn FM, Sampler and VA host their own sound contexts
         from perfconv import performance
-        self.assertEqual({p: performance.Plugins().pooled(p) for p in ("org.oscairn.fm", "org.oscairn.sfizz", "org.oscairn.analog")},
-                         {"org.oscairn.fm": False, "org.oscairn.sfizz": False, "org.oscairn.analog": False})
-        self.assertEqual(performance.Plugins().version("org.oscairn.analog"), "0.2.0")
+        self.assertEqual({p: performance.Plugins().pooled(p) for p in ("org.oscairn.fm", "org.oscairn.sampler", "org.oscairn.va")},
+                         {"org.oscairn.fm": False, "org.oscairn.sampler": False, "org.oscairn.va": False})
+        self.assertEqual(performance.Plugins().version("org.oscairn.va"), "0.18.2")
 
     def test_part_inputs_carry_the_voice_budget_fields(self):
         # Oscairn requires them (RFC 0018 step 2); 0 and 0 are the behaviour before them
@@ -370,7 +370,7 @@ class Documents(unittest.TestCase):
             f.write(b"other")
         path = os.path.join(self.tmp.name, "x.olib")
         oscairn.write_archive(path, "lib-id", "Lib", root, [("performance", "0123456789abcdef", "Lead", "Performances/P.oscairn")],
-                              {"org.oscairn.fm": bundle, "org.oscairn.analog": unused})
+                              {"org.oscairn.fm": bundle, "org.oscairn.va": unused})
         sha = lambda b: hashlib.sha256(b).hexdigest()
         with zipfile.ZipFile(path) as z:
             manifest = json.loads(z.read("library.json"))

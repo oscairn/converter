@@ -249,10 +249,15 @@ def ins(part, i, t, on=1, **params):
     fx.set_values(part, ("p1",), "part.p1", _={f"Insertion FX {letter} Switch": on})
 
 
+def effect_items(doc):
+    """A document's model items but the FM engine's own."""
+    return [i for i in doc["dependencies"]["items"] if i["type"] != "org.oscairn.fm.model"]
+
+
 class InThePart(unittest.TestCase):
     def convert(self, perf, **kw):
-        rep, (doc, states), sounds, _ = performance.convert(pfm.write(perf), "x.pfm", Waves(None, None, []),
-                                                            performance.Plugins(), None, None, **kw)
+        rep, (doc, states), sounds, _ = fx.convert(pfm.write(perf), "x.pfm", Waves(None, None, []),
+                                                   performance.Plugins(), **kw)
         return rep, doc, states, sounds
 
     def chain(self, doc, states, part=0):
@@ -266,7 +271,7 @@ class InThePart(unittest.TestCase):
                                          **{str(n): 180 for n in (2, 5, 8, 11, 13, 14)}})
         ins(p, 1, 0x02 * 128 + 0x01)  # a delay type: not built yet
         rep, doc, states, sounds = self.convert(fx.performance(p))
-        self.assertEqual(self.chain(doc, states), [("org.oscairn.fm-dexed", None), (effects.EQ, "1=1")])
+        self.assertEqual(self.chain(doc, states), [("org.oscairn.fm", None), (effects.EQ, "1=1")])
         eq = states[doc["parts"][0]["chain"][1]].state
         self.assertIn("256=316.22776601683796\n", eq)  # Parameter 1, index 52
         self.assertIn("269=0.0\n", eq)  # output level 180: 0 dB
@@ -276,7 +281,7 @@ class InThePart(unittest.TestCase):
         self.assertFalse(any(b == "part.ins.0" for b, _ in items), items)
         # the Sound carries the chain too, wired as Oscairn wires it
         sdoc, _ = sounds[0]
-        self.assertEqual([n["plugin"]["id"] for n in sdoc["nodes"]], ["org.oscairn.fm-dexed", effects.EQ])
+        self.assertEqual([n["plugin"]["id"] for n in sdoc["nodes"]], ["org.oscairn.fm", effects.EQ])
         audio = [(w["from"], w["to"], w["fader"]) for w in doc["wires"] if w["kind"] == "audio" and w["part"] == 1]
         self.assertEqual(audio, [tuple(doc["parts"][0]["chain"]) + (False,), (doc["parts"][0]["chain"][1], "output", True)])
 
@@ -501,8 +506,8 @@ class InThePart(unittest.TestCase):
         fx.set_values(shaped, ("p3",), "part.p3", _={"3-band EQ Mid Gain": 96, "2-band EQ 2 Type": 5,
                                                     "2-band EQ 2 Frequency": 200, "2-band EQ 2 Gain": 70})
         rep, doc, states, _ = self.convert(fx.performance(flat, shaped))
-        self.assertEqual(self.chain(doc, states, 0), [("org.oscairn.fm-dexed", None)])
-        self.assertEqual(self.chain(doc, states, 1), [("org.oscairn.fm-dexed", None), (effects.EQ, "1=3"), (effects.EQ, "1=2")])
+        self.assertEqual(self.chain(doc, states, 0), [("org.oscairn.fm", None)])
+        self.assertEqual(self.chain(doc, states, 1), [("org.oscairn.fm", None), (effects.EQ, "1=3"), (effects.EQ, "1=2")])
         three, two = (states[k].state for k in doc["parts"][1]["chain"][1:])
         self.assertIn("771=12.0\n", three)  # mid gain (96 - 64) x 0.375
         self.assertIn("516=5.0\n", two)  # band 2: peak
@@ -514,7 +519,7 @@ class InThePart(unittest.TestCase):
         p = fx.part(2, "Lead")
         ins(p, 0, effects.VCM_EQ_501)
         rep, doc, states, _ = self.convert(fx.performance(p), with_effects=False)
-        self.assertEqual(self.chain(doc, states), [("org.oscairn.fm-dexed", None)])
+        self.assertEqual(self.chain(doc, states), [("org.oscairn.fm", None)])
         self.assertIn("part.ins.0", [i["block"] for i in rep.parts[0]["items"]])
 
 
@@ -601,8 +606,8 @@ class InThePerformance(unittest.TestCase):
         self.assertIn(("common.reverb", "Reverb Type", "approximated"), [(i["block"], i["param"], i["status"]) for i in rep.items])
         for version, reported in (("0.7.4", True), ("0.7.5", False), ("0.8.0", False)):
             with self.subTest(version=version):
-                rep, (doc2, _), _, _ = performance.convert(pfm.write(perf), "x.pfm", Waves(None, None, []),
-                                                           performance.Plugins(versions={effects.PACKAGE_ID: version}), None, None)
+                rep, (doc2, _), _, _ = fx.convert(pfm.write(perf), "x.pfm", Waves(None, None, []),
+                                                  performance.Plugins(versions={effects.PACKAGE_ID: version}))
                 self.assertEqual(any((i["block"], i["param"]) == ("common.reverb", "Reverb Type") for i in rep.items), reported)
                 self.assertFalse(self.buses(doc2)["Reverb"]["mute"])
 
@@ -641,7 +646,7 @@ class InThePerformance(unittest.TestCase):
         class Plugins(performance.Plugins):
             def package_version(self, plugin_id):
                 return version.get(plugin_id, "0.7.4") if isinstance(version, dict) else version
-        rep, (doc, states), _, _ = performance.convert(pfm.write(perf), "x.pfm", Waves(None, None, []), Plugins(), None, None)
+        rep, (doc, states), _, _ = fx.convert(pfm.write(perf), "x.pfm", Waves(None, None, []), Plugins())
         return rep, doc, states
 
     def test_classic_compressor_and_multi_fx_variation_models_from_075(self):
@@ -999,6 +1004,7 @@ def oscs_model(state):
 class VcmRotary(unittest.TestCase):
     def perf(self, raw=FAKE_PLASTIC_TREES, t=0x06 * 128 + 0x42, on=1, ins_b=1, box_ratio=60, parts=1):
         ps = [fx.part(0 if i == 0 else 2, f"Part {i + 1}") for i in range(parts)]
+        fx.set_values(ps[0], ("elements", 0, "osc"), "el.osc", _={"Wave Number": 493})  # a drawbar organ, played by Oscairn Organ
         fx.set_values(ps[0], ("p1",), "part.p1", _={"Insertion FX B Switch": ins_b})
         if box_ratio is not None:
             fx.set_values(ps[0], ("ctrlbox", 0), "part.ctrlbox", _={
@@ -1011,8 +1017,8 @@ class VcmRotary(unittest.TestCase):
         return perf
 
     def convert(self, perf, plugins=None):
-        rep, (doc, states), sounds, _ = performance.convert(pfm.write(perf), "x.pfm", Waves(None, None, []),
-                                                            plugins or performance.Plugins(), None, None)
+        rep, (doc, states), sounds, _ = fx.convert(pfm.write(perf), "x.pfm", Waves(None, None, []),
+                                                   plugins or performance.Plugins(), drawbar_organ=True)
         return rep, doc, states
 
     def items(self, rep, block=None):
@@ -1201,8 +1207,8 @@ class RotarySpeakerABAndVersionGating(unittest.TestCase):
 
     def convert(self, perf, effects_version=None):
         versions = {effects.PACKAGE_ID: effects_version} if effects_version is not None else None
-        rep, (doc, states), sounds, _ = performance.convert(
-            pfm.write(perf), "x.pfm", Waves(None, None, []), performance.Plugins(versions=versions), None, None)
+        rep, (doc, states), sounds, _ = fx.convert(
+            pfm.write(perf), "x.pfm", Waves(None, None, []), performance.Plugins(versions=versions), drawbar_organ=True)
         return rep, doc, states
 
     def ins_perf(self, t, raw, slot=0, boxes=(), knob=None):
@@ -1351,7 +1357,11 @@ class VcmRotaryRealPerformances(unittest.TestCase):
         perf = pfm.read(data)
         c2 = pfm.decode(perf["common"]["c2"], "common.c2")
         r = pfm.decode(perf["common"]["rotary"], "common.rotary")
-        rep, (doc, states), _, _ = performance.convert(data, path, Waves(None, None, []), performance.Plugins(), None, None)
+        with tempfile.TemporaryDirectory() as tmp:
+            waves = Waves(preset=fx.write_waves(tmp, 6))
+            one = waves.regions(0, 6)
+            waves.regions = lambda select, number: one  # every waveform is the same short sample
+            rep, (doc, states), _, _ = fx.convert(data, path, waves, performance.Plugins(), pcm_packs=fx.FakePacks())
         rot = [k for k in doc["parts"][0]["chain"] if next(n for n in doc["nodes"] if n["key"] == k)["plugin"]["id"] == effects.ROTARY]
         p1 = pfm.decode(perf["parts"][0]["p1"], "part.p1")
         if not (c2["VCM Rotary Speaker Switch"] and p1["Insertion FX B Switch"]):
@@ -1389,7 +1399,7 @@ class Rfc52ModelDependenciesAndModeSplit(unittest.TestCase):
 
     def _convert(self, perf, versions=None, **kw):
         plugins = performance.Plugins(versions=versions or {})
-        return performance.convert(pfm.write(perf), "x.pfm", Waves(None, None, []), plugins, None, None, **kw)
+        return fx.convert(pfm.write(perf), "x.pfm", Waves(None, None, []), plugins, **kw)
 
     def test_all_yamaha_effect_modes_map_to_type_model_item_type_and_picker(self):
         # Complete mapping of all 28 multi-mode Yamaha effects matching oscairn/effects plugin/src/modes.rs
@@ -1477,12 +1487,12 @@ class Rfc52ModelDependenciesAndModeSplit(unittest.TestCase):
 
         # At 0.4.5: Rotary emits org.oscairn.effects.rotary-model dependency; multi-mode plugins stay text states
         _, (doc45, states45), sounds45, _ = self._convert(perf, versions={effects.PACKAGE_ID: "0.4.5"})
-        self.assertEqual(doc45["dependencies"]["items"], [{
+        self.assertEqual(effect_items(doc45), [{
             "type": "org.oscairn.effects.rotary-model",
             "id": "org.oscairn.rotary.yamaha-vcm-classic",
             "sha256": effects.ROTARY_MODEL_SHAS["org.oscairn.rotary.yamaha-vcm-classic"],
         }])
-        self.assertEqual(sounds45[0][0]["dependencies"]["items"], doc45["dependencies"]["items"])
+        self.assertEqual(effect_items(sounds45[0][0]), effect_items(doc45))
         for n in doc45["nodes"]:
             if n["plugin"]["id"] in effects.PACKAGE_PLUGINS and n["plugin"]["id"] != effects.ROTARY:
                 self.assertIsInstance(states45[n["key"]].state, str)
@@ -1490,11 +1500,11 @@ class Rfc52ModelDependenciesAndModeSplit(unittest.TestCase):
 
         # At 0.4.1 / 0.4.2: pre-RFC 0052 rotary (0.1.0) emits no model item dependency
         _, (doc41, _), _, _ = self._convert(perf, versions={effects.PACKAGE_ID: "0.4.1", effects.ROTARY: "0.1.0"})
-        self.assertEqual(doc41["dependencies"]["items"], [])
+        self.assertEqual(effect_items(doc41), [])
 
         # At 0.5.0: all 7 multi-mode plugins emit OSCS v2 MDL2 + itemChoices + dependencies.items
         _, (doc50, states50), sounds50, _ = self._convert(perf, versions={effects.PACKAGE_ID: "0.5.0"})
-        got_pairs = [(i["type"], i["id"]) for i in doc50["dependencies"]["items"]]
+        got_pairs = [(i["type"], i["id"]) for i in effect_items(doc50)]
         expected_pairs = sorted([
             ("org.oscairn.effects.amp-model", "org.oscairn.amp.yamaha-multi-fx"),
             ("org.oscairn.effects.chorus-model", "org.oscairn.chorus.yamaha-g-chorus"),
@@ -1508,7 +1518,7 @@ class Rfc52ModelDependenciesAndModeSplit(unittest.TestCase):
         ])
         self.assertEqual(got_pairs, expected_pairs)
         # Check Sound 2 carries its own part's Dynamics + Tremolo model deps (sorted)
-        self.assertEqual([(i["type"], i["id"]) for i in sounds50[1][0]["dependencies"]["items"]], [
+        self.assertEqual([(i["type"], i["id"]) for i in effect_items(sounds50[1][0])], [
             ("org.oscairn.effects.dynamics-model", "org.oscairn.dynamics.yamaha-vcm-compressor-376"),
             ("org.oscairn.effects.tremolo-model", "org.oscairn.tremolo.yamaha-tremolo"),
         ])
@@ -1523,25 +1533,21 @@ class Rfc52ModelDependenciesAndModeSplit(unittest.TestCase):
         from perfconv import fm2, pcm, va
         # VA >= 0.16.0 emits org.oscairn.va.model; < 0.16.0 does not
         va_perf = fx.performance(fx.part(3, "Lead"), fx.part(3, "Pad"))
-        _, (doc_va, _), sounds_va, _ = self._convert(va_perf, versions={va.PLUGIN_ID: "0.16.0"},
-                                                     analog_engine="va", va_coverage=lambda _: [])
+        _, (doc_va, _), sounds_va, _ = self._convert(va_perf, versions={va.PLUGIN_ID: "0.16.0"})
         self.assertEqual(doc_va["dependencies"]["items"], [{
             "type": "org.oscairn.va.model",
             "id": "org.oscairn.va.yamaha-an-x",
             "sha256": va.MODEL_AN_X_SHA256,
         }])  # deduplicated across both VA parts
         self.assertEqual(sounds_va[0][0]["dependencies"]["items"], doc_va["dependencies"]["items"])
-        _, (doc_va_old, _), _, _ = self._convert(va_perf, versions={va.PLUGIN_ID: "0.15.2"},
-                                                 analog_engine="va", va_coverage=lambda _: [])
+        _, (doc_va_old, _), _, _ = self._convert(va_perf, versions={va.PLUGIN_ID: "0.15.2"})
         self.assertEqual(doc_va_old["dependencies"]["items"], [])
 
         # FM >= 0.6.13 emits org.oscairn.fm.model; 0.6.12 does not
         fm_perf = fx.performance(fx.part(2, "FM1"), fx.part(2, "FM2"))
-        _, (doc_fm_old, _), _, _ = self._convert(fm_perf, versions={fm2.PLUGIN_ID: "0.6.12"},
-                                                 fm_engine="fm2", fm2_coverage=lambda _: [])
+        _, (doc_fm_old, _), _, _ = self._convert(fm_perf, versions={fm2.PLUGIN_ID: "0.6.12"})
         self.assertEqual(doc_fm_old["dependencies"]["items"], [])
-        _, (doc_fm, _), sounds_fm, _ = self._convert(fm_perf, versions={fm2.PLUGIN_ID: "0.6.13"},
-                                                     fm_engine="fm2", fm2_coverage=lambda _: [])
+        _, (doc_fm, _), sounds_fm, _ = self._convert(fm_perf, versions={fm2.PLUGIN_ID: "0.6.13"})
         self.assertEqual(doc_fm["dependencies"]["items"], [{
             "type": "org.oscairn.fm.model",
             "id": "org.oscairn.fm.yamaha-fm-x",
@@ -1595,9 +1601,9 @@ class TypesWithoutAMode(unittest.TestCase):
     }
 
     def convert(self, perf, version="0.6.0"):
-        rep, (doc, states), sounds, _ = performance.convert(
+        rep, (doc, states), sounds, _ = fx.convert(
             pfm.write(perf), "x.pfm", Waves(None, None, []),
-            performance.Plugins(versions={effects.PACKAGE_ID: version} if version else None), None, None)
+            performance.Plugins(versions={effects.PACKAGE_ID: version} if version else None))
         return rep, doc, states, sounds
 
     def insertion(self, t, raw, box=None, knob=0, side_chain=127):
@@ -1636,7 +1642,7 @@ class TypesWithoutAMode(unittest.TestCase):
                 self.assertEqual(node["assets"], [oscairn.model_asset(item_type, model, sha)])
                 item = {"type": item_type, "id": model, "sha256": sha}
                 self.assertIn(item, doc["dependencies"]["items"])  # beside those of the Performance's default buses
-                self.assertEqual(sounds[0][0]["dependencies"]["items"], [item])
+                self.assertEqual(effect_items(sounds[0][0]), [item])
 
     def test_before_060_they_stay_not_built(self):
         for t, (raw, *_) in self.CASES.items():
@@ -1656,8 +1662,8 @@ class TypesWithoutAMode(unittest.TestCase):
         class Mixed(performance.Plugins):
             def package_version(self, plugin_id):
                 return "0.5.2" if plugin_id == effects.DELAY else "0.6.0"
-        _, (doc, _), _, _ = performance.convert(pfm.write(self.insertion(effects.ANALOG_DELAY_RETRO, self.AD)), "x.pfm",
-                                                Waves(None, None, []), Mixed(), None, None)
+        _, (doc, _), _, _ = fx.convert(pfm.write(self.insertion(effects.ANALOG_DELAY_RETRO, self.AD)), "x.pfm",
+                                       Waves(None, None, []), Mixed())
         self.assertFalse([n for n in doc["nodes"] if n.get("role") == "insertion-a"])
 
     def test_multiband_laws(self):
@@ -1785,8 +1791,8 @@ class ReverbsWithoutAMode(unittest.TestCase):
         class Mixed(performance.Plugins):
             def package_version(self, plugin_id):
                 return "0.5.2" if plugin_id == effects.REVERB else "0.6.0"
-        _, (doc, _), _, _ = performance.convert(pfm.write(self.insertion(effects.SPX_ROOM, self.CASES[effects.SPX_ROOM][0])), "x.pfm",
-                                                Waves(None, None, []), Mixed(), None, None)
+        _, (doc, _), _, _ = fx.convert(pfm.write(self.insertion(effects.SPX_ROOM, self.CASES[effects.SPX_ROOM][0])), "x.pfm",
+                                       Waves(None, None, []), Mixed())
         self.assertIsNone(self.node(doc, "Insertion"))
 
     def test_only_in_the_blocks_the_instrument_has_them_in(self):
@@ -1910,7 +1916,7 @@ class FlangersAndPhasers(unittest.TestCase):
                 self.assertEqual(effects.decode_mode_model_body(effects.decode_oscs_body(state)), (type_, model, sha))
                 self.assertEqual(node["itemChoices"], [{"picker": "model", "value": type_, "type": item_type, "id": model, "sha256": sha}])
                 self.assertEqual(node["assets"], [oscairn.model_asset(item_type, model, sha)])
-                self.assertEqual(sounds[0][0]["dependencies"]["items"], [{"type": item_type, "id": model, "sha256": sha}])
+                self.assertEqual(effect_items(sounds[0][0]), [{"type": item_type, "id": model, "sha256": sha}])
                 self.assertFalse([i for i in rep.parts[0]["items"] if i["block"].startswith("part.ins")])
 
     def test_before_060_they_stay_not_built(self):
@@ -1930,7 +1936,7 @@ class FlangersAndPhasers(unittest.TestCase):
             def package_version(self, plugin_id):
                 return "0.5.2" if plugin_id == effects.CHORUS else "0.6.0"
         for t, (raw, *_) in self.CASES.items():
-            _, (doc, _), _, _ = performance.convert(pfm.write(self.insertion(t, raw)), "x.pfm", Waves(None, None, []), Mixed(), None, None)
+            _, (doc, _), _, _ = fx.convert(pfm.write(self.insertion(t, raw)), "x.pfm", Waves(None, None, []), Mixed())
             self.assertIsNone(self.node(doc, "insertion-a"))
 
     def test_the_other_flangers_and_phasers_stay_not_built_at_060(self):
@@ -2039,7 +2045,7 @@ class LoFiEnhancerAndPitchChange(unittest.TestCase):
                     self.assertEqual(node["itemChoices"], [{"picker": "model", "value": type_, **item}])
                     self.assertEqual(node["assets"], [oscairn.model_asset(item_type, model, sha)])
                     self.assertIn(item, doc["dependencies"]["items"])
-                    self.assertEqual(sounds[0][0]["dependencies"]["items"], [item])
+                    self.assertEqual(effect_items(sounds[0][0]), [item])
                     self.assertFalse([i for i in rep.parts[0]["items"] if i["block"].startswith("part.ins")])
 
     def test_before_060_they_stay_not_built(self):
@@ -2060,7 +2066,7 @@ class LoFiEnhancerAndPitchChange(unittest.TestCase):
             class Mixed(performance.Plugins):
                 def package_version(self, plugin_id, old=plugin):
                     return "0.5.2" if plugin_id == old else "0.6.0"
-            _, (doc, _), _, _ = performance.convert(pfm.write(self.insertion(t, raw)), "x.pfm", Waves(None, None, []), Mixed(), None, None)
+            _, (doc, _), _, _ = fx.convert(pfm.write(self.insertion(t, raw)), "x.pfm", Waves(None, None, []), Mixed())
             self.assertIsNone(self.node(doc))
 
     def test_law_ends(self):
@@ -2166,7 +2172,7 @@ class FiveAmplifiers(unittest.TestCase):
                     self.assertEqual(node["itemChoices"], [{"picker": "model", "value": type_, **item}])
                     self.assertEqual(node["assets"], [oscairn.model_asset(self.ITEM, model, sha)])
                     self.assertIn(item, doc["dependencies"]["items"])
-                    self.assertEqual(sounds[0][0]["dependencies"]["items"], [item])
+                    self.assertEqual(effect_items(sounds[0][0]), [item])
                     self.assertFalse([i for i in rep.parts[0]["items"] if i["block"].startswith("part.ins")])
 
     def test_before_060_they_stay_not_built(self):
@@ -2294,7 +2300,7 @@ class ControlFilterTechModulationAndDistortionDelay(unittest.TestCase):
                     self.assertEqual(node["itemChoices"], [{"picker": "model", "value": type_, **item}])
                     self.assertEqual(node["assets"], [oscairn.model_asset(item_type, model, sha)])
                     self.assertIn(item, doc["dependencies"]["items"])
-                    self.assertEqual(sounds[0][0]["dependencies"]["items"], [item])
+                    self.assertEqual(effect_items(sounds[0][0]), [item])
 
     def test_before_060_they_stay_not_built(self):
         for t, (raw, *_, model, _, _, name) in self.CASES.items():
@@ -2313,7 +2319,7 @@ class ControlFilterTechModulationAndDistortionDelay(unittest.TestCase):
             class Mixed(performance.Plugins):
                 def package_version(self, plugin_id, old=plugin):
                     return "0.5.2" if plugin_id == old else "0.6.0"
-            _, (doc, _), _, _ = performance.convert(pfm.write(self.insertion(t, raw)), "x.pfm", Waves(None, None, []), Mixed(), None, None)
+            _, (doc, _), _, _ = fx.convert(pfm.write(self.insertion(t, raw)), "x.pfm", Waves(None, None, []), Mixed())
             self.assertIsNone(self.node(doc))
 
     def test_law_ends(self):
@@ -2429,7 +2435,7 @@ class TypesFrom061(unittest.TestCase):
                     self.assertEqual(node["itemChoices"], [{"picker": "model", "value": type_, **item}])
                     self.assertEqual(node["assets"], [oscairn.model_asset(item_type, model, sha)])
                     self.assertIn(item, doc["dependencies"]["items"])
-                    self.assertEqual(sounds[0][0]["dependencies"]["items"], [item])
+                    self.assertEqual(effect_items(sounds[0][0]), [item])
             self.assertEqual(self.said(t), {})
 
     def test_before_061_they_stay_not_built(self):
@@ -2455,7 +2461,7 @@ class TypesFrom061(unittest.TestCase):
             class Mixed(performance.Plugins):
                 def package_version(self, plugin_id, old=plugin):
                     return "0.6.0" if plugin_id == old else "0.6.1"
-            _, (doc, _), _, _ = performance.convert(pfm.write(self.insertion(t, raw)), "x.pfm", Waves(None, None, []), Mixed(), None, None)
+            _, (doc, _), _, _ = fx.convert(pfm.write(self.insertion(t, raw)), "x.pfm", Waves(None, None, []), Mixed())
             self.assertIsNone(self.node(doc))
 
     def test_law_ends(self):
@@ -2586,7 +2592,7 @@ class EarlyReflectionAndDynamicsFrom070(unittest.TestCase):
                     self.assertEqual(node["itemChoices"], [{"picker": "model", "value": type_, **item}])
                     self.assertEqual(node["assets"], [oscairn.model_asset(item_type, model, sha)])
                     self.assertIn(item, doc["dependencies"]["items"])
-                    self.assertEqual(sounds[0][0]["dependencies"]["items"], [item])
+                    self.assertEqual(effect_items(sounds[0][0]), [item])
             self.assertEqual(self.said(t), {})
 
     def test_before_070_they_stay_not_built(self):
@@ -2608,7 +2614,7 @@ class EarlyReflectionAndDynamicsFrom070(unittest.TestCase):
             class Mixed(performance.Plugins):
                 def package_version(self, plugin_id, old=plugin):
                     return "0.6.1" if plugin_id == old else "0.7.0"
-            _, (doc, _), _, _ = performance.convert(pfm.write(self.insertion(t, raw)), "x.pfm", Waves(None, None, []), Mixed(), None, None)
+            _, (doc, _), _, _ = fx.convert(pfm.write(self.insertion(t, raw)), "x.pfm", Waves(None, None, []), Mixed())
             self.assertIsNone(self.node(doc))
 
     def test_law_ends(self):
@@ -2755,7 +2761,7 @@ class FiltersAndWahsFrom070(unittest.TestCase):
                     self.assertEqual(node["itemChoices"], [{"picker": "model", "value": type_, **item}])
                     self.assertEqual(node["assets"], [oscairn.model_asset(self.ITEM, model, sha)])
                     self.assertIn(item, doc["dependencies"]["items"])
-                    self.assertEqual(sounds[0][0]["dependencies"]["items"], [item])
+                    self.assertEqual(effect_items(sounds[0][0]), [item])
             self.assertEqual(self.said(t), {})
 
     def test_before_070_they_stay_not_built(self):
@@ -2779,7 +2785,7 @@ class FiltersAndWahsFrom070(unittest.TestCase):
             def package_version(self, plugin_id):
                 return "0.6.1" if plugin_id == effects.EQ else "0.7.0"
         for t, (raw, *_) in self.CASES.items():
-            _, (doc, _), _, _ = performance.convert(pfm.write(self.insertion(t, raw)), "x.pfm", Waves(None, None, []), Mixed(), None, None)
+            _, (doc, _), _, _ = fx.convert(pfm.write(self.insertion(t, raw)), "x.pfm", Waves(None, None, []), Mixed())
             self.assertIsNone(self.node(doc))
 
     def test_law_ends(self):
@@ -2941,7 +2947,7 @@ class AmplifiersAndDistortionsFrom070(unittest.TestCase):
                     self.assertEqual(node["itemChoices"], [{"picker": "model", "value": type_, **item}])
                     self.assertEqual(node["assets"], [oscairn.model_asset(self.ITEM, model, sha)])
                     self.assertIn(item, doc["dependencies"]["items"])
-                    self.assertEqual(sounds[0][0]["dependencies"]["items"], [item])
+                    self.assertEqual(effect_items(sounds[0][0]), [item])
             self.assertEqual(self.said(t), {})
 
     def test_before_070_they_stay_not_built(self):
@@ -3000,7 +3006,7 @@ class AmplifiersAndDistortionsFrom070(unittest.TestCase):
             def package_version(self, plugin_id):
                 return "0.6.1" if plugin_id == effects.AMP_CHAIN_PLUGIN else "0.7.0"
         for t, (raw, *_) in self.CASES.items():
-            _, (doc, _), _, _ = performance.convert(pfm.write(self.insertion(t, raw)), "x.pfm", Waves(None, None, []), Mixed(), None, None)
+            _, (doc, _), _, _ = fx.convert(pfm.write(self.insertion(t, raw)), "x.pfm", Waves(None, None, []), Mixed())
             self.assertIsNone(self.node(doc))
 
     def test_law_ends(self):
@@ -3164,7 +3170,7 @@ class RingModulatorsAndSpiralsFrom070(unittest.TestCase):
                     self.assertEqual(node["itemChoices"], [{"picker": picker, "value": type_, **item}])
                     self.assertEqual(node["assets"], [oscairn.model_asset(item_type, model, sha)])
                     self.assertIn(item, doc["dependencies"]["items"])
-                    self.assertEqual(sounds[0][0]["dependencies"]["items"], [item])
+                    self.assertEqual(effect_items(sounds[0][0]), [item])
             self.assertEqual(self.said(t), {})
 
     def test_before_070_they_stay_not_built(self):
@@ -3187,7 +3193,7 @@ class RingModulatorsAndSpiralsFrom070(unittest.TestCase):
             class Mixed(performance.Plugins):
                 def package_version(self, plugin_id, old=plugin):
                     return "0.6.1" if plugin_id == old else "0.7.0"
-            _, (doc, _), _, _ = performance.convert(pfm.write(self.insertion(t, raw)), "x.pfm", Waves(None, None, []), Mixed(), None, None)
+            _, (doc, _), _, _ = fx.convert(pfm.write(self.insertion(t, raw)), "x.pfm", Waves(None, None, []), Mixed())
             self.assertIsNone(self.node(doc))
 
     def test_law_ends(self):
@@ -3335,7 +3341,7 @@ class BeatRepeatsSliceAndVinylBreakFrom070(unittest.TestCase):
                     self.assertEqual(node["itemChoices"], [{"picker": picker, "value": type_, **item}])
                     self.assertEqual(node["assets"], [oscairn.model_asset(item_type, model, sha)])
                     self.assertIn(item, doc["dependencies"]["items"])
-                    self.assertEqual(sounds[0][0]["dependencies"]["items"], [item])
+                    self.assertEqual(effect_items(sounds[0][0]), [item])
             self.assertEqual(list(self.said(t)), [f"Insertion-A Parameter {n}" for n in self.SAID[t]])
 
     def test_before_070_they_stay_not_built(self):
@@ -3358,7 +3364,7 @@ class BeatRepeatsSliceAndVinylBreakFrom070(unittest.TestCase):
             class Mixed(performance.Plugins):
                 def package_version(self, plugin_id, old=plugin):
                     return "0.6.1" if plugin_id == old else "0.7.0"
-            _, (doc, _), _, _ = performance.convert(pfm.write(self.insertion(t, raw)), "x.pfm", Waves(None, None, []), Mixed(), None, None)
+            _, (doc, _), _, _ = fx.convert(pfm.write(self.insertion(t, raw)), "x.pfm", Waves(None, None, []), Mixed())
             self.assertIsNone(self.node(doc))
 
     def test_every_length_is_the_printed_part_of_a_beat(self):
@@ -3506,7 +3512,7 @@ class DamperResonanceAndSpxHallFeedback(unittest.TestCase):
         self.assertEqual(effects.decode_mode_model_body(effects.decode_oscs_body(state)), (7, self.MODEL, self.SHA))
         item = {"type": "org.oscairn.effects.reverb-model", "id": self.MODEL, "sha256": self.SHA}
         self.assertEqual(node["itemChoices"], [{"picker": "model", "value": 7, **item}])
-        self.assertEqual(sounds[0][0]["dependencies"]["items"], [item])
+        self.assertEqual(effect_items(sounds[0][0]), [item])
 
     def test_the_pedal_adds_to_the_stored_control_up_to_127(self):
         for stored in (0, 40, 68, 127):
