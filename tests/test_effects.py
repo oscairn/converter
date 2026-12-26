@@ -3,7 +3,7 @@ import os
 import tempfile
 import unittest
 
-from perfconv import controls, effects, levels, oscairn, performance, pfm, published
+from perfconv import controls, effects, fm2, levels, oscairn, pcm, performance, pfm, published, va
 from perfconv.waves import Waves
 from tests import fixtures as fx
 
@@ -1078,6 +1078,38 @@ class VcmRotary(unittest.TestCase):
         _, doc, _ = self.convert(perf)
         by_key = {n["key"]: n for n in doc["nodes"]}
         self.assertEqual([by_key[k]["plugin"]["id"] for k in doc["parts"][0]["chain"][1:]], [effects.ROTARY, effects.EQ])
+
+    def test_its_boxes_reach_it_from_every_engine(self):
+        # Speed Control (Speed and Stop), Horn Level and Drive: the same targets whichever engine plays Part 1, none in its sound
+        with tempfile.TemporaryDirectory() as tmp:
+            waves = Waves(preset=fx.write_waves(tmp, 6))
+            for engine, plugin_id in ((0, pcm.PLUGIN_ID), (2, fm2.PLUGIN_ID), (3, va.PLUGIN_ID)):
+                with self.subTest(plugin_id):
+                    perf = self.perf(box_ratio=None)
+                    p = perf["parts"][0] = fx.part(engine)
+                    if engine == 0:
+                        fx.set_values(p, ("elements", 0, "osc"), "el.osc", _={"Wave Number": 6})
+                    fx.set_values(p, ("p1",), "part.p1", _={"Insertion FX B Switch": 1})
+                    for k, (src, dst, ratio) in enumerate(((1, 379, 60), (controls.KNOB_FIRST, 385, -64), (controls.KNOB_FIRST + 1, 377, 64))):
+                        fx.set_values(p, ("ctrlbox", k), "part.ctrlbox", _={
+                            "Controller Set Switch": 1, "Controller Set Source": src, "Controller Set Destination": dst,
+                            "Controller Set Polarity": 0, "Controller Set Ratio": 128 + ratio})
+                    sounds = []
+                    cover = lambda text, store=None: sounds.append(text) or []  # noqa: E731
+                    rep, (doc, _), _, _ = fx.convert(pfm.write(perf), "x.pfm", waves, performance.Plugins(), pcm_packs=fx.FakePacks(),
+                                                     va_coverage=cover, pcm_coverage=cover, fm2_coverage=cover)
+                    chain = doc["parts"][0]["chain"]
+                    ids = {n["key"]: n["plugin"]["id"] for n in doc["nodes"]}
+                    self.assertEqual((ids[chain[0]], ids[chain[-1]]), (plugin_id, effects.ROTARY))
+                    targets = {c["name"]: c["targets"] for c in doc["controls"]}
+                    self.assertEqual({name: [(t["node"], t["param"], t["relative"]) for t in ts] for name, ts in targets.items()},
+                                     {"Mod Wheel": [(chain[-1], 24, False), (chain[-1], 25, False)],
+                                      "Assign 1": [(chain[-1], 3, False)], "Assign 2": [(chain[-1], 21, False)]})
+                    speed, stop = (t["curve"]["points"] for t in targets["Mod Wheel"])
+                    self.assertEqual((speed, stop), ([float(v >= 91) for v in range(128)], [float(46 <= v < 91) for v in range(128)]))
+                    self.assertEqual(self.items(rep, "part.ctrlbox[1]"), [])
+                    self.assertTrue(sounds)
+                    self.assertNotRegex(sounds[0], r"box1_dst|Box1ControllerSetSwitch")
 
     def test_the_wheel_at_plus_63_splits_into_thirds_as_measured(self):
         # measured (oscairn/effects data/measurements/vcm-rotary): stored Slow, +63: Slow at 39, Stop at 47 and 79, Fast at 87
