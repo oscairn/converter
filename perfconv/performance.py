@@ -4,7 +4,7 @@ import os
 import re
 import sys
 
-from . import arp, awm2, controls, effects, fm2, fmx, levels, organ, oscairn, pcm, pfm, scenes, va
+from . import arp, awm2, controls, effects, fm2, fmx, levels, lfo, organ, oscairn, pcm, pfm, scenes, va
 from .report import APPROXIMATED, Block, DROPPED, TODO, Report, add
 
 def ranges(lo, hi):
@@ -219,7 +219,9 @@ def convert(data, source, waves, plugins, arps=None, with_effects=True, arp_only
         if glide:
             time = pfm.decode(p["p3"], "part.p3")["Portamento Time"]
             p = {**p, "p3": pfm.encode({"Portamento Time": min(127, max(0, time + glide))}, "part.p3", p["p3"])}
-        pb = {k: Block(sec, "part." + k, p[k]) for k in ("p1", "p2", "p3", "lfo", "zone", "keyctrl", "arp")}
+        lfo_slots = lfo.slots(p) if with_effects else {}  # the Part LFO's on the insertions: the host's, so the engine does not get them
+        sound = lfo.engine_part(p, lfo_slots)
+        pb = {k: Block(sec, "part." + k, sound[k]) for k in ("p1", "p2", "p3", "lfo", "zone", "keyctrl", "arp")}
         p1, p2, p3 = pb["p1"], pb["p2"], pb["p3"]
         keyboard = bool(p1["Keyboard Control Switch"])  # off: the part takes no notes from the keyboard
         if not p1["Part Switch"]:
@@ -229,7 +231,7 @@ def convert(data, source, waves, plugins, arps=None, with_effects=True, arp_only
             continue
         mute = bool(p1["Mute Switch"])
         if p["engine"] == 0 and not p1["Extended Element Switch"]:  # Off: an AWM2 Part's elements past 8 do not sound (measured)
-            p = {**p, "elements": p["elements"][:8]}
+            p, sound = ({**x, "elements": x["elements"][:8]} for x in (p, sound))
         # for a mono AWM2 Part only (Data List); measured: 0-7 play the same, mono or poly, with portamento and on XA Legato elements
         p3.skip("Legato Slope")
         receive = {c: "none" for k, classes in RECEIVE.items() if not p1[k] for c in classes}
@@ -300,13 +302,14 @@ def convert(data, source, waves, plugins, arps=None, with_effects=True, arp_only
         else:
             rotary_entry, rotary_why = None, None
         fx_params = effects.box_params(p, p1, vcm=bool(rotary_entry), rotary_ab=rotary_ab, type_models=type_models,
-                                       also=grid[1:2] if grid_part == index else ()) if with_effects else {}
+                                       also=(*(grid[1:2] if grid_part == index else ()), *lfo_slots.values())) if with_effects else {}
         if with_effects:
             fx_params.update(effects.rotary_box_params(fx, index, rotary_why))
         # boxes on the sends; None: the effect is switched off
         send_map = {dst: (kind, bool(fx[kind][1]) if fx[kind] else None) for dst, kind in ((50, "reverb"), (51, "variation")) if fx}
         # the Part's offsets with the Performance's, which a scene replaces
         own_offsets = {k: p2.peek(k) - 64 + offsets.get(k, 0) for keys in pcm.SCENE_OFFSETS.values() for k in keys}
+        lfos = lfo.convert(sec, p, p1, tempo, lfo_slots, fx_params) if lfo_slots else []
         pcm_sound = unplayable = pcm_version = organ_found = None
         if p["engine"] == 0 and drawbar_organ:
             organ_found, why = organ.recognise(p, _raw_boxes(p, p2))
@@ -314,7 +317,7 @@ def convert(data, source, waves, plugins, arps=None, with_effects=True, arp_only
                 sec["organ_not_mapped"] = why
         if organ_found is None and p["engine"] in (0, 1):
             pcm_version = plugins.version(pcm.PLUGIN_ID)
-            pcm_sound, blocked, unplayable = pcm.choose(p, waves, offsets, portamento_master, pcm_coverage, pcm_packs, key_assign,
+            pcm_sound, blocked, unplayable = pcm.choose(sound, waves, offsets, portamento_master, pcm_coverage, pcm_packs, key_assign,
                                                         version=pcm_version)
             sec["pcm_blocked"] = blocked  # empty: fully covered
             if pcm_sound:  # what it packs, for the summary
@@ -330,13 +333,13 @@ def convert(data, source, waves, plugins, arps=None, with_effects=True, arp_only
                 written = [d for d, v in fx_params.items() if not isinstance(v, str) or isinstance(v, effects.Off)]
                 sec["pcm_host_missing"] = sorted({pcm.host_name(d) for _, d in pcm.host_missing(p, [*written, *send_map])})
         if p["engine"] == 2:
-            taken = fm2.engine_boxes(p)  # the boxes in the sound; their parameter sources are the plugin's parameters
+            taken = fm2.engine_boxes(sound)  # the boxes in the sound; their parameter sources are the plugin's parameters
             values = fm2.convert(p["fmx"], pb, sec, portamento_master, offsets, perf_shift, taken, key_assign,
                                  version=plugins.version(fm2.PLUGIN_ID))
             report_key_assign(sec, p1, key_assign)
             fm2_text = fm2.sound_text(values)
             fm2.report_gaps(sec, fm2_coverage(fm2_text), taken)
-            boxes = controls.Part(sec, p["ctrlbox"], p2, level_of, fx_params=fx_params, sends=send_map,
+            boxes = controls.Part(sec, p["ctrlbox"], p2, level_of, fx_params=fx_params, sends=send_map, lfos=lfos,
                                   handled={(b["Controller Set Source"], b["Controller Set Destination"]) for _, b in taken})
             for _, b in taken:
                 if fm2.source_param(b["Controller Set Source"]) is not None:
@@ -345,7 +348,7 @@ def convert(data, source, waves, plugins, arps=None, with_effects=True, arp_only
             node_assets += fm2.model_assets(plugins.version(fm2.PLUGIN_ID))
             plugin_id = fm2.PLUGIN_ID
         elif p["engine"] == 3:
-            va_text, blocked, vals = va.choose(p["anx"], p, portamento_master, va_coverage, {k: offsets[k] for k in fmx.COMMON_OFFSETS.values()},
+            va_text, blocked, vals = va.choose(p["anx"], sound, portamento_master, va_coverage, {k: offsets[k] for k in fmx.COMMON_OFFSETS.values()},
                                                key_assign)
             report_key_assign(sec, p1, key_assign)
             sec["va_blocked"] = blocked  # empty: fully covered
@@ -355,8 +358,8 @@ def convert(data, source, waves, plugins, arps=None, with_effects=True, arp_only
             for _, block, key in vals.values():
                 if block.startswith("part.") and block != "part.ctrlbox":
                     pb[block.removeprefix("part.")].skip(key)
-            taken = va.engine_boxes(p)  # the engine's boxes: their parameter sources are its own parameters
-            boxes = controls.Part(sec, p["ctrlbox"], p2, level_of, fx_params=fx_params, sends=send_map,
+            taken = va.engine_boxes(sound)  # the engine's boxes: their parameter sources are its own parameters
+            boxes = controls.Part(sec, p["ctrlbox"], p2, level_of, fx_params=fx_params, sends=send_map, lfos=lfos,
                                   handled={(src, dst) for _, src, dst in taken})
             for _, src, _ in taken:
                 if va.source_param(src) is not None:
@@ -373,8 +376,14 @@ def convert(data, source, waves, plugins, arps=None, with_effects=True, arp_only
             plugin_id = va.PLUGIN_ID
         elif organ_found is not None:
             raw_boxes = _raw_boxes(p, p2)  # element level boxes are held at their sources' positions (organ.values)
-            boxes = controls.Part(sec, p["ctrlbox"], p2, level_of, fx_params=fx_params, sends=send_map,
+            boxes = controls.Part(sec, p["ctrlbox"], p2, level_of, fx_params=fx_params, sends=send_map, lfos=lfos,
                                   handled={(b[0], awm2.ELEMENT_LEVEL) for b in raw_boxes if b})
+            if lfos:  # the organ has no Part LFO: what is left of it is the slots that are not the insertions'
+                for k in pb["lfo"].values:
+                    if not k.startswith(("LFO Destination", "LFO Depth")) or int(k[-1]) in lfo_slots:
+                        pb["lfo"].skip(k)
+                for k in ("LFO Tempo Sync", "LFO Loop Switch"):
+                    p1.skip(k)
             ns = oscairn.NodeState(organ.PLUGIN_ID, organ.state(organ.values(sec, p, organ_found, raw_boxes)),
                                    pool=plugins.pooled(organ.PLUGIN_ID), name=pname)
             plugin_id = organ.PLUGIN_ID
@@ -397,8 +406,8 @@ def convert(data, source, waves, plugins, arps=None, with_effects=True, arp_only
                     p2.skip(k)
                 elif p2[k] - 64 + offsets.get(k, 0):
                     add(sec, APPROXIMATED, "part.p2", k, "with the Performance's: added in steps of one, not measured", p2.peek(k) - 64 + offsets.get(k, 0))
-            taken = pcm.engine_boxes(p, pcm_version)  # the boxes in the sound; their parameter sources are the plugin's parameters
-            boxes = controls.Part(sec, p["ctrlbox"], p2, level_of, fx_params=fx_params, sends=send_map,
+            taken = pcm.engine_boxes(sound, pcm_version)  # the boxes in the sound; their parameter sources are the plugin's parameters
+            boxes = controls.Part(sec, p["ctrlbox"], p2, level_of, fx_params=fx_params, sends=send_map, lfos=lfos,
                                   handled={(src, dst) for _, src, dst in taken})
             for _, src, _ in taken:
                 if va.source_param(src) is not None:
@@ -420,6 +429,16 @@ def convert(data, source, waves, plugins, arps=None, with_effects=True, arp_only
         def unique(base, among=nodes):
             return _unique(base, among)
         snodes, sstates = [], {}
+        fx_nodes = {}  # effect, or LFO, name -> its node (in the Performance, in the Sound)
+        for s in boxes.lfos:  # first in the chain, where they hear the part's notes
+            lkey, lskey = f"node-{len(nodes) + 1}", f"node-{len(snodes) + 1}"
+            nodes.append(lfo.node(lkey, unique(f"{pname} LFO")))
+            snodes.append(lfo.node(lskey, unique(f"{pname} LFO", snodes)))
+            states[lkey] = sstates[lskey] = oscairn.ParameterState(lfo.PLUGIN_ID, boxes.effect_state(
+                s.label, "".join(f"{k}={v!r}\n" for k, v in s.state.items())))
+            chain.append(lkey)
+            fx_nodes[s.label] = (lkey, lskey)
+        akey = None
         arp_part = arps is not None and arp.has_arpeggio(pb["arp"])
         if arp_part and arp_only_when_on and not arp.can_sound(pb["p1"].peek("Part Arp Switch"), perf_arp["master"], c["scenes"]):
             arp_part = False
@@ -449,9 +468,9 @@ def convert(data, source, waves, plugins, arps=None, with_effects=True, arp_only
                                       note_effect=True, assets=refs, role="arpeggiator"))
             states[akey] = ans
             chain.append(akey)
-            snodes.append(oscairn.node("node-1", f"{pname} Arp", arp.PLUGIN_ID, plugins.version(arp.PLUGIN_ID), plugins.hint(arp.PLUGIN_ID),
+            snodes.append(oscairn.node(f"node-{len(snodes) + 1}", f"{pname} Arp", arp.PLUGIN_ID, plugins.version(arp.PLUGIN_ID), plugins.hint(arp.PLUGIN_ID),
                                        note_effect=True, assets=refs, role="arpeggiator"))
-            sstates["node-1"] = ans
+            sstates[snodes[-1]["key"]] = ans
             if not plugin_id:
                 sec["target"] += " with the arpeggiator"
         if plugin_id:
@@ -471,7 +490,6 @@ def convert(data, source, waves, plugins, arps=None, with_effects=True, arp_only
             snodes.append(oscairn.node(skey, pname, plugin_id, plugins.version(plugin_id), plugins.hint(plugin_id),
                                        assets=node_assets, outputs=plugins.outputs.get(plugin_id)))
             sstates[skey] = ns
-            fx_nodes = {}
             sends = boxes.sends(sends, send_raw)  # before the controls: their send targets are based on these
             if with_effects:
                 for label, text, ename in effects.part(sec, p, pb, rotary_entry, rotary_ab=rotary_ab, mode_models=mode_models,
@@ -527,7 +545,7 @@ def convert(data, source, waves, plugins, arps=None, with_effects=True, arp_only
                          else (key, fm2.SCENE_OFFSETS, {}) if plugin_id == fm2.PLUGIN_ID
                          else None)
         scene_parts.append({"id": part_id, "sec": sec, "scenes": p["scenes"], "offset": boxes.volume - p2.peek("Volume"),
-                            "arp": chain[0] if arp_part else None, "arp_switch": p1.peek("Part Arp Switch"),
+                            "arp": akey, "arp_switch": p1.peek("Part Arp Switch"),
                             "shares": shares, "own": own_offsets, "scene_offsets": scene_offsets,
                             "keyboard": keyboard,
                             "zones": functools.partial(_scene_zones, velocities, bool(arp_part and plugin_id),

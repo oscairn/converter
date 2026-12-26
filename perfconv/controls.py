@@ -38,7 +38,8 @@ target on it adds an offset, and the sum is clamped. What a converted Performanc
   as an absolute target whose 128-point table is the parameter's value or the send's level at each source value: the reference adds
   whole raw steps, the number of the parameter's values x ratio / 64 at the top (effects.boxes_offsets), and the type's own law then
   gives the plugin's value. Several boxes from one source are one table; from several sources they are relative targets
-  that add, the same sum where the type's law is straight and reported where it is not. A box on a switch is a relative target too
+  that add, the same sum where the type's law is straight and reported where it is not. The Part LFO's slots on those parameters are
+  boxes of a control that an LFO node moves (lfo.py), always relative targets. A box on a switch is a relative target too
   (docs/performance-format.md, "Controller boxes": start 0.5 and end 0.5 + ratio / 64 unipolar, 0.5 -+ ratio / 128 bipolar, the
   stored value as the base);
 - the Ribbon Grid (Ribbon Grid Mode 5 step or 3 step): the ribbon in equal zones, each setting the grid's destination to its Step Value,
@@ -198,6 +199,12 @@ def table_target(kind, base, values, **where):
     return target(kind, lo, hi, base=base, curve={"kind": "table", "points": [(v - lo) / (hi - lo) if hi > lo else 0.0 for v in values]}, **where)
 
 
+def _added(effect, param, base, moved):
+    """The relative target adding moved[v] (a fraction of the parameter's range) at the control's point v; None when it adds nothing."""
+    most = min(2.5, max(map(abs, moved)))  # what a relative target can add
+    return ("effect", effect, param, base, 0.5, 0.5 + most, [max(-1.0, min(1.0, d / most)) for d in moved]) if most else None
+
+
 def effect_targets(spec, boxes):
     """([(control, its target on the parameter: ("effect-table" or "effect", ...))], whether the sum of them is the reference's) for the
     boxes on one effect parameter. `spec`: effects.box_params' (one of its list)."""
@@ -207,9 +214,13 @@ def effect_targets(spec, boxes):
     def norm(v):
         return _clamp01((law(v) - lo) / (hi - lo))
     switch = span[1] - span[0] == 1 and (norm(span[0]), norm(span[1])) == (0.0, 1.0)
-    if len(groups) == 1 and param != DAMPER_PARAM and (len(boxes) > 1 or not switch):
+    an_lfo = len(groups) == 1 and isinstance(groups[0][0], dict) and "source" in groups[0][0]
+    if an_lfo or len(groups) == 1 and param != DAMPER_PARAM and (len(boxes) > 1 or not switch):
         moved = moved_by(span, boxes)
         at = {d: norm(min(span[1], max(span[0], stored + d))) for d in set(moved)}
+        if an_lfo:
+            t = _added(effect, param, norm(stored), [at[d] - norm(stored) for d in moved])
+            return [(groups[0][0], t)] if t else [], True
         return [(groups[0][0], ("effect-table", effect, param, norm(stored), [at[d] for d in moved]))], True
     if len(boxes) == 1:  # relative: a switch turns at the same point, and a box and the sustain pedal (on Damper Resonance) add
         control, _, ratio, bipolar, _, points, _ = boxes[0]
@@ -218,10 +229,8 @@ def effect_targets(spec, boxes):
     straight = all(abs(norm(v) - first - reach * (v - span[0]) / size) < 0.002 for v in range(span[0], span[1] + 1, max(1, size // 64)))
     out = []
     for control, own in groups:
-        moved = [d * reach / size for d in moved_by(span, own)]
-        most = min(2.5, max(map(abs, moved)))  # what a relative target can add
-        if most:
-            out.append((control, ("effect", effect, param, norm(stored), 0.5, 0.5 + most, [max(-1.0, min(1.0, d / most)) for d in moved])))
+        if t := _added(effect, param, norm(stored), [d * reach / size for d in moved_by(span, own)]):
+            out.append((control, t))
     return out, straight
 
 
@@ -287,9 +296,10 @@ def rest_state(rests, effect, text, patch=None):
 class Part:
     """One Part's boxes. `level_of(volume)`: the part's level at a Part Volume."""
 
-    def __init__(self, section, boxes, p2, level_of, handled=(), fx_params=None, sends=None):
+    def __init__(self, section, boxes, p2, level_of, handled=(), fx_params=None, sends=None, lfos=()):
         """`handled`: the (source, destination) pairs whose boxes the engine takes itself. `fx_params`: effects.box_params, the
         insertion parameters' destinations, whose boxes become targets on that effect's node (or are dropped with its reason).
+        `lfos`: lfo.convert's Sources, a control each; `self.lfos` keeps those that move something.
         `sends`: {50 or 51: (bus kind, whether its effect is built, None when it is switched off)} for the Part Reverb and
         Variation Send, whose boxes become send targets on the part's own control (the bus is named by its kind until the
         buses exist)."""
@@ -308,9 +318,13 @@ class Part:
         # destination): its wheel assignment then passes CC 1 on to the engine
         self.wheel_engine = False
         self.pedal = False  # the sustain pedal also moves an effect (pedal_target)
-        from . import pcm  # here: pcm imports awm2, which imports this module
+        from . import lfo, pcm  # here: pcm imports awm2, which imports this module
         self.level = level_of(self.volume)  # with the boxes at rest
         volume_boxes = []
+        for s in lfos:  # a slot is a box whose curve is the wave, resting at nothing; its ratio / 64 of the values at the top is depth / 128
+            c = self.controls[s.label] = {"name": s.name, "value": s.value, "targets": [], "source": s.label}
+            for dst, depth in s.slots:
+                fx_boxes.setdefault(dst, []).append((c, 0.0, depth / 2, False, lambda x: 0.0, s.points, "part.lfo"))
         for k, raw in enumerate(boxes):
             b = Block(section, "part.ctrlbox", raw, f"part.ctrlbox[{k + 1}]")
             if not b["Controller Set Switch"]:
@@ -326,7 +340,8 @@ class Part:
             if (src, dst) in handled:  # the engine takes this box itself
                 self.wheel_engine |= src == MOD_WHEEL
                 add(section, CONVERTED, b.label, "box")
-                continue
+                if dst != lfo.SPEED_BOX or dst not in fx_params:  # the LFO nodes' speed is the box's too
+                    continue
             if ratio == 0:  # moves nothing (each law above is times the ratio)
                 add(section, CONVERTED, b.label, "box")
                 continue
@@ -421,6 +436,14 @@ class Part:
             if len(groups) > 1:
                 add(section, APPROXIMATED, on[-1][-1], "Controller Set Destination", "several controllers move the send: Oscairn adds their "
                     "levels, the reference their values", dst)
+        waved = {t[1:3] for s in lfos for t in self.controls[s.label]["targets"]}
+        for c in self.controls.values():  # another Parameter's box on a plugin parameter an LFO moves adds to it: relative, as the LFO's
+            c["targets"] = [t for t in (_added(*t[1:4], [v - t[3] for v in t[4]]) if t[0] == "effect-table" and t[1:3] in waved else t
+                                        for t in c["targets"]) if t]
+        self.lfos = [s for s in lfos if self.controls[s.label]["targets"]]
+        for s in lfos:
+            if s not in self.lfos:  # too shallow for one step
+                del self.controls[s.label]
         self._volume(volume_boxes)
 
     def sends(self, sends, raw):
@@ -578,7 +601,7 @@ class Part:
     def documents(self, node, part_id, first_id, effects=None):
         """(Performance controls, Performance assignments, Sound controls, Sound assignments,
         {source: Performance control ID}). `node`: (Performance node key, Sound node key);
-        `effects`: {effect name: (Performance node key, Sound node key)}."""
+        `effects`: {effect name, or an LFO's: (Performance node key, Sound node key)}."""
         pcs, pas, scs, sas, ids = [], [], [], [], {}
         for i, (src, c) in enumerate(self.controls.items()):
             pid, sid = first_id + i, i + 1
@@ -604,8 +627,9 @@ class Part:
                 else:
                     _, base, lo, hi, curve = t
                     pt.append(summed_target("partLevel", base, lo, hi, curve=curve, part=part_id))
-            pcs.append({"id": pid, "part": part_id, "name": c["name"], "value": c["value"], "targets": pt})
-            scs.append({"id": sid, "part": 0, "name": c["name"], "value": c["value"], "targets": st})
+            pc, sc = ({"source": {"node": k, "lane": 0}} if "source" in c else {} for k in (effects or {}).get(c.get("source"), (None, None)))
+            pcs.append({"id": pid, "part": part_id, "name": c["name"], "value": c["value"], **pc, "targets": pt})
+            scs.append({"id": sid, "part": 0, "name": c["name"], "value": c["value"], **sc, "targets": st})
         for physical, src in self.assignments:
             passes = {"passes": True} if (physical == "wheel:2" and self.wheel_engine) or (physical == SUSTAIN_PEDAL and self.pedal) else {}
             pas.append({"control": physical, "kind": "control", "id": ids[src], "part": part_id, **passes})

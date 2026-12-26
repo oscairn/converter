@@ -2983,7 +2983,7 @@ class Off(str):
 
 def box_params(p, p1, vcm=False, rotary_ab=False, type_models=(), also=()):
     """{controller box destination 1-48 (Insertion A and B Parameter 1-24): _type_boxes' value}; only the destinations the Part's
-    active boxes have, and `also` (the Ribbon Grid's)."""
+    active boxes have, and `also` (the Ribbon Grid's and lfo.slots')."""
     boxed = {b["Controller Set Destination"] for b in (pfm.decode(raw, "part.ctrlbox") for raw in p["ctrlbox"])
              if b["Controller Set Switch"]} | set(also)
     out = {}
