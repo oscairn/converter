@@ -8,9 +8,10 @@ import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 
-from perfconv import cli, performance, pfm, published, report, va
+from perfconv import cli, effects, performance, pfm, published, report, va
 from perfconv.waves import Waves
 from tests import fixtures as fx
+from tests.test_effects import ins
 
 COVERED = lambda text: []  # noqa: E731
 SEEN = []
@@ -305,6 +306,24 @@ class Controls(unittest.TestCase):
         self.assertEqual(rep.parts[0]["target"], "Oscairn VA")
         self.assertNotIn("Box1ControllerSetSwitch", seen[0])  # the engine does not see the box: Oscairn's part level holds it
         self.assertEqual([t["kind"] for c in doc["controls"] for t in c["targets"]], ["partLevel"])
+
+
+    def test_a_box_on_a_host_destination_is_the_hosts(self):
+        # as on the Sampler and FM: the mod wheel on Insertion A Parameter 16 (Rotary Speaker 1's Speed Control) and on the Reverb Send
+        wheel = {"Controller_Set_Source": 1, "Controller_Set_Ratio": 128 + 64}
+        p = analog({1: {**wheel, "Controller_Set_Destination": 16}, 2: {**wheel, "Controller_Set_Destination": 50}, 3: {**self.BOX}}, Voltage_Drift=0)
+        ins(p, 0, effects.ROTARY_SPEAKER_1, **{"3": 93, "4": 96, "11": 20, "16": 0})
+        self.assertEqual(va.engine_boxes(p), [(3, 8, 143)])
+        rep, ns, doc = convert(p)
+        nodes = {n["plugin"]["id"]: n["key"] for n in doc["nodes"]}
+        (c,) = [c for c in doc["controls"] if c["name"] == "Mod Wheel"]
+        self.assertIn(("parameter", nodes[effects.TREMOLO_ROTARY], 256), [(t["kind"], t.get("node"), t.get("param")) for t in c["targets"]])
+        (send,) = [t for t in c["targets"] if t["kind"] == "sendLevel"]
+        self.assertEqual(send["part"], 1)
+        self.assertIn({"control": "wheel:2", "kind": "control", "id": c["id"], "part": 1}, doc["assignments"])
+        v = patch_of(ns.state)
+        self.assertEqual([v.get(f"Box{n}ControllerSetSwitch", "0") for n in (1, 2, 3)], ["0", "0", "1"])
+        self.assertFalse([i for i in rep.parts[0]["items"] if i["block"] in ("part.ctrlbox[1]", "part.ctrlbox[2]")])
 
 
 class Switch(unittest.TestCase):

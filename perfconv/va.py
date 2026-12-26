@@ -54,8 +54,6 @@ SCENE_OFFSETS = {
             "AEG Release Time": (85, None, 1, -64, 63)},
 }
 POLYPHONY = 16  # the shell's own limit, 1-64
-# Box destinations that are not the engine's (controls.py): Part Volume, the Part's level, and the VCM Rotary's parameters.
-NOT_ENGINE = {pcm.PART_VOLUME} | pcm.VCM_ROTARY
 
 with open(os.path.join(os.path.dirname(__file__), "va_params.json")) as _f:
     TABLE = json.load(_f)
@@ -69,7 +67,7 @@ _AT = re.compile(r" Switch @(\d+)")  # the converter's name for an oscillator's 
 
 def values(a, p, portamento_master, offsets=None, key_assign="source"):
     """{engine parameter name: (value, block, key)} for every parameter of the engine the Part's blocks hold
-    (`a`: its AN-X engine data, `p`: the part record); the boxes on NOT_ENGINE destinations are switched off, as
+    (`a`: its AN-X engine data, `p`: the part record); the boxes on the host's destinations (pcm.HOST) are switched off, as
     controls.Part takes them. `offsets`: {Part offset key: the Performance's offset, value - 64}, folded into the Part's own offset
     unit for unit and clamped to the parameter's range, as the engine expects (it has them as Part parameters)."""
     out = {"Portamento Master Switch": (portamento_master, "common.c1", "Portamento Switch")}
@@ -91,7 +89,7 @@ def values(a, p, portamento_master, offsets=None, key_assign="source"):
     take("", p["zone"], "part.zone")
     for n, raw in enumerate(p["ctrlbox"][:16], 1):
         take(f"Box{n} ", raw, "part.ctrlbox")
-        if out[f"Box{n} Controller Set Destination"][0] in NOT_ENGINE:
+        if out[f"Box{n} Controller Set Destination"][0] in pcm.HOST:
             out[f"Box{n} Controller Set Switch"] = (0, "part.ctrlbox", "Controller Set Switch")
     if key_assign == "single":  # 0 single, 1 multi, as in the source
         out["Part Key Assign Mode"] = (0, "part.p1", "Key Assign Mode")
@@ -168,13 +166,13 @@ def snapshot(text, name, ribbon=0.0, version="0.11.6"):
 
 
 def engine_boxes(p):
-    """[(box number, source, destination)] for the Part's active boxes: every one but those on NOT_ENGINE destinations is
+    """[(box number, source, destination)] for the Part's active boxes: every one but those on the host's destinations (pcm.HOST) is
     the engine's, whatever its source (the knobs, the ribbon and the switches are plugin parameters; the mod wheel, breath, foot
     controller 1, pitch bend and aftertouch reach it as MIDI). Whether it covers them is its own report."""
     out = []
     for k, raw in enumerate(p["ctrlbox"]):
         b = pfm.decode(raw, "part.ctrlbox")
-        if b["Controller Set Switch"] and b["Controller Set Destination"] not in NOT_ENGINE:
+        if b["Controller Set Switch"] and b["Controller Set Destination"] not in pcm.HOST:
             out.append((k + 1, b["Controller Set Source"], b["Controller Set Destination"]))
     return out
 
