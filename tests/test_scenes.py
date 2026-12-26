@@ -2,7 +2,7 @@ import os
 import tempfile
 import unittest
 
-from perfconv import arp, effects, levels, performance, pfm
+from perfconv import arp, effects, fm2, levels, performance, pfm, va
 from perfconv.waves import Waves
 from tests import fixtures as fx
 from tests.test_arp import SIMPLE
@@ -28,8 +28,8 @@ class Scenes(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def convert(self, perf):
-        rep, (doc, _), _, _ = fx.convert(pfm.write(perf), "x.pfm", Waves(None, None, []), performance.Plugins(), arp.Library(self.fac, self.usr))
+    def convert(self, perf, plugins=None):
+        rep, (doc, _), _, _ = fx.convert(pfm.write(perf), "x.pfm", Waves(None, None, []), plugins or performance.Plugins(), arp.Library(self.fac, self.usr))
         return rep, doc
 
     def test_no_memorize_switch_no_scenes(self):
@@ -198,15 +198,36 @@ class Scenes(unittest.TestCase):
         rep, _ = self.convert(perf)
         self.assertFalse([i for i in rep.items if "Value Mode" in i["param"]])
 
-    def test_offsets_of_a_part_not_on_the_sampler_are_reported_when_they_differ(self):
+    def test_offsets_of_an_fm_part(self):
+        p = fx.part(2)
+        fx.set_values(p, ("p2",), "part.p2", _={"AEG Decay Time": 70})
+        fx.set_values(p, ("scenes", 0), "part.scene", _={"AEG Attack Time": 54, "AEG Release Time": 127, "Filter Cutoff Frequency": 80})
+        perf = fx.performance(p)
+        scene(perf, 0, s1={"Scene Mixing Memorize Switch": 1, "Scene AEG Memorize Switch": 1},
+              s2={"AEG Attack Time": 60, "AEG Release Time": 74, "Filter Resonance/Width": 69})
+        scene(perf, 1, s1={"Scene AEG Memorize Switch": 1})
+        rep, doc = self.convert(perf)
+        ids = {name: fm2.PARAMS[name][0] for name in ("cutoff_offset", "resonance_offset", "amp_eg_attack_offset", "amp_eg_decay_offset",
+                                                      "amp_eg_release_offset")}
+        self.assertEqual(list(ids.values()), [254, 255, 249, 250, 252])  # Oscairn FM's docs/parameters.md
+        def values(s):
+            return {v["param"]: v["value"] for v in doc["scenes"][s]["values"]}
+        # the Part's and the Performance's added, in place of the ones outside the scene; limited to the parameter's range
+        self.assertEqual(values(0), {254: 16, 255: 5, 249: -14, 250: 0, 252: 63})
+        self.assertEqual(values(1), {249: 0, 250: 0, 252: 0})  # memorizes the envelope only
+        self.assertEqual({v["node"] for v in doc["scenes"][0]["values"]}, {doc["parts"][0]["chain"][0]})
+        self.assertEqual([(i["status"], i["block"], i["param"]) for i in rep.parts[0]["items"] if i["block"].startswith("part.scene")],
+                         [("approximated", "part.scene[1]", "AEG Release Time")])
+
+    def test_offsets_of_an_engine_without_the_parameters_are_reported_when_they_differ(self):
         for own, scened, dropped in ((64, 64, 0), (80, 80, 0), (64, 80, 2)):
-            p = fx.part(2)
+            p = fx.part(3)
             keys = ("AEG Attack Time", "Filter Cutoff Frequency")
             fx.set_values(p, ("p2",), "part.p2", _=dict.fromkeys(keys, own))
             fx.set_values(p, ("scenes", 0), "part.scene", _=dict.fromkeys(keys, scened))
             perf = fx.performance(p)
             scene(perf, 0, s1={"Scene Mixing Memorize Switch": 1, "Scene AEG Memorize Switch": 1})
-            rep, doc = self.convert(perf)
+            rep, doc = self.convert(perf, performance.Plugins(versions={va.PLUGIN_ID: "0.18.1"}))
             self.assertEqual(doc["scenes"][0]["values"], [])
             self.assertEqual(len([i for i in rep.parts[0]["items"] if i["block"] == "part.scene[1]" and i["param"] in keys]), dropped, (own, scened))
 

@@ -52,7 +52,8 @@ plan measured (section 15), written again for this converter:
   3 v degrees. Not Oscairn Rotary's model of the same id, which has no EQ: at nine stock settings that mode is within
   0.1 dB of the reference and the model 0.2 to 9.9 dB off.
 * ROTARY SPEAKER 2 (06 30, from org.oscairn.effects 0.4.2): Oscairn Rotary (`org.oscairn.rotary`, state v4
-  `MDL1` model `org.oscairn.rotary.yamaha-rotary-speaker-2`): Speed Control (p1) 0 Slow / 1 Fast; Drive (p2)
+  `MDL1` model `org.oscairn.rotary.yamaha-rotary-speaker-2`): Speed Control (p1) 0 Slow / 1 Fast (a box turns it where it
+  turns Rotary Speaker 1's: measured at +64, +60, +127 and -60); Drive (p2)
   and Tone (p3) v / 100; Rotor/Horn Balance (p4) 0.8 square-law crossfade around 64 (horn (v / 64)^2 below,
   drum ((127 - v) / 63)^2 above); Output Level (p5, 40 log10 (v / 127) dB) plus Input Level (p7,
   (v - 64) * 0.5 dB) as Output; Mic L-R Angle (p6) 0/90/120/180 deg; Modulation Depth (p8) AM 0.7 + 0.3 v / 63
@@ -2980,11 +2981,11 @@ class Off(str):
     """A box's reason for an effect that is switched off: the box moves nothing on the reference either."""
 
 
-def box_params(p, p1, vcm=False, rotary_ab=False, type_models=()):
+def box_params(p, p1, vcm=False, rotary_ab=False, type_models=(), also=()):
     """{controller box destination 1-48 (Insertion A and B Parameter 1-24): _type_boxes' value}; only the destinations the Part's
-    active boxes have."""
+    active boxes have, and `also` (the Ribbon Grid's)."""
     boxed = {b["Controller Set Destination"] for b in (pfm.decode(raw, "part.ctrlbox") for raw in p["ctrlbox"])
-             if b["Controller Set Switch"]}
+             if b["Controller Set Switch"]} | set(also)
     out = {}
     for i, letter in enumerate("AB"):
         first, prefix = INS_PARAM_FIRST[i], f"Insertion-{letter}"
@@ -3013,10 +3014,10 @@ def _box_blocker(t, prefix, v, rotary_ab, type_models):
 SYSTEM_BOXES = ((151, "reverb", "Reverb", "Reverb"), (175, "variation", "Variation", "Variation"), (199, "mfx", "Master Effect", "Master Effect"))
 
 
-def system_box_params(c, c1, fx, rotary_ab=False, type_models=()):
-    """{common box destination 151-222: _type_boxes' value}, only the destinations the Performance's active boxes have. `fx`: `common`'s
+def system_box_params(c, c1, fx, rotary_ab=False, type_models=(), also=()):
+    """{common box destination 151-222: _type_boxes' value}, only the destinations the Performance's active boxes have and `also`. `fx`: `common`'s
     effects, or None without them."""
-    numbers = {b["Controller Set Destination"] for b in (pfm.decode(raw, "common.ctrlbox") for raw in c["ctrlbox"]) if b["Controller Set Switch"]}
+    numbers = {b["Controller Set Destination"] for b in (pfm.decode(raw, "common.ctrlbox") for raw in c["ctrlbox"]) if b["Controller Set Switch"]} | set(also)
     out = {}
     for first, key, prefix, label in SYSTEM_BOXES:
         ns = [d - first + 1 for d in numbers if first <= d < first + 24]

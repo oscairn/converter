@@ -40,7 +40,10 @@ target on it adds an offset, and the sum is clamped. What a converted Performanc
   gives the plugin's value. Several boxes from one source are one table; from several sources they are relative targets
   that add, the same sum where the type's law is straight and reported where it is not. A box on a switch is a relative target too
   (docs/performance-format.md, "Controller boxes": start 0.5 and end 0.5 + ratio / 64 unipolar, 0.5 -+ ratio / 128 bipolar, the
-  stored value as the base).
+  stored value as the base);
+- the Ribbon Grid (Ribbon Grid Mode 5 step or 3 step): the ribbon in equal zones, each setting the grid's destination to its Step Value,
+  as one absolute table target on it (grid_points). In Continuous mode the ribbon is the source of the boxes above and the grid's Part,
+  destination and values do nothing (Yamaha's Operation Manual, "Ribbon Settings").
 """
 import json
 import math
@@ -53,6 +56,9 @@ from .levels import pan
 from .report import APPROXIMATED, CONVERTED, DROPPED, Block, add
 
 PART_VOLUME = 55  # box destination
+RIBBON = 6  # box source
+GRID_COMMON = 16  # Ribbon Grid Control Part: the Performance
+GRID_ADDS = "a box moves it too: Oscairn adds the two (how the reference does is not measured)"
 # Sources a part control stands for: physical control, name, resting position (None: unknown).
 PHYSICAL = {1: ("wheel:2", "Mod Wheel", 0.0), 3: ("pedal:1", "Foot Controller 1", None),
             4: ("pedal:2", "Foot Controller 2", None), 5: ("footswitch:1", "Foot Switch", 0.0),
@@ -217,6 +223,33 @@ def effect_targets(spec, boxes):
         if most:
             out.append((control, ("effect", effect, param, norm(stored), 0.5, 0.5 + most, [max(-1.0, min(1.0, d / most)) for d in moved])))
     return out, straight
+
+
+def ribbon_grid(ctrl):
+    """(Control Part: 0-15, or GRID_COMMON, destination, its step values from the left) of the Ribbon Grid, or None when it moves nothing.
+    `ctrl`: the common.ctrl block's values."""
+    dst, count = ctrl["Ribbon Grid Control Destination"], {1: 5, 2: 3}.get(ctrl["Ribbon Grid Mode"])
+    return (ctrl["Ribbon Grid Control Part"], dst, [ctrl[f"Ribbon Grid Step Value {n}"] for n in range(1, count + 1)]) if count and dst else None
+
+
+def grid_points(steps, value):
+    """A table curve's 128 points over the ribbon: value(the step value) in each of its equal zones."""
+    return [value(steps[v * len(steps) // 128]) for v in range(128)]
+
+
+def grid_rest(steps, stored):
+    """The ribbon position whose step is the stored value (the middle one of them), or the middle: a Performance loads with the stored value."""
+    at = [(i + 0.5) / len(steps) for i, v in enumerate(steps) if v == stored]
+    return min(at, key=lambda x: abs(x - 0.5), default=0.5)
+
+
+def grid_effect(spec, steps):
+    """The ribbon grid's target on an effect parameter, as effect_targets gives them. `spec`: as there."""
+    effect, param, lo, hi, _, law, stored, span = spec
+
+    def norm(v):
+        return _clamp01((law(min(span[1], max(span[0], v))) - lo) / (hi - lo))
+    return "effect-table", effect, param, norm(stored), grid_points(steps, norm)
 
 
 def effect_target(t, node):
@@ -399,7 +432,7 @@ class Part:
         self.send_raw = raw
         if not self.send_kinds:
             return sends
-        for kind in self.send_kinds:
+        for kind in sorted(self.send_kinds):  # a set of strings: its own order changes with Python's hash seed
             self.send_base.setdefault(kind, 0.0)
         return [(k, self._send_level(k, self.send_rest.get(k, 0)) if k in self.send_kinds else g) for k, g in self.send_base.items()]
 
@@ -465,6 +498,57 @@ class Part:
             add(self.section, APPROXIMATED, "part.ctrlbox", "Damper Control", "a box moves it beside the sustain pedal: Oscairn adds the two "
                 "(how the reference does is not measured)")
         control["targets"].append(("effect", effect, DAMPER_PARAM, min(127, max(0, stored)) / 127, 0.5, 1.5, [0.0, 1.0]))
+
+    def ribbon_grid(self, dst, steps, fx_params, sends):
+        """The Ribbon Grid on this Part: its targets on the ribbon's control, or the reason `dst` has none. `fx_params` and `sends` as for
+        the boxes."""
+        spec, stored = fx_params.get(dst), None
+        if isinstance(spec, Off) or (dst in sends and sends[dst][1] is None):
+            return None  # the effect is switched off: nothing to move on the reference either
+        if isinstance(spec, str):
+            return spec
+        if dst in sends:
+            kind, built = sends[dst]
+            if not built:
+                return f"the {kind.capitalize()} type is not built yet, so it works once the effect exists"
+            stored = self.p2.peek(f"{kind.capitalize()} Send")
+            self.send_kinds.add(kind)
+            targets = [("send", kind, grid_points(steps, lambda v: v - stored))]
+        elif dst == PART_VOLUME:
+            stored = self.p2.peek("Volume")
+            base = self.level_of(stored)
+            added = grid_points(steps, lambda v: self.level_of(min(127, max(0, v))) - base)
+            lo, hi = min(added), max(added)
+            points = [(a - lo) / (hi - lo) if hi > lo else 0.0 for a in added]
+            targets = [("level", base, lo, hi, {"kind": "table", "points": points})]
+        elif not spec:
+            return "no Oscairn parameter takes this destination's step values yet"
+        elif spec[0] == "vcm-speed":  # Speed and Stop, as a box's
+            _, effect, stored = spec
+            targets = [("effect-table", effect, pid, float(stored == on), grid_points(steps, lambda v, on=on: float(v == on))) for pid, on in ((24, 2), (25, 1))]
+        elif spec[0] == "vcm-param":
+            from .effects import VCM_BOX_PARAMS, VCM_PARAM_SPAN
+            _, effect, n, raw = spec
+            pid, lo, hi, law = VCM_BOX_PARAMS[n]
+            stored = raw[n - 1]
+            targets = [grid_effect((effect, pid, lo, hi, False, law, stored, VCM_PARAM_SPAN[n]), steps)]
+        else:
+            stored = spec[0][6]
+            targets = [grid_effect(s, steps) for s in spec]
+
+        def moves(t):  # what a target is on
+            return t[:3] if t[0] == "effect-table" else ("effect-table", *t[1:3]) if t[0] == "effect" else t[:2] if t[0] == "send" else t[:1]
+        on = {moves(t) for t in targets}
+        if any(moves(t) in on for c in self.controls.values() for t in c["targets"]):
+            add(self.section, APPROXIMATED, "common.ctrl", "Ribbon Grid Control Destination", GRID_ADDS, dst)
+        if PHYSICAL[RIBBON][0] in self.controls:
+            add(self.section, APPROXIMATED, "common.ctrl", "Ribbon Grid Mode", "in a step mode the reference's ribbon leaves its controller boxes "
+                "alone; Oscairn's moves them too", len(steps))
+        control, _ = self._source(RIBBON, None)
+        if not control["targets"]:
+            control["value"] = grid_rest(steps, stored)
+        control["targets"] += targets
+        return None
 
     def _volume(self, boxes):
         """Part Volume boxes: a part level target each, adding the level the box adds on the
@@ -536,10 +620,12 @@ RETURNS = {358: ("variation", "Variation"), 359: ("reverb", "Reverb")}  # common
 
 
 def boxed_returns(c):
-    """The buses ("variation"/"reverb") whose return a switched-on box of the Performance moves."""
+    """The buses ("variation"/"reverb") whose return a switched-on box of the Performance or its Ribbon Grid moves."""
+    grid = ribbon_grid(pfm.decode(c["ctrl"], "common.ctrl"))
     boxes = [pfm.decode(raw, "common.ctrlbox") for raw in c["ctrlbox"]]
     return {RETURNS[b["Controller Set Destination"]][0] for b in boxes
-            if b["Controller Set Switch"] and b["Controller Set Ratio"] != 128 and b["Controller Set Destination"] in RETURNS}
+            if b["Controller Set Switch"] and b["Controller Set Ratio"] != 128 and b["Controller Set Destination"] in RETURNS} | \
+        ({RETURNS[grid[1]][0]} if grid and grid[0] == GRID_COMMON and grid[1] in RETURNS else set())
 
 
 def _used_knobs(p):
@@ -592,6 +678,30 @@ def _system_targets(section, c2, boxes, fx, fx_params, own):
         fx["mfx"] = rest_state(rests, "Master Effect", fx["mfx"])
 
 
+def _system_grid(section, c2, dst, steps, fx, fx_params, own):
+    """The Ribbon Grid on a system effect's parameter or a return: its targets into `own` as _system_targets', and the ribbon's position."""
+    if dst in RETURNS:
+        kind, name = RETURNS[dst]
+        stored, loud = c2.peek(f"{name} Return"), pan(fx[kind][3])[0]
+
+        def level(v):
+            return _clamp01(return_gain(min(127, max(0, v))) * loud)
+        targets = [table_target("partLevel", level(stored), grid_points(steps, level), part=kind)]
+        if kind == "variation" and fx.get("variation_to_reverb"):
+            add(section, APPROXIMATED, "common.ctrl", "Ribbon Grid Control Destination", "Oscairn's send of the Variation to the Reverb "
+                "follows its return too", dst)
+    else:
+        specs = fx_params[dst]
+        stored = specs[0][6]
+        targets = [effect_target(grid_effect(s, steps), s[0]) for s in specs]
+    where = [{k: t.get(k) for k in ("kind", "node", "param", "part")} for t in targets]
+    if any({k: t.get(k) for k in ("kind", "node", "param", "part")} in where for ts in own.values() for t in ts):
+        add(section, APPROXIMATED, "common.ctrl", "Ribbon Grid Control Destination", GRID_ADDS, dst)
+    rest = grid_rest(steps, stored)
+    own.setdefault(RIBBON, []).extend(targets)
+    return rest
+
+
 def common(section, c, c1, c2, parts, first_id, selected=0, file_parts=(), fx=None, fx_params=None):
     """The Performance's controllers and the Super Knob. `parts`: {Part index in the file:
     (Oscairn part ID, {"knob:n": control ID})}. `selected`: the scene (1-8) the Performance is stored on. A scene that
@@ -601,8 +711,21 @@ def common(section, c, c1, c2, parts, first_id, selected=0, file_parts=(), fx=No
     ctrl = Block(section, "common.ctrl", c["ctrl"])
     sk = Block(section, "common.superknob", c["superknob"])
     fx_params = fx_params or {}
+    grid = ribbon_grid(ctrl.values)
+    for key in ctrl.values:
+        if key.startswith("Ribbon Grid "):  # a Part's grid is read with the Part (performance.convert)
+            ctrl.skip(key)
     driven = {}  # source -> [targets]
     system = {}  # system effect destination or return -> its boxes
+
+    def unmoved(dst):
+        """Why a system destination has no target, or None."""
+        if dst not in RETURNS:
+            why = fx_params.get(dst, "no Oscairn control target stands for this destination")
+            return why if isinstance(why, str) else None
+        kind, name = RETURNS[dst]
+        return ("system effects were not converted" if not fx else Off(f"the {name} is off") if not fx[kind] else
+                None if fx[kind][1] else f"the {name} is not built yet")
     for k, raw in enumerate(c["ctrlbox"]):
         b = Block(section, "common.ctrlbox", raw, f"common.ctrlbox[{k + 1}]")
         if not b["Controller Set Switch"]:
@@ -632,12 +755,7 @@ def common(section, c, c1, c2, parts, first_id, selected=0, file_parts=(), fx=No
                 if t not in driven.setdefault(src, []):
                     driven[src].append(t)
             continue
-        if dst not in RETURNS:
-            why = fx_params.get(dst, "no Oscairn control target stands for this destination")
-        else:
-            kind, name = RETURNS[dst]
-            why = ("system effects were not converted" if not fx else Off(f"the {name} is off") if not fx[kind] else
-                   None if fx[kind][1] else f"the {name} is not built yet")
+        why = unmoved(dst)
         if isinstance(why, Off):
             add(section, CONVERTED, b.label, "box")
         elif isinstance(why, str):
@@ -655,6 +773,15 @@ def common(section, c, c1, c2, parts, first_id, selected=0, file_parts=(), fx=No
             if ratio:
                 system.setdefault(dst, []).append((src, rest or 0.0, ratio, bipolar, box_curve(curve) or float, points or LINEAR_POINTS, b.label))
     _system_targets(section, c2, system, fx, fx_params, driven)
+    ribbon = PHYSICAL[RIBBON][2]
+    if grid and grid[0] == GRID_COMMON:
+        why = unmoved(grid[1])
+        if why is None:
+            alone = RIBBON not in driven
+            rest = _system_grid(section, c2, *grid[1:], fx, fx_params, driven)
+            ribbon = rest if alone else ribbon
+        elif not isinstance(why, Off):
+            add(section, DROPPED, "common.ctrl", "Ribbon Grid Control Destination", why, grid[1])
     knobs = {src - KNOB_FIRST + 1 for src in driven if KNOB_FIRST <= src < KNOB_FIRST + 8}
     in_scenes = {}  # the scenes that memorize the links -> the knobs linked in each
     for i, s in enumerate(c["scenes"], 1):
@@ -695,7 +822,8 @@ def common(section, c, c1, c2, parts, first_id, selected=0, file_parts=(), fx=No
     out, assignments, ids = [], [], {}
     for src in sorted(driven, key=lambda src: (src < KNOB_FIRST or src >= KNOB_FIRST + 8, src)):  # the knobs first
         n = src - KNOB_FIRST + 1
-        physical, name, value = (f"knob:{n}", f"Assign {n}", ctrl.peek(f"Assignable Knob {n} Value") / 1023) if n in knobs else PHYSICAL[src]
+        physical, name, value = (f"knob:{n}", f"Assign {n}", ctrl.peek(f"Assignable Knob {n} Value") / 1023) if n in knobs else (
+            *PHYSICAL[src][:2], ribbon if src == RIBBON else PHYSICAL[src][2])
         ids[physical] = first_id + len(out) + (1 if linked else 0)
         out.append({"id": ids[physical], "part": 0, "name": name, "value": value or 0.0, "targets": driven[src]})
         # a wheel, pedal or switch keeps its own function for every Part
