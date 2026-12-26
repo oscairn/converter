@@ -83,14 +83,15 @@ _NON_TG = ("Performance Volume", "Performance Pan", "Part Pan", "Portamento Time
 
 
 def host_name(dst):
-    """A HOST destination's name."""
+    """The name of a HOST destination, or of one of the Part LFO's (the host's for its slots on an insertion: lfo.py)."""
     for first, what in ((1, "Insertion Effect A"), (25, "Insertion Effect B"), (151, "Reverb Effect"), (175, "Variation Effect"),
                         (199, "Master Effect"), (377, "VCM Rotary")):
         if first <= dst < first + 24:
             return f"{what} Parameter {dst - first + 1}"
     if 226 <= dst <= 353:
         return f"Part {(dst - 226) // 8 + 1} Assignable Knob {(dst - 226) % 8 + 1}"
-    return {50: "Part Reverb Send", 51: "Part Variation Send", PART_VOLUME: "Part Volume"}.get(dst) or _NON_TG[dst - 354]
+    return {50: "Part Reverb Send", 51: "Part Variation Send", PART_VOLUME: "Part Volume", 56: "Part LFO Speed",
+            57: "Part LFO Depth 1", 58: "Part LFO Depth 2", 59: "Part LFO Depth 3"}.get(dst) or _NON_TG[dst - 354]
 
 
 def host_missing(p, targets):

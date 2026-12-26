@@ -90,6 +90,7 @@ def part_wires(parts, nodes):
     ports and notes, the last node to its output or into the bus it plays through with the part's
     level, pan and mute (its fader), and a wire per send into the bus with the send's level times
     the part's. A bus's entry is its first node, or for an empty bus where that bus plays.
+    A node that sends parameter-target lanes alone (Oscairn LFO: neither audio nor notes out) gets its input and lets the part by.
     Chains are plain lists of node keys (no splits)."""
     by_key = {n["key"]: n for n in nodes}
     by_id = {p["id"]: p for p in parts}
@@ -112,6 +113,8 @@ def part_wires(parts, nodes):
                     wires.append(wire("audio", p["id"], src, key, False))
                 if notes and n["noteInputs"]:
                     wires.append(wire("notes", p["id"], src, key, False, zones=zones))
+            if not n["outputs"] and not n["noteOutputs"]:
+                continue
             ends = [(key, bool(n["outputs"]), bool(n["noteOutputs"]), [])]
         for src, audio, _, _ in ends:
             if not audio:
@@ -194,6 +197,18 @@ class NodeState:
             f.write(self.plugin_id)
         with open(os.path.join(inner, "state", "state.clap"), "wb") as f:
             f.write(self.state if isinstance(self.state, bytes) else self.state.encode())
+
+
+class ParameterState:
+    """What a node saves for a plugin that keeps no state of its own: `state`, its parameters' values as "ID=value" lines."""
+
+    def __init__(self, plugin_id, state):
+        self.plugin_id, self.state = plugin_id, state
+
+    def write(self, folder):
+        os.makedirs(folder, exist_ok=True)
+        with open(os.path.join(folder, "snapshot"), "w") as f:
+            f.write("parameters 1\n" + self.state.replace("=", " "))
 
 
 _ITEM_TYPE = re.compile(r"^[a-z0-9-]+(\.[a-z0-9-]+)+$")
