@@ -4,7 +4,7 @@ import os
 import re
 import sys
 
-from . import arp, awm2, controls, effects, fm2, fmx, levels, lfo, organ, oscairn, pcm, pfm, scenes, va
+from . import arp, awm2, controls, effects, fm2, fmx, levels, lfo, motion, organ, oscairn, pcm, pfm, scenes, va
 from .report import APPROXIMATED, Block, DROPPED, TODO, Report, add
 
 def ranges(lo, hi):
@@ -183,6 +183,23 @@ def convert(data, source, waves, plugins, arps=None, with_effects=True, arp_only
             add(common, DROPPED, "common.c2", "Send Variation To Reverb", "at Variation Return 0 Oscairn's send after the fader is silent",
                 c2.peek("Send Variation To Reverb"))
     scene_select = c2["Scene Select"]
+    sequencing = bool(c1["Motion Seq Master Switch"])  # the switch for every lane
+    msq = pfm.decode(c["msq"], "common.msq")
+    selects = [msq["Motion Seq Select"]] + [pfm.decode(s["s2"], "common.scene2")["Scene Motion Seq Select"] for s in c["scenes"]
+                                            if pfm.decode(s["s1"], "common.scene1")["Scene Motion Seq Memorize Switch"]]
+    lane_fx = functools.partial(motion.fx, [msq[k] for k in motion.COMMON_FX])
+    swing, unit = c2["Swing Offset"] - 128, c2["Unit Multiply"]
+    ad = Block(common, "common.ad", c["ad"])
+    ad_random = motion.common_fx(ad.peek("A/D Part Motion Seq Random"))
+    common_lanes = motion.lanes(c["lanes"], "common", "Common Motion Lane", motion.COMMON_SYNCS, tempo,
+                                lane_fx(ad_random, swing, unit), selects)
+    if not c1["A/D Part Motion Seq Part Switch"]:
+        for x in common_lanes.values():
+            x.live = False
+    followers = {motion.FOLLOWERS[i]: motion.Modulator(f"Envelope Follower {i + 1}", 0.0, i < len(perf["parts"]) and perf["parts"][i]["engine"] != 255
+                                                       and bool(pfm.decode(perf["parts"][i]["p1"], "part.p1")["Part Switch"])) for i in range(16)}
+    followers[motion.AD_FOLLOWER] = motion.Modulator("A/D Envelope Follower", 0.0, True)
+    sk_switches = [c1[f"Super Knob Motion Seq {k}"] for k in ("Switch", "FX Receive", "Trigger Receive", "Loop")]
     c1.skip("Scene Mixing / AEG Value Mode")  # measured: a scene recalls the same values in both modes
     for key in ("Split Points", "Split Point 1", "Split Point 2", "Split Point 3"):
         c2.skip(key)  # measured: the split points change nothing in the sound; the Parts' note limits hold the split
@@ -192,18 +209,24 @@ def convert(data, source, waves, plugins, arps=None, with_effects=True, arp_only
     for b in (c1, c2):
         b.finish("not converted yet")
     carp.finish(_why("arp"), whole=True)
-    for key in ("msq", "ad", "usb", "sklane") if fx else ("reverb", "variation", "rotary", "meq", "mfx", "msq", "ad",
-                                                         "usb", "sklane"):
+    for key in ("usb",) if fx else ("reverb", "variation", "rotary", "meq", "mfx", "usb"):
         Block(common, "common." + key, c[key]).finish(_why(key), whole=True)
     for i, b in enumerate(c["ins"]):
         Block(common, f"common.ins.{i}", b).finish("A/D input insertion effects are not converted yet", whole=True)
-    for b in c["skseq"]:
-        Block(common, "common.skseq", b).finish("Super Knob sequences are not converted yet", whole=True)
-    for i, lane in enumerate(c["lanes"]):
-        _lane(common, "common", lane, i)
 
     nodes, parts, states, sounds, assets, inner_zones, part_sends, scene_parts = [], [], {}, [], {}, {}, {}, []
     perf_controls, perf_assignments, knob_ids = [], [], {}
+    playing, followed, follower_keys = [], {}, {}  # the lanes with a node; Part index -> what a follower needs of it, and its follower's node
+
+    def follower(label, name, section, block, prefix, level):
+        """Adds the Envelope Follower called `label` with the values `block` holds under `prefix` (`level`: the part's); its node's key."""
+        key = follower_keys[label] = f"node-{len(nodes) + 1}"
+        nodes.append(motion.follower_node(key, _unique(name, nodes)))
+        states[key], db = motion.follower_state(*(block[f"{prefix}Envelope Follower {k}"] for k in ("Gain", "Attack", "Release")), level)
+        if abs(db) > 24:
+            add(section, APPROXIMATED, block.label, f"{prefix}Envelope Follower Gain", "with the part's level: Oscairn's Gain stops at 24 dB either way",
+                round(db, 1) if level else "the part's level is 0")
+        return key
     grid = controls.ribbon_grid(pfm.decode(c["ctrl"], "common.ctrl"))
     grid_part = grid[0] if grid else None
     grid_left = "its Part is empty or switched off" if grid and grid_part != controls.GRID_COMMON else None  # until its Part takes it
@@ -220,7 +243,10 @@ def convert(data, source, waves, plugins, arps=None, with_effects=True, arp_only
             time = pfm.decode(p["p3"], "part.p3")["Portamento Time"]
             p = {**p, "p3": pfm.encode({"Portamento Time": min(127, max(0, time + glide))}, "part.p3", p["p3"])}
         lfo_slots = lfo.slots(p) if with_effects else {}  # the Part LFO's on the insertions: the host's, so the engine does not get them
-        sound = lfo.engine_part(p, lfo_slots)
+        engine_id = {2: fm2.PLUGIN_ID, 3: va.PLUGIN_ID}.get(p["engine"], pcm.PLUGIN_ID)
+        lane_param = functools.partial({2: fm2.motion_lane_param, 3: va.modulator_param}.get(p["engine"], pcm.motion_lane_param),
+                                       version=plugins.version(engine_id))
+        sound, inputs = motion.engine_part(lfo.engine_part(p, lfo_slots), lane_param)  # `inputs`: where the engine reads a follower
         pb = {k: Block(sec, "part." + k, sound[k]) for k in ("p1", "p2", "p3", "lfo", "zone", "keyctrl", "arp")}
         p1, p2, p3 = pb["p1"], pb["p2"], pb["p3"]
         keyboard = bool(p1["Keyboard Control Switch"])  # off: the part takes no notes from the keyboard
@@ -309,7 +335,25 @@ def convert(data, source, waves, plugins, arps=None, with_effects=True, arp_only
         send_map = {dst: (kind, bool(fx[kind][1]) if fx[kind] else None) for dst, kind in ((50, "reverb"), (51, "variation")) if fx}
         # the Part's offsets with the Performance's, which a scene replaces
         own_offsets = {k: p2.peek(k) - 64 + offsets.get(k, 0) for keys in pcm.SCENE_OFFSETS.values() for k in keys}
-        lfos = lfo.convert(sec, p, p1, tempo, lfo_slots, fx_params) if lfo_slots else []
+        part_sequencing = p1["Motion Seq Part Switch"]
+        lanes = motion.lanes(p["lanes"], "part", "Motion Lane", motion.PART_SYNCS, tempo,
+                             lane_fx([p2.peek(k) for k in motion.PART_FX], swing + p2.peek("Swing") - 128, unit, pb["arp"].peek("Arp Unit Multiply")),
+                             selects, arp=arps is not None and arp.has_arpeggio(pb["arp"])
+                             and arp.can_sound(p1.peek("Part Arp Switch"), perf_arp["master"], c["scenes"]))
+        modulators = motion.modulators(lanes, sequencing and part_sequencing, followers)
+        lfos = lfo.convert(sec, p, p1, tempo, lfo_slots, fx_params, {k for k, m in modulators.items() if m.live}) if lfo_slots else []
+
+        def engine_inputs(boxes, sources):
+            """The lanes and followers among the box sources of the engine's sound drive its parameters for them."""
+            for src in sorted(sources):
+                own = inputs.get(src, src)
+                if own not in modulators or not modulators[own].live:
+                    continue
+                if lane_param(src) is None:
+                    add(sec, DROPPED, lanes[own].block, "(block)", f"{ENGINE_NAMES[engine_id]} {plugins.version(engine_id)} has no parameter for a "
+                        "motion sequence lane: its boxes on the engine rest", own)
+                else:
+                    boxes.engine_target(own, lane_param(src))
         pcm_sound = unplayable = pcm_version = organ_found = None
         if p["engine"] == 0 and drawbar_organ:
             organ_found, why = organ.recognise(p, _raw_boxes(p, p2))
@@ -339,8 +383,10 @@ def convert(data, source, waves, plugins, arps=None, with_effects=True, arp_only
             report_key_assign(sec, p1, key_assign)
             fm2_text = fm2.sound_text(values)
             fm2.report_gaps(sec, fm2_coverage(fm2_text), taken)
-            boxes = controls.Part(sec, p["ctrlbox"], p2, level_of, fx_params=fx_params, sends=send_map, lfos=lfos,
-                                  handled={(b["Controller Set Source"], b["Controller Set Destination"]) for _, b in taken})
+            boxes = controls.Part(sec, p["ctrlbox"], p2, level_of, fx_params=fx_params, sends=send_map, lfos=lfos, modulators=modulators,
+                                  handled={(inputs.get(b["Controller Set Source"], b["Controller Set Source"]), b["Controller Set Destination"])
+                                           for _, b in taken})
+            engine_inputs(boxes, {b["Controller Set Source"] for _, b in taken})
             for _, b in taken:
                 if fm2.source_param(b["Controller Set Source"]) is not None:
                     boxes.engine_target(b["Controller Set Source"], fm2.source_param(b["Controller Set Source"]))
@@ -359,8 +405,9 @@ def convert(data, source, waves, plugins, arps=None, with_effects=True, arp_only
                 if block.startswith("part.") and block != "part.ctrlbox":
                     pb[block.removeprefix("part.")].skip(key)
             taken = va.engine_boxes(sound)  # the engine's boxes: their parameter sources are its own parameters
-            boxes = controls.Part(sec, p["ctrlbox"], p2, level_of, fx_params=fx_params, sends=send_map, lfos=lfos,
-                                  handled={(src, dst) for _, src, dst in taken})
+            boxes = controls.Part(sec, p["ctrlbox"], p2, level_of, fx_params=fx_params, sends=send_map, lfos=lfos, modulators=modulators,
+                                  handled={(inputs.get(src, src), dst) for _, src, dst in taken})
+            engine_inputs(boxes, {src for _, src, _ in taken})
             for _, src, _ in taken:
                 if va.source_param(src) is not None:
                     boxes.engine_target(src, va.source_param(src))
@@ -376,7 +423,7 @@ def convert(data, source, waves, plugins, arps=None, with_effects=True, arp_only
             plugin_id = va.PLUGIN_ID
         elif organ_found is not None:
             raw_boxes = _raw_boxes(p, p2)  # element level boxes are held at their sources' positions (organ.values)
-            boxes = controls.Part(sec, p["ctrlbox"], p2, level_of, fx_params=fx_params, sends=send_map, lfos=lfos,
+            boxes = controls.Part(sec, p["ctrlbox"], p2, level_of, fx_params=fx_params, sends=send_map, lfos=lfos, modulators=modulators,
                                   handled={(b[0], awm2.ELEMENT_LEVEL) for b in raw_boxes if b})
             if lfos:  # the organ has no Part LFO: what is left of it is the slots that are not the insertions'
                 for k in pb["lfo"].values:
@@ -388,7 +435,7 @@ def convert(data, source, waves, plugins, arps=None, with_effects=True, arp_only
                                    pool=plugins.pooled(organ.PLUGIN_ID), name=pname)
             plugin_id = organ.PLUGIN_ID
         elif unplayable:  # muted, with the reason: never a stand-in
-            boxes = controls.Part(sec, p["ctrlbox"], p2, level_of, fx_params=fx_params, sends=send_map)
+            boxes = controls.Part(sec, p["ctrlbox"], p2, level_of, fx_params=fx_params, sends=send_map, modulators=modulators)
             add(sec, DROPPED, "part", "(part)", f"muted: {unplayable}", 1)
             sec["target"], mute, plugin_id = f"muted ({unplayable})", True, None
         else:
@@ -407,8 +454,9 @@ def convert(data, source, waves, plugins, arps=None, with_effects=True, arp_only
                 elif p2[k] - 64 + offsets.get(k, 0):
                     add(sec, APPROXIMATED, "part.p2", k, "with the Performance's: added in steps of one, not measured", p2.peek(k) - 64 + offsets.get(k, 0))
             taken = pcm.engine_boxes(sound, pcm_version)  # the boxes in the sound; their parameter sources are the plugin's parameters
-            boxes = controls.Part(sec, p["ctrlbox"], p2, level_of, fx_params=fx_params, sends=send_map, lfos=lfos,
-                                  handled={(src, dst) for _, src, dst in taken})
+            boxes = controls.Part(sec, p["ctrlbox"], p2, level_of, fx_params=fx_params, sends=send_map, lfos=lfos, modulators=modulators,
+                                  handled={(inputs.get(src, src), dst) for _, src, dst in taken})
+            engine_inputs(boxes, {src for _, src, _ in taken})
             for _, src, _ in taken:
                 if va.source_param(src) is not None:
                     boxes.engine_target(src, va.source_param(src))
@@ -438,6 +486,21 @@ def convert(data, source, waves, plugins, arps=None, with_effects=True, arp_only
                 s.label, "".join(f"{k}={v!r}\n" for k, v in s.state.items())))
             chain.append(lkey)
             fx_nodes[s.label] = (lkey, lskey)
+        # a lane or follower whose boxes all came to nothing (ratio 0) drives no control
+        boxes.controls = {k: x for k, x in boxes.controls.items() if x["targets"] or "source" not in x}
+        moving = [x for x in lanes.values() if x.label in boxes.controls and x.live]
+        for x in moving:
+            lkey, lskey = f"node-{len(nodes) + 1}", f"node-{len(snodes) + 1}"
+            nodes.append(motion.node(lkey, unique(f"{pname} {x.label}")))
+            snodes.append(motion.node(lskey, unique(f"{pname} {x.label}", snodes)))
+            states[lkey], sstates[lskey] = x.state(sequencing and part_sequencing), x.state(part_sequencing)
+            chain.append(lkey)
+            fx_nodes[x.label] = (lkey, lskey)
+            playing.append(motion.Playing(lkey, sec, x, p["scenes"]))
+            _losses(sec, x, sequencing and part_sequencing)
+        if moving:
+            boxes.controls["Part Motion"] = {"name": "Part Motion", "value": float(part_sequencing), "targets": [
+                ("effect-table", x.label, motion.SWITCH, 1.0, [0.0, 1.0]) for x in moving]}
         akey = None
         arp_part = arps is not None and arp.has_arpeggio(pb["arp"])
         if arp_part and arp_only_when_on and not arp.can_sound(pb["p1"].peek("Part Arp Switch"), perf_arp["master"], c["scenes"]):
@@ -516,6 +579,17 @@ def convert(data, source, waves, plugins, arps=None, with_effects=True, arp_only
                     i = "AB".index(label[-1])
                     boxes.pedal_target(label, pfm.decode(p["ins"][i], f"part.ins.{i}")[f"Insertion-{label[-1]} Parameter 16"])
                     physical[controls.SUSTAIN_PEDAL] = {"latch": False}  # a pedal, not a switch each press toggles
+            own = followers[motion.FOLLOWERS[index]].label
+            followed[own] = (part_id, sec, p2, mute, boxes.level, pname)
+            for label in (m.label for m in followers.values() if "source" in boxes.controls.get(m.label, {})):
+                if label != own:  # it gets its node when every part is made
+                    fx_nodes[label] = (label, None)
+                    continue
+                fskey = f"node-{len(snodes) + 1}"  # the end of the Part's chain
+                snodes.append(motion.follower_node(fskey, unique(f"{pname} Follower", snodes)))
+                fx_nodes[own] = (follower(own, f"{pname} Follower", sec, p2, "", boxes.level), fskey)
+                sstates[fskey] = states[fx_nodes[own][0]]
+                chain.append(fx_nodes[own][0])
             sid = oscairn.stable_id("sound", origin_path, str(index))
             sinfo = oscairn.info(sid, pname, f"{name}, part {index + 1}", [engine])
             sdoc = oscairn.sound_doc(sinfo, *snodes)
@@ -558,7 +632,8 @@ def convert(data, source, waves, plugins, arps=None, with_effects=True, arp_only
         add(common, DROPPED, "common.ctrl", "Ribbon Grid Control Destination", f"Part {grid_part + 1}: {grid_left}", grid[1])
     pcs, pas, ctrl, sk = controls.common(common, c, c1, c2, knob_ids, len(perf_controls) + 1, scene_select + 1, perf["parts"], fx,
                                          effects.system_box_params(c, c1, fx, rotary_ab, type_models,
-                                                                   also=grid[1:2] if grid_part == controls.GRID_COMMON else ()))
+                                                                   also=grid[1:2] if grid_part == controls.GRID_COMMON else ()),
+                                         motion.modulators(common_lanes, sequencing, followers))
     perf_controls += pcs
     perf_assignments += pas
     arp_control = None
@@ -569,7 +644,59 @@ def convert(data, source, waves, plugins, arps=None, with_effects=True, arp_only
                               "targets": [controls.target("parameter", 0.0, 1.0, node=k, param=arp.PARAMS["Performance Arp Switch"])
                                           for k in arp_nodes]})
     ctrl.finish("not converted yet")
-    sk.finish("the Super Knob's motion sequence is not converted yet", whole=True)
+    super_knob = next((x for x in perf_controls if x["part"] == 0 and x["name"] == "Super Knob"), None)
+    sk_random = motion.common_fx(sk["Super Knob Motion Seq Random"])
+    sk_lane = motion.Lane("Super Knob Motion", "common.sklane", sk_switches, motion.lane_values(c["sklane"], "common.sklane"),
+                          [motion.lane_values(b, "common.skseq") for b in c["skseq"]], motion.COMMON_SYNCS, tempo,
+                          lane_fx(sk_random, swing, unit), selects)
+    if super_knob and sk_lane.live:
+        super_knob["source"] = {"node": sk_lane.label, "lane": 0}
+    sk.skip("Super Knob LED Pattern")
+    sk.finish("not converted yet", whole=True)
+    loose = {**{x.label: (x, ad_random) for x in common_lanes.values()}, sk_lane.label: (sk_lane, sk_random)}  # the lanes in no part
+    in_loose, audio_inputs = [], []
+    for pc in perf_controls:  # the sources by name get their nodes, now that every part is made
+        label = pc.get("source", {}).get("node", "node-")
+        if label.startswith("node-"):
+            continue
+        if label in loose:
+            key, (x, own) = f"node-{len(nodes) + 1}", loose[label]
+            nodes.append(motion.node(key, _unique(label, nodes)))
+            states[key] = x.state(sequencing)
+            in_loose.append(key)
+            playing.append(motion.Playing(key, common, x, own=own))
+            _losses(common, x, sequencing)
+        elif label in follower_keys:
+            key = follower_keys[label]
+        elif label == followers[motion.AD_FOLLOWER].label:  # the audio input, played through a part of its own as the reference's A/D Part
+            level, pan = levels.part_level(ad["A/D Part Volume"], ad["A/D Part Dry Level"], ad["A/D Part Pan"], c2.peek("Performance Volume"))
+            key = follower(label, "A/D Follower", common, ad, "A/D Part ", level)
+            audio_inputs = [{"id": 0, "channels": 2, "flags": 0}]
+            parts.append(oscairn.part(len(parts) + 1, "A/D Input", [key], [], level, pan))
+            parts[-1]["input"]["kind"] = "audio"
+            add(common, APPROXIMATED, "common.ad", "A/D Part Volume", "its level and pan by a Part's laws, not measured for the audio input",
+                ad.peek("A/D Part Volume"))
+        elif label in followed:
+            part_id, section, p2, mute, level, pname = followed[label]
+            key = follower(label, f"{pname} Follower", section, p2, "", level)
+            parts[part_id - 1]["chain"].append(key)
+            if mute:
+                add(section, APPROXIMATED, "part.p1", "Mute Switch", "Oscairn's follower hears the part although it is muted (how the reference's does "
+                    "is not measured)", 1)
+        else:
+            add(common, APPROXIMATED, "common", label, "it follows a part that Oscairn does not play: it rests at 0")
+            del pc["source"]
+            continue
+        pc["source"]["node"] = key
+    motion_control = None
+    if playing:  # the switch for every lane
+        motion_control = len(perf_controls) + 1
+        perf_controls.append({"id": motion_control, "part": 0, "name": "Motion", "value": float(sequencing),
+                              "targets": motion.common_switch([x.key for x in playing])})
+    ad.finish(_why("ad"), whole=True)
+    super_knob = super_knob and super_knob["id"]
+    # what a device's free knobs take in order starts with the Super Knob, not with a control a node drives
+    perf_controls.sort(key=lambda x: x["part"] == 0 and x["id"] != super_knob and "source" in x)
     built, bus_ids, bus_nodes = _buses(common, fx, on_bus, parts, part_sends, nodes, states, plugins) if fx else ({}, {}, {})
     for pc in perf_controls:  # the targets name their bus, and its effect's node, now that the buses exist
         for t in pc["targets"]:
@@ -579,7 +706,6 @@ def convert(data, source, waves, plugins, arps=None, with_effects=True, arp_only
                 t["part"] = bus_ids.get(t["part"], t["part"])
             elif t["kind"] == "parameter":
                 t["node"] = bus_nodes.get(t["node"], t["node"])
-    super_knob = next((x["id"] for x in perf_controls if x["part"] == 0 and x["name"] == "Super Knob"), None)
     wires = oscairn.part_wires(parts, nodes)
     muted = {p["id"]: p["mute"] for p in parts}
     silent = not any(sp["keyboard"] and not muted[sp["id"]] for sp in scene_parts)
@@ -590,12 +716,15 @@ def convert(data, source, waves, plugins, arps=None, with_effects=True, arp_only
         if silent and not sp["keyboard"]:  # the reference plays its selected part anyway; the host has none, so this is silent
             add(sp["sec"], APPROXIMATED, "part.p1", "Keyboard Control Switch", "kept as the source says (off): the Performance plays "
                 "no part from the keyboard because every part has Keyboard Control off, so it is silent from the keyboard", 0)
-    perf_scenes = scenes.convert(common, c, master, scene_parts, built, on_bus, super_knob, arp_control, {p["id"]: p for p in parts})
+    perf_scenes = scenes.convert(common, c, master, scene_parts, built, on_bus, super_knob, arp_control, {p["id"]: p for p in parts},
+                                 playing, motion_control)
     for w in wires:  # shortcut: Oscairn keeps no zones on a wire inside a chain once the part is edited
         w["zones"] = inner_zones.get((w["part"], w["from"], w["to"]), w["zones"]) if w["kind"] == "notes" else w["zones"]
+    wires += [motion.note_wire(key) for key in in_loose]
     doc = oscairn.performance_doc(oscairn.info(perf_id, name, f"Converted from {os.path.basename(source)}"),
                                   tempo, nodes, wires, parts)
     doc["controls"], doc["assignments"] = perf_controls, perf_assignments
+    doc["audioInputs"] = audio_inputs
     doc["master"] = {"level": master[0], "pan": master[1]}
     if physical:
         doc["physicalControls"] = physical
@@ -684,17 +813,15 @@ def _buses(sec, fx, on_bus, parts, part_sends, nodes, states, plugins):
 
 
 def _why(key):
-    return {"arp": "arpeggios are not converted yet", "msq": "motion sequences are not converted yet",
+    return {"arp": "arpeggios are not converted yet",
             "superknob": "the Super Knob is not converted yet", "reverb": "effects are not converted yet",
             "variation": "effects are not converted yet", "mfx": "effects are not converted yet",
             "meq": "effects are not converted yet", "rotary": "effects are not converted yet"}.get(key, "not converted yet")
 
 
-def _lane(sec, prefix, lane, i):
-    Block(sec, prefix + ".lane1", lane["l1"], f"{prefix}.lane[{i + 1}]").finish("motion sequences are not converted yet", whole=True)
-    Block(sec, prefix + ".lane2", lane["l2"], f"{prefix}.lane[{i + 1}]").finish("motion sequences are not converted yet", whole=True)
-    for b in lane["seq"]:
-        Block(sec, prefix + ".laneseq", b, f"{prefix}.lane[{i + 1}]").finish("motion sequences are not converted yet", whole=True)
+def _losses(sec, lane, on):
+    for param, why, value in lane.losses(on=on):
+        add(sec, APPROXIMATED, lane.block, param, why, value)
 
 
 # Part values with no effect on the sound of a standalone Performance (hardware MIDI routing,
@@ -757,5 +884,3 @@ def _finish_part(sec, p, pb, boxes_read=True, effects_read=False):
         Block(sec, "part.scene", b, f"part.scene[{i + 1}]").finish("the part is switched off", whole=True)
     for i, b in enumerate(p["ctrlbox"] if not boxes_read else []):
         Block(sec, "part.ctrlbox", b, f"part.ctrlbox[{i + 1}]").finish("the part is switched off", whole=True)
-    for i, lane in enumerate(p["lanes"]):
-        _lane(sec, "part", lane, i)

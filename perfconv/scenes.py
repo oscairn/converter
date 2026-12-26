@@ -12,6 +12,8 @@ the kinds converted:
   parameters, and the scene's Arpeggio Master Switch as the value of the Performance's arpeggio switch control.
 * Arp/MS FX: the arpeggiator's Swing, Unit Multiply, Gate Rate and Velocity Rate, the Part's and
   the Performance's scene values summed as the Part's own are.
+* Motion Sequence: the value of the Performance's switch for every lane, and the scene's sequence as the lanes' parameters (perfconv/motion.py).
+  The Arp/MS FX memory moves the lanes' amplitude, smoothing and unit multiply too.
 * Super Knob: the Super Knob control's value.
 * Super Knob links: the links that are off, on the Super Knob's targets (controls.common); here only the scope `mappings`.
 * Keyboard Control: each Part's switch as its input note wire on or off (scope `enabled`, the
@@ -22,7 +24,7 @@ the kinds converted:
 
 The offsets of a scene are the Part's and the Performance's added, in place of the ones outside it, whatever the Scene Mixing / AEG
 Value Mode (measured on a sample Part: both modes recall the same). A scene that does not memorize them leaves them as they are.
-Motion sequences, and the offsets of a Part whose engine has no parameters for them, are reported. A
+The offsets of a Part whose engine has no parameters for them are reported. A
 Performance with no memorize switch on gets no scenes: selecting one changes nothing.
 """
 from . import arp, effects, levels, oscairn, pcm, pfm
@@ -31,8 +33,7 @@ from .report import APPROXIMATED, DROPPED, Block, add
 KINDS = {"mix": "Scene Mixing Memorize Switch", "arp": "Scene Arpeggio Memorize Switch",
          "fx": "Scene Arp/MS FX Memorize Switch", "sk": "Scene Super Knob Memorize Switch",
          "aeg": "Scene AEG Memorize Switch", "links": "Scene Super Knob Link Memorize Switch",
-         "kc": "Scene Keyboard Control Switch Memorize Switch", "nr": "Scene Note Range Memorize Switch"}
-NOT_CONVERTED = {"Scene Motion Seq Memorize Switch": "motion sequences"}
+         "ms": "Scene Motion Seq Memorize Switch", "kc": "Scene Keyboard Control Switch Memorize Switch", "nr": "Scene Note Range Memorize Switch"}
 COMMON_OFFSET = {"Filter Resonance/ Width": "Filter Resonance/Width"}  # the common block's name where it differs from the Part's
 PART_KEYS = {"mix": ("Part Mute", "Volume", "Pan", "Reverb Send", "Variation Send", "Dry Level", *pcm.SCENE_OFFSETS["mix"]),
              "aeg": tuple(pcm.SCENE_OFFSETS["aeg"]),
@@ -44,13 +45,14 @@ COMMON_KEYS = {"arp": ("Scene Arpeggio Select",), "sk": ("Scene Super Knob Value
                "fx": ("Swing", "Unit Multiply", "Arpeggio Gate Time Rate Offset", "Arpeggio Velocity Rate Offset")}
 
 
-def convert(sec, c, master, parts, buses, on_bus, super_knob, arp_control=None, docs=None):
+def convert(sec, c, master, parts, buses, on_bus, super_knob, arp_control=None, docs=None, lanes=(), motion_control=None):
     """`parts`: per Part {"id", "sec", "scenes" (its 8 raw scene blocks), "offset" (its controller boxes' Part Volume offset at rest), "arp" (the arpeggiator's node key
     or None), "arp_switch", "inputs" (its note wires from the input), "own" (its offsets outside scenes: Part offset key -> value), "sampler"
     (its node key and its sound's Part values, when it plays on the sample engine, else None), "shares" ({bus kind: what multiplies its send})}. `buses`: {"reverb"/"variation": bus part ID}
     for built buses. `on_bus`: {the same: the bus' own gain in its level (effects.bus_gain)}.
     `super_knob`: the Super Knob control's ID or None. `arp_control`: the ID of the Performance's arpeggio switch control or None. `master`: the Performance's (level, pan).
-    `docs`: the Performance's parts by ID, for the buses' own pan, mute and sends. Returns the scenes."""
+    `docs`: the Performance's parts by ID, for the buses' own pan, mute and sends. `lanes`: the motion sequence
+    lanes (motion.Playing) and `motion_control`: the ID of the switch for all of them. Returns the scenes."""
     s1 = [Block(sec, "common.scene1", s["s1"], f"common.scene[{i + 1}]") for i, s in enumerate(c["scenes"])]
     s2 = [Block(sec, "common.scene2", s["s2"], f"common.scene[{i + 1}]") for i, s in enumerate(c["scenes"])]
     pblocks = [[Block(p["sec"], "part.scene", b, f"part.scene[{i + 1}]") for i, b in enumerate(p["scenes"])] for p in parts]
@@ -61,6 +63,10 @@ def convert(sec, c, master, parts, buses, on_bus, super_knob, arp_control=None, 
     # (Part, key) a scene moves from the Part's own value; the rest is left out of every scene
     moved = {(p["id"], k) for kind, keys in pcm.SCENE_OFFSETS.items() for k in keys for p, pb in zip(parts, pblocks)
              if any(offset(i, p, pb, k) != p["own"][k] for i in memorized[kind])}
+    playing = {i: (s2[i].values, bool(a["Scene Motion Seq Memorize Switch"]), bool(a["Scene Arp/MS FX Memorize Switch"]),
+                   bool(a["Scene Motion Seq Master Switch"]))
+               for i, a in enumerate(s1) if a["Scene Motion Seq Memorize Switch"] or a["Scene Arp/MS FX Memorize Switch"]}
+    sequences = [(x, x.scene_values(playing)) for x in lanes]
     out = []
     for i in range(8):
         a, b = s1[i], s2[i]
@@ -68,9 +74,6 @@ def convert(sec, c, master, parts, buses, on_bus, super_knob, arp_control=None, 
         scene = {"id": i + 1, "name": f"Scene {i + 1}", "scope": [], "off": [], "offWires": [], "parts": [], "wires": [],
                  "values": [], "controls": [], "glide": 0, "curve": "linear", "launch": "now",
                  "master": {"level": master[0], "pan": master[1]}}
-        for key, what in NOT_CONVERTED.items():
-            if a[key]:
-                add(sec, DROPPED, a.label, key, f"{what} in scenes are not converted yet", 1)
         if on["mix"]:
             scene["scope"] += ["mix", "mutes"]
             for p, pb in zip(parts, pblocks):
@@ -153,6 +156,15 @@ def convert(sec, c, master, parts, buses, on_bus, super_knob, arp_control=None, 
                     if not lo <= x <= hi:
                         add(p["sec"], APPROXIMATED, v.label, name, f"sums to {x}, beyond {lo}..{hi}; limited", x)
                     scene["values"].append({"node": p["arp"], "param": arp.PARAMS[name], "value": max(lo, min(hi, x))})
+        if i in playing and lanes:
+            if "parameters" not in scene["scope"]:
+                scene["scope"].append("parameters")
+            if on["ms"]:
+                scene["controls"].append({"control": motion_control, "value": float(a["Scene Motion Seq Master Switch"])})
+            for x, values in sequences:
+                scene["values"] += [{"node": x.key, "param": k, "value": v} for k, v in values[i][0].items()]
+                for param, why, value in values[i][1]:
+                    add(x.section, APPROXIMATED, x.lane.block, param, f"in scene {i + 1}: {why}", value)
         if on["kc"]:
             scene["scope"].append("enabled")
             for p, pb in zip(parts, pblocks):

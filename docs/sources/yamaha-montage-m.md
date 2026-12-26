@@ -19,11 +19,11 @@ Default: `user`.
 
 ## What it converts
 
-FM-X, AN-X, AWM2 and drum Parts, their arpeggios, effects, controllers, scenes and Live Sets, to the engines of the Oscairn target. A source file that cannot be read is reported and skipped.
+FM-X, AN-X, AWM2 and drum Parts, their arpeggios, motion sequences, effects, controllers, scenes and Live Sets, to the engines of the Oscairn target. A source file that cannot be read is reported and skipped.
 
 ## What it loses
 
-Motion sequences are reported, not converted. What an engine does not cover is listed per Part in the report (report.json: dropped, approximated, to do). Library and user files (.Y2L, .Y2U, .X8L, .X8U) and favorites are not read yet.
+What an engine does not cover is listed per Part in the report (report.json: dropped, approximated, to do). Library and user files (.Y2L, .Y2U, .X8L, .X8U) and favorites are not read yet.
 
 ## Flags of this source
 

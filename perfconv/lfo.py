@@ -98,10 +98,10 @@ class Source:
         self.label, self.name, self.state, self.value, self.points, self.slots = label, name, state, value, points, []
 
 
-def convert(sec, p, p1, tempo, taken, fx_params):
+def convert(sec, p, p1, tempo, taken, fx_params, modulators=()):
     """The Part's Sources for the slots in `taken` (`slots`); what they lose is reported. `fx_params` (effects.box_params with the slots'
     destinations) gets the boxes on the LFO's speed and on those slots' depths: a slot with such a box has a node of its own, whose Depth the
-    box moves; the others share one."""
+    box moves; the others share one. `modulators`: the box sources that are lanes and envelope followers."""
     lfo, boxes = pfm.decode(p["lfo"], "part.lfo"), _boxes(p)
     shape, unipolar, phase, wave, scales = _wave(lfo)
     top = 1.0 if unipolar else 0.5  # Depth at which the control runs over 0-1
@@ -119,7 +119,7 @@ def convert(sec, p, p1, tempo, taken, fx_params):
             if not isinstance(spec, Off):
                 add(sec, DROPPED, "part.lfo", f"LFO Destination {n}", f"{pcm.host_name(dst)}: {spec}", lfo[f"LFO Destination {n}"])
             continue
-        moved = any(d == box and (src in controls.PHYSICAL or 0 <= src - controls.KNOB_FIRST < 8) for d, src in boxes)
+        moved = any(d == box and (src in controls.PHYSICAL or 0 <= src - controls.KNOB_FIRST < 8 or src in modulators) for d, src in boxes)
         fx_params[box] = "the wave is a curve over one of Oscairn LFO's, which its Depth does not scale"
         own = n if moved and scales else 0
         if scales:
