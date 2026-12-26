@@ -11,7 +11,7 @@ import shutil
 import sys
 import traceback
 
-from . import d50, dx7, liveset, oscairn, performance, published, report, sourcedocs, sources, targets, va
+from . import d50, dx7, liveset, oscairn, performance, piano_sfz, published, report, sourcedocs, sources, targets, va
 from .sources import yamaha
 from .targets.oscairn_engines import _pcm_tool, _packs, _v1_options, find_plugins, pins, plugin_versions  # noqa: F401  (find_plugins, pins: public)
 from .waves import Waves
@@ -75,6 +75,7 @@ def build_parser(source, target=None):
     ls = sub.add_parser("liveset", help="print a Live Set file as JSON")
     dx = sub.add_parser("dx7", help="convert a DX7 / Dexed .syx bank or voice into an Oscairn FM Format 4 .olib archive")
     d5 = sub.add_parser("d50", help="convert a Roland D-50 .syx bank or patch into an Oscairn LA Format 4 .olib archive")
+    ps = sub.add_parser("piano-sfz", help="convert an SFZ acoustic piano into an Oscairn Piano model with its samples, as an .olib archive")
     sub.add_parser("sources", help="list the sources (--from values) with their status")
     pc.add_argument("inputs", nargs="+", help=".pfm files, folders, `factory` or `user`, or @FILE: a list of .pfm paths, one a line")
     pc.add_argument("--pcm-coverage", metavar="PCBENCH", help="the engine's pcbench (default: $PERFCONV_PCBENCH, or pcbench on the PATH)")
@@ -103,6 +104,15 @@ def build_parser(source, target=None):
     d5.add_argument("--limit", type=int, help="convert at most this many patches")
     d5.add_argument("--no-checksum", action="store_true", help="ignore SysEx checksum errors")
     d5.add_argument("--plugin-version", help=f"org.oscairn.la version to write (default: {d50.PLUGIN_VERSION})")
+    ps.add_argument("file", help="the piano's .sfz file; its samples (WAV or FLAC) are read where it names them")
+    ps.add_argument("-o", "--out", required=True, help="output Format 4 .olib archive path")
+    ps.add_argument("--name", help="the model's and library's name (default: input filename stem)")
+    ps.add_argument("--pedal", choices=("up", "down"), default="up",
+                    help="which recordings to take where the file has a layer for each position of the sustain pedal (CC 64): up (the default), "
+                         "with modeled string resonance, or down, whose recordings already hold it")
+    ps.add_argument("--package-cache", default="~/.cache/performance-converter", metavar="DIR",
+                    help="where packed samples are kept by their source file's hash")
+    _v1_options(ps)
     return ap, c
 
 
@@ -150,6 +160,9 @@ def _main(argv=None):
         print(f"archive: {res['archive']} ({res['patches']} patches -> {res['sounds']} sounds, {res['performances']} performances)")
         return 0
 
+    if args.cmd == "piano-sfz":
+        return _convert_piano(args)
+
     if args.cmd == "pcm-coverage":
         return pcm_coverage(args)
 
@@ -176,6 +189,22 @@ def _convert_syx(module, args):
         if os.environ.get("PERFCONV_TRACE"):
             traceback.print_exc()
         raise SystemExit(f"performance-converter: cannot convert {args.file}: {e}")
+
+
+def _convert_piano(args):
+    packs = _packs(args)
+    try:
+        res = piano_sfz.convert_sfz(args.file, args.out, packs, name=args.name, pedal=args.pedal)
+    except (OSError, ValueError) as e:  # a file that cannot be read or written, or no piano Oscairn Piano can play
+        if os.environ.get("PERFCONV_TRACE"):
+            traceback.print_exc()
+        raise SystemExit(f"performance-converter: cannot convert {args.file}: {e}")
+    print(f"archive: {res['archive']} ({res['model']['source']} piano, {res['regions']} regions, {res['samples']} samples, "
+          f"{res['sample_bytes'] / (1 << 20):.1f} MiB decoded)")
+    for title, counts in (("left out", res["left_out"]), ("opcode not converted", res["ignored"])):
+        for what, n in sorted(counts.items()):
+            print(f"{title}: {what} ({n} regions)")
+    return 0
 
 
 def _remove_stale(staging, items):
