@@ -148,10 +148,17 @@ def box_ends(ratio, bipolar):
 def source_reason(src):
     """Why no control stands for a box's source."""
     if 18 <= src <= 21:
-        return "a motion sequence lane: no Oscairn control stands for it"
-    if 22 <= src <= 39:
-        return "an envelope follower: no Oscairn control stands for it"
+        return "a motion sequence lane: this Part or this version of its engine takes none"
+    if src == 39:
+        return "the Master's envelope follower: Oscairn has none"
+    if 22 <= src <= 38:
+        return "an envelope follower: this Part or its engine has no input free for it"
     return "no Oscairn control stands for this source"
+
+
+def rests_at_nothing(modulator, bipolar, curve):
+    """Whether a box's source is a lane or follower that never moves (motion.Modulator) and the box adds nothing at its 0."""
+    return bool(modulator) and not (modulator.live or modulator.rest or bipolar) and not (box_curve(curve) or float)(0.0)
 
 
 def box_curve(curve):
@@ -296,14 +303,15 @@ def rest_state(rests, effect, text, patch=None):
 class Part:
     """One Part's boxes. `level_of(volume)`: the part's level at a Part Volume."""
 
-    def __init__(self, section, boxes, p2, level_of, handled=(), fx_params=None, sends=None, lfos=()):
+    def __init__(self, section, boxes, p2, level_of, handled=(), fx_params=None, sends=None, lfos=(), modulators=None):
         """`handled`: the (source, destination) pairs whose boxes the engine takes itself. `fx_params`: effects.box_params, the
         insertion parameters' destinations, whose boxes become targets on that effect's node (or are dropped with its reason).
         `lfos`: lfo.convert's Sources, a control each; `self.lfos` keeps those that move something.
+        `modulators`: motion.modulators, the lanes and envelope followers by box source, a control each that some box moves something with.
         `sends`: {50 or 51: (bus kind, whether its effect is built, None when it is switched off)} for the Part Reverb and
         Variation Send, whose boxes become send targets on the part's own control (the bus is named by its kind until the
         buses exist)."""
-        self.section, self.p2, self.level_of = section, p2, level_of
+        self.section, self.p2, self.level_of, self.modulators = section, p2, level_of, modulators or {}
         fx_params = fx_params or {}
         self.fx_rest = {}  # rest_values: the insertion parameters its boxes move
         self.fx_rest_values = {}  # binary-state effect -> {parameter ID: its value with its boxes at rest}
@@ -342,7 +350,7 @@ class Part:
                 add(section, CONVERTED, b.label, "box")
                 if dst != lfo.SPEED_BOX or dst not in fx_params:  # the LFO nodes' speed is the box's too
                     continue
-            if ratio == 0:  # moves nothing (each law above is times the ratio)
+            if ratio == 0 or rests_at_nothing(self.modulators.get(src), bipolar, curve):  # moves nothing (each law above is times the ratio)
                 add(section, CONVERTED, b.label, "box")
                 continue
             if dst in fx_params:
@@ -403,6 +411,9 @@ class Part:
                 continue
             if dst != PART_VOLUME and dst not in sends:
                 self.wheel_engine |= src == MOD_WHEEL and dst not in pcm.HOST
+                if src >= 18 and dst not in pcm.HOST:  # a box the engine would play: motion.engine_part found no input for its source
+                    add(section, DROPPED, b.label, "Controller Set Source", source_reason(src), src)
+                    continue
                 add(section, DROPPED, b.label, "Controller Set Destination", "no measured law for this destination yet", dst)
                 continue
             control, x = self._source(src, b)
@@ -499,11 +510,14 @@ class Part:
                 add(self.section, APPROXIMATED, b.label, "Controller Set Source", "its resting position is not known: taken as 0", src)
                 return self.controls[physical], 0.0
             return self.controls[physical], rest
+        if src in self.modulators:
+            m = self.modulators[src]
+            return self.controls.setdefault(m.label, {"name": m.label, "value": 0.0, "targets": [], **({"source": m.label} if m.live else {})}), m.rest
         return None, None
 
     def engine_target(self, src, param):
-        """The source (an Assignable Knob, the ribbon or an Assign Switch) driving the engine's own parameter `param`, 0..1 its whole
-        travel."""
+        """The source (an Assignable Knob, the ribbon, an Assign Switch, a lane or a follower) driving the engine's own parameter `param`, 0..1
+        its whole travel."""
         control, _ = self._source(src, None)
         if ("switch", param) not in control["targets"]:
             control["targets"].append(("switch", param))
@@ -601,7 +615,8 @@ class Part:
     def documents(self, node, part_id, first_id, effects=None):
         """(Performance controls, Performance assignments, Sound controls, Sound assignments,
         {source: Performance control ID}). `node`: (Performance node key, Sound node key);
-        `effects`: {effect name, or an LFO's: (Performance node key, Sound node key)}."""
+        `effects`: {effect name, or an LFO's, a lane's or a follower's: (Performance node key, Sound node key)}. One with no Sound node is
+        outside the Part (another Part's follower), so its control is the Performance's, and the Sound goes without."""
         pcs, pas, scs, sas, ids = [], [], [], [], {}
         for i, (src, c) in enumerate(self.controls.items()):
             pid, sid = first_id + i, i + 1
@@ -627,8 +642,14 @@ class Part:
                 else:
                     _, base, lo, hi, curve = t
                     pt.append(summed_target("partLevel", base, lo, hi, curve=curve, part=part_id))
-            pc, sc = ({"source": {"node": k, "lane": 0}} if "source" in c else {} for k in (effects or {}).get(c.get("source"), (None, None)))
-            pcs.append({"id": pid, "part": part_id, "name": c["name"], "value": c["value"], **pc, "targets": pt})
+            keys = (effects or {}).get(c.get("source"), (None, None))
+            pc, sc = ({"source": {"node": k, "lane": 0}} if "source" in c else {} for k in keys)
+            outside = "source" in c and keys[1] is None
+            pcs.append({"id": pid, "part": 0 if outside else part_id, "name": c["name"], "value": c["value"], **pc, "targets": pt})
+            if outside:
+                add(self.section, APPROXIMATED, "part.ctrlbox", "Controller Set Source", f"{c['name']} follows another part: the Performance has its "
+                    "boxes, the Part's own Sound does not")
+                continue
             scs.append({"id": sid, "part": 0, "name": c["name"], "value": c["value"], **sc, "targets": st})
         for physical, src in self.assignments:
             passes = {"passes": True} if (physical == "wheel:2" and self.wheel_engine) or (physical == SUSTAIN_PEDAL and self.pedal) else {}
@@ -726,15 +747,16 @@ def _system_grid(section, c2, dst, steps, fx, fx_params, own):
     return rest
 
 
-def common(section, c, c1, c2, parts, first_id, selected=0, file_parts=(), fx=None, fx_params=None):
+def common(section, c, c1, c2, parts, first_id, selected=0, file_parts=(), fx=None, fx_params=None, modulators=None):
     """The Performance's controllers and the Super Knob. `parts`: {Part index in the file:
     (Oscairn part ID, {"knob:n": control ID})}. `selected`: the scene (1-8) the Performance is stored on. A scene that
     memorizes the Super Knob links has the ones off in it in their targets' `offIn`. `file_parts`: the file's Parts. `fx`: the system effects
     (effects.common), whose states and return levels take the boxes at rest here; `fx_params`: effects.system_box_params. Their targets name
-    the effect ("Reverb", "Variation", "Master Effect") as their node, a return's its bus' kind as its part. Returns (controls, assignments)."""
+    the effect ("Reverb", "Variation", "Master Effect") as their node, a return's its bus' kind as its part. `modulators`: motion.modulators of the
+    Common lanes and the followers; the control of one names it as its source's node. Returns (controls, assignments)."""
     ctrl = Block(section, "common.ctrl", c["ctrl"])
     sk = Block(section, "common.superknob", c["superknob"])
-    fx_params = fx_params or {}
+    fx_params, modulators = fx_params or {}, modulators or {}
     grid = ribbon_grid(ctrl.values)
     for key in ctrl.values:
         if key.startswith("Ribbon Grid "):  # a Part's grid is read with the Part (performance.convert)
@@ -780,17 +802,18 @@ def common(section, c, c1, c2, parts, first_id, selected=0, file_parts=(), fx=No
                     driven[src].append(t)
             continue
         why = unmoved(dst)
-        if isinstance(why, Off):
+        if isinstance(why, Off) or rests_at_nothing(modulators.get(src), bipolar, curve):
             add(section, CONVERTED, b.label, "box")
         elif isinstance(why, str):
             add(section, DROPPED, b.label, "Controller Set Destination", why, dst)
-        elif not a_knob and src not in PHYSICAL:
+        elif not a_knob and src not in PHYSICAL and src not in modulators:
             add(section, DROPPED, b.label, "Controller Set Source", source_reason(src), src)
         else:
             points = curve_points(curve)
             if points is None:
                 add(section, APPROXIMATED, b.label, "Controller Set Curve Type", "the curve is not measured: taken as linear", ":".join(map(str, curve)))
-            rest = ctrl.peek(f"Assignable Knob {src - KNOB_FIRST + 1} Value") / 1023 if a_knob else PHYSICAL[src][2]
+            rest = ctrl.peek(f"Assignable Knob {src - KNOB_FIRST + 1} Value") / 1023 if a_knob else \
+                modulators[src].rest if src in modulators else PHYSICAL[src][2]
             if rest is None:
                 add(section, APPROXIMATED, b.label, "Controller Set Source", "its resting position is not known: taken as 0", src)
             add(section, CONVERTED, b.label, "box")
@@ -845,10 +868,15 @@ def common(section, c, c1, c2, parts, first_id, selected=0, file_parts=(), fx=No
     # (no role or order field exists in the format), so a device with one free knob gets the Super Knob.
     out, assignments, ids = [], [], {}
     for src in sorted(driven, key=lambda src: (src < KNOB_FIRST or src >= KNOB_FIRST + 8, src)):  # the knobs first
-        n = src - KNOB_FIRST + 1
+        n, first = src - KNOB_FIRST + 1, first_id + len(out) + (1 if linked else 0)
+        if src in modulators:
+            m = modulators[src]
+            out.append({"id": first, "part": 0, "name": m.label, **({"value": 0.0, "source": {"node": m.label, "lane": 0}} if m.live else {"value": m.rest}),
+                        "targets": driven[src]})
+            continue
         physical, name, value = (f"knob:{n}", f"Assign {n}", ctrl.peek(f"Assignable Knob {n} Value") / 1023) if n in knobs else (
             *PHYSICAL[src][:2], ribbon if src == RIBBON else PHYSICAL[src][2])
-        ids[physical] = first_id + len(out) + (1 if linked else 0)
+        ids[physical] = first
         out.append({"id": ids[physical], "part": 0, "name": name, "value": value or 0.0, "targets": driven[src]})
         # a wheel, pedal or switch keeps its own function for every Part
         assignments.append({"control": physical, "kind": "control", "id": ids[physical], "part": 0, **({} if n in knobs else {"passes": True})})

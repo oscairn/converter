@@ -205,9 +205,9 @@ class YamahaMontageM(Source):
     default_content = "user"
     reference = ("`--esp PATH`: the Expanded Softsynth Plugin, read in place and never copied or stored in the output. The report names "
                  "its product, version (from its Info.plist) and SHA-256. Optional: the installed ESP is used when it is not given.")
-    converts = ("FM-X, AN-X, AWM2 and drum Parts, their arpeggios, effects, controllers, scenes and Live Sets, to the engines of the Oscairn "
-                "target. A source file that cannot be read is reported and skipped.")
-    loses = ("Motion sequences are reported, not converted. What an engine does not cover is listed per Part in the report "
+    converts = ("FM-X, AN-X, AWM2 and drum Parts, their arpeggios, motion sequences, effects, controllers, scenes and Live Sets, to the engines "
+                "of the Oscairn target. A source file that cannot be read is reported and skipped.")
+    loses = ("What an engine does not cover is listed per Part in the report "
              "(report.json: dropped, approximated, to do). Library and user files (.Y2L, .Y2U, .X8L, .X8U) and favorites are not read yet.")
 
     def add_flags(self, parser):

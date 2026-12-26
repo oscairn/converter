@@ -59,6 +59,7 @@ V0_11_ELEMENT = frozenset({"pan_scaling", "fine_keyfollow", "key_assign"})
 V0_11_2_ELEMENT = frozenset(f"box_sw{n}" for n in range(17, 33))
 V0_11_3_ELEMENT = frozenset(f"key_box_sw{n}" for n in range(1, 5))
 OLD_PART_RANGES_0_11_2 = {"bend_up": (0, 24), "bend_down": (-48, 0)}  # widened to -48..+24 in 0.11.3
+MOTION_LANES_FROM, MOTION_LANE_PARAM = (0, 13, 5), 71  # the first Sampler release with Motion Lanes 1-4 (box sources 18-21) as ids 71-74
 V0_13_4_FROM = (0, 13, 4)  # sounds of LIMITS' size and element numbers to 128; before: LIMITS_0_13_3 and 32
 KEY_BOX_FIELDS = [("dst", "Destination", 0), ("ratio", "Ratio", 128), ("pol", "Polarity", 0),
                   ("bank", "Curve Bank", 0), ("curve", "Curve Type", 0),
@@ -755,6 +756,11 @@ def engine_boxes(p, version="0.10.2"):
     return [(k, b["Controller Set Source"], b["Controller Set Destination"]) for k, b in
             enumerate((pfm.decode(raw, "part.ctrlbox") for raw in p["ctrlbox"][:box_limit]), 1)
             if b["Controller Set Switch"] and b["Controller Set Destination"] not in HOST]
+
+
+def motion_lane_param(src, version):
+    """The engine's parameter id for Motion Lane box sources 18-21 (ids 71-74) in an Oscairn Sampler of `version`, or None."""
+    return MOTION_LANE_PARAM + src - 18 if 18 <= src <= 21 and _version(version) >= MOTION_LANES_FROM else None
 
 
 def find_tool(explicit=None):

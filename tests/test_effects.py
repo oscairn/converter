@@ -413,18 +413,17 @@ class InThePart(unittest.TestCase):
             self.assertAlmostEqual(moved(k, x), down)
 
     def test_unbuilt_types_bus_effects_and_unconvertible_sources_stay_dropped(self):
-        # an effect type not built, a system effect's parameter, a motion sequence lane and an envelope follower
+        # an effect type not built, a system effect's parameter, the Master's envelope follower
         rep, doc, _, _ = self.organ(boxes=((1, 3, 64, False),), t=0x04 * 128)
         self.assertFalse([c for c in doc["controls"] if c["targets"]])
         self.assertIn(("dropped", "Controller Set Destination",
                        "Insertion Effect A Parameter 3: type 04 00 is not built in the effects plugins yet"),
                       [(i["status"], i["param"], i["note"]) for i in rep.parts[0]["items"] if i["block"] == "part.ctrlbox[1]"])
-        rep, doc, _, _ = self.organ(boxes=((1, 151, 64, False), (18, 16, 64, False), (22, 16, 64, False), (1, 24, 64, False)))
+        rep, doc, _, _ = self.organ(boxes=((1, 151, 64, False), (39, 16, 64, False), (1, 24, 64, False)))
         notes = [i["note"] for i in rep.parts[0]["items"] if i["block"].startswith("part.ctrlbox") and i["status"] == "dropped"]
         self.assertEqual(notes, ["Reverb Effect Parameter 1: a system effect's parameter (the host's controller boxes are "
                                  "written for insertion parameters and sends only)",
-                                 "a motion sequence lane: no Oscairn control stands for it",
-                                 "an envelope follower: no Oscairn control stands for it",
+                                 "the Master's envelope follower: Oscairn has none",
                                  "Insertion Effect A Parameter 24: the Rotary Speaker 1 plugin has no parameter for it"])
 
     def test_rotary_speed_box_without_the_rotary(self):
