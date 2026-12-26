@@ -1,4 +1,8 @@
+import json
 import math
+import os
+import subprocess
+import sys
 import unittest
 
 from perfconv import controls, effects, levels, performance, pfm, va
@@ -42,6 +46,26 @@ def drive(*pairs):
         fixed += point - 0.5 if t["relative"] else point
         absolute += not t["relative"]
     return min(1, max(0, fixed + (1 - absolute) * base))
+
+
+def both_sends():
+    """A Performance whose boxes reach both sends, as the bytes of its converted documents and states."""
+    p = fx.part(2)
+    box(p, 0, 1, 51, 32)
+    box(p, 1, 1, 50, 32)
+    _, (doc, states), sounds, _ = fx.convert(pfm.write(fx.performance(p)), "/x.pfm", Waves(None, None, []), performance.Plugins())
+    return json.dumps([doc, {k: repr(v.state) for k, v in states.items()}, [d for d, _ in sounds]])
+
+
+class Deterministic(unittest.TestCase):
+    def test_the_hash_seed_changes_nothing(self):
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        out = {subprocess.run([sys.executable, "-c", "from tests.test_controls import both_sends; print(both_sends())"], cwd=root, check=True,
+                              capture_output=True, env={**os.environ, "PYTHONHASHSEED": str(seed)}).stdout for seed in range(6)}
+        self.assertEqual(len(out), 1)
+        doc = json.loads(out.pop())[0]
+        self.assertEqual([s["bus"] for s in doc["parts"][0]["sends"]], sorted(s["bus"] for s in doc["parts"][0]["sends"]))
+        self.assertEqual(len(doc["parts"][0]["sends"]), 2)
 
 
 class Law(unittest.TestCase):

@@ -399,7 +399,7 @@ class Part:
         self.send_raw = raw
         if not self.send_kinds:
             return sends
-        for kind in self.send_kinds:
+        for kind in sorted(self.send_kinds):  # a set of strings: its own order changes with Python's hash seed
             self.send_base.setdefault(kind, 0.0)
         return [(k, self._send_level(k, self.send_rest.get(k, 0)) if k in self.send_kinds else g) for k, g in self.send_base.items()]
 
