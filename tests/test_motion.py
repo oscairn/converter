@@ -117,6 +117,7 @@ class PartLane(unittest.TestCase):
                 nodes = {n["key"]: n for n in doc["nodes"]}
                 lane, sound = doc["parts"][0]["chain"]
                 self.assertEqual([nodes[k]["plugin"]["id"] for k in (lane, sound)], [motion.PLUGIN_ID, plugin])
+                self.assertEqual(nodes[lane]["plugin"]["version"], "0.1.1")
                 self.assertEqual([nodes[lane][k] for k in ("inputs", "outputs", "noteInputs", "noteOutputs")], [[], [], 1, 0])
                 self.assertEqual([(w["kind"], w["from"], w["to"]) for w in doc["wires"] if w["part"] == 1],
                                  [("notes", "input", lane), ("notes", "input", sound), ("audio", sound, "output")])
@@ -447,7 +448,8 @@ class Follower(unittest.TestCase):
                 rep, doc, states, sounds = self.followed(engine, 22)
                 sound, follower = doc["parts"][0]["chain"]
                 node = next(n for n in doc["nodes"] if n["key"] == follower)
-                self.assertEqual((node["plugin"]["id"], len(node["inputs"]), len(node["outputs"])), (motion.FOLLOWER_ID, 1, 1))
+                self.assertEqual((node["plugin"]["id"], node["plugin"]["version"], len(node["inputs"]), len(node["outputs"])),
+                                 (motion.FOLLOWER_ID, "0.1.0", 1, 1))
                 self.assertEqual([(w["from"], w["to"]) for w in doc["wires"] if w["kind"] == "audio" and w["part"] == 1], [(sound, follower), (follower, "output")])
                 c = control(doc, "Envelope Follower 1")
                 self.assertEqual((c["part"], c["source"], c["value"]), (1, {"node": follower, "lane": 0}, 0.0))

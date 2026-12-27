@@ -19,9 +19,8 @@ from . import controls, oscairn, pcm, pfm
 from .effects import COMP_A_RELEASE_MS, oscs_state
 
 # Bundled with the host, as Oscairn LFO is (lfo.py): in no package repository.
-PLUGIN_ID, PLUGIN_FILE = "org.oscairn.motion-sequencer", "oscairn-motion-sequencer.clap"
-FOLLOWER_ID, FOLLOWER_FILE = "org.oscairn.envelope-follower", "oscairn-envelope-follower.clap"
-VERSION = "0.1.0"  # both
+PLUGIN_ID, PLUGIN_FILE, VERSION = "org.oscairn.motion-sequencer", "oscairn-motion-sequencer.clap", "0.1.1"
+FOLLOWER_ID, FOLLOWER_FILE, FOLLOWER_VERSION = "org.oscairn.envelope-follower", "oscairn-envelope-follower.clap", "0.1.0"
 (SWITCH, LOOP, SYNC, SPEED, GRID, MULTIPLY, KEY_RESET, POLARITY, AMPLITUDE, SMOOTHING, LENGTH, LOOP_START, DELAY, FADE_IN, VELOCITY_LOW,
  VELOCITY_HIGH, CURVE_A, CURVE_B, VALUES) = range(1, 20)  # the sequencer's parameters; the 16 steps' values from VALUES
 TYPES = VALUES + 16  # and their curves
@@ -239,7 +238,7 @@ def node(key, name):
 
 def follower_node(key, name):
     """A follower's node: an effect that passes its sound unchanged."""
-    return oscairn.effect_node(key, name, FOLLOWER_ID, VERSION, FOLLOWER_FILE)
+    return oscairn.effect_node(key, name, FOLLOWER_ID, FOLLOWER_VERSION, FOLLOWER_FILE)
 
 
 def note_wire(key):
