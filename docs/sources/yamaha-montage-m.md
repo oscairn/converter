@@ -54,6 +54,7 @@ The shared flags and the Oscairn target's (engines, plugins, packaging).
 | `--content` | no |  | what to convert, repeatable; this source's selectors are listed below (default: user) |
 | `--device` | no |  | a platform whose plugin builds the library names and (with --pack-published) carries: linux-arm64, linux-x86_64, macos-arm64, macos-x86_64, windows-x86_64, or a device profile (fantom-07). Repeatable. Default: this machine's platform. A plugin with no build for a platform asked for is warned about; the library keeps the other builds and every Performance |
 | `--drawbar-organ` | no |  | an AWM2 Part built from the tonewheel drawbar waveforms becomes Oscairn Organ (org.oscairn.organ): its element levels as drawbar positions, its percussion and key click elements as the organ's; a Part with drawbar waveforms it cannot map stays on the sample engine, the reason in the report (organ_not_mapped). Off by default: Oscairn Sampler plays every AWM2 Part |
+| `--dry-run` | no |  | print what would convert, be approximated or be lost, and which plugin builds are missing, without writing any files |
 | `--fm2-coverage` | no |  | Oscairn FM's own coverage report, for FM-X Parts: its fmbench, built from the source of the pinned org.oscairn.fm (default: $PERFCONV_FMBENCH, or fmbench on the PATH) |
 | `--from` | no | `yamaha-montage-m` | the source instrument and format, which picks the reader (`perfconv sources` lists them; default: yamaha-montage-m, as before this flag) |
 | `--key-assign` | no | `source` (one of single, source) | the Key Assign of a sample, Oscairn VA or Oscairn FM Part. source (the default): the source's value is carried, the faithful mapping. single: every such Part is written as Single, a difference from the source instrument, which stacks a voice on every strike of a sounding key in its Multi mode (the report says so for each Part whose source is Multi) |
@@ -62,7 +63,7 @@ The shared flags and the Oscairn target's (engines, plugins, packaging).
 | `--no-archive` | no |  | write the library folder only |
 | `--no-carry` | no |  | with --pack-published: leave this package's builds out of the archive and name its plugins as --published does, for the device to take from its repository (repeatable) |
 | `--no-effects` | no |  | leave effects out (reported), as for comparisons |
-| `--out` | yes |  | output folder (created; never inside this repository) |
+| `--out` | no |  | output folder (created; never inside this repository; required unless --dry-run) |
 | `--pack-plugins` | no |  | testing only: carry local builds (from --plugin-dir or the standard CLAP folders) in the archive |
 | `--pack-published` | no |  | as --published, and carry the published, signed build of each platform --device names (default: this machine's) in the archive |
 | `--package-cache` | no | `~/.cache/performance-converter` | where package files are kept by their hash |

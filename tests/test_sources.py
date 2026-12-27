@@ -144,6 +144,13 @@ class Esp(Base):
         self.assertIn("no such folder or installer package", self.refused("--esp", os.path.join(self.tmp.name, "none")))
         self.assertIn("no ESP found", self.refused("--esp", self.tmp.name))
 
+    def test_preset_without_installed_esp_asks_for_esp_flag(self):
+        missing = os.path.join(self.tmp.name, "no-such-esp.component")
+        with mock.patch.object(yamaha, "COMPONENT", missing):
+            err = self.refused("--content", "preset")
+        self.assertIn("--esp is required", err)
+        self.assertIn("Expanded Softsynth Plugin", err)
+
 
 class Devices(Base):
     def test_every_device_asked_for_is_named_and_a_missing_build_is_warned_about(self):
@@ -216,11 +223,43 @@ class Output(Base):
     def test_the_report_records_the_full_command_line(self):
         self.pfm(self.src)
         self.assertEqual(self.run_cli("--from", "yamaha-modx-m", "--content", self.src, "--limit", "1"), 0)
-        command = self.report()["command"]
+        rep = self.report()
+        command = rep["command"]
         self.assertEqual(command[0], "perfconv")
         self.assertEqual(command[1:4], ["convert", "--no-arps", "--repository"])
         self.assertIn("yamaha-modx-m", command)
         self.assertEqual(command[-2:], ["--out", self.out])
+        self.assertIn("org.oscairn.fm", rep["plugins"])
+
+    def test_dry_run_prints_summary_and_missing_builds_without_writing(self):
+        self.pfm(self.src)
+        target_out = os.path.join(self.tmp.name, "dry-out")
+        out_buf, err_buf = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out_buf), contextlib.redirect_stderr(err_buf):
+            rc = cli.main(["convert", "--no-arps", "--repository", REPOSITORY, "--repository-key", ROOT_KEY,
+                           "--package-cache", os.path.join(self.tmp.name, "cache"),
+                           "--from", "yamaha-montage-m", "--content", self.src,
+                           "--device", "macos-arm64", "--device", "windows-x86_64",
+                           "--dry-run", "--out", target_out])
+        self.assertEqual(rc, 0)
+        self.assertFalse(os.path.exists(target_out))
+        self.assertIn("Performances: 1", out_buf.getvalue())
+        self.assertIn("org.oscairn.fm 0.6.1 has no windows-x86_64 build", err_buf.getvalue())
+
+    def test_dry_run_works_without_out_and_real_run_requires_out(self):
+        self.pfm(self.src)
+        out_buf, err_buf = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out_buf), contextlib.redirect_stderr(err_buf):
+            rc = cli.main(["convert", "--no-arps", "--repository", REPOSITORY, "--repository-key", ROOT_KEY,
+                           "--package-cache", os.path.join(self.tmp.name, "cache"),
+                           "--from", "yamaha-montage-m", "--content", self.src, "--dry-run"])
+        self.assertEqual(rc, 0)
+        self.assertIn("Performances: 1", out_buf.getvalue())
+        err_missing = io.StringIO()
+        with contextlib.redirect_stderr(err_missing), self.assertRaises(SystemExit) as e:
+            cli.main(["convert", "--no-arps", "--from", "yamaha-montage-m", "--content", self.src])
+        self.assertNotEqual(e.exception.code, 0)
+        self.assertIn("--out", err_missing.getvalue())
 
 
 class Stub(Source):
@@ -233,11 +272,18 @@ class Stub(Source):
 
     def add_flags(self, parser):
         parser.add_argument("--stub-title", default="Stub", help="the performance's title")
+        parser.add_argument("--stub-ref", metavar="PATH", help="optional reference file for the stub source")
+        parser.add_argument("--require-stub-ref", action="store_true", help="require --stub-ref to be given")
 
     def prepare(self, args, out, staging, targets):
+        if args.require_stub_ref and not args.stub_ref:
+            raise SystemExit("--stub-ref is required for this run (provide a reference file from the stub instrument)")
         for top in ("Performances", "Sounds"):
             os.makedirs(os.path.join(staging, top), exist_ok=True)
         p = Prepared()
+        if args.stub_ref:
+            p.reference = [{"flag": "--stub-ref", "product": "Stub Reference", "version": "1.0",
+                            "path": args.stub_ref, "sha256": yamaha._file_hash(args.stub_ref)}]
         p.files = [os.path.join(out, "stub.txt")]  # the source's own "file": any bytes the reader takes
         with open(p.files[0], "w") as f:
             f.write(args.stub_title)
@@ -257,6 +303,16 @@ class StubSource(Base):
         self.assertEqual(self.names(), ["Mine"])
         self.assertEqual(self.report()["source"], "stub-test")
 
+    def test_a_stub_source_with_required_reference_refuses_missing_and_hashes_present(self):
+        self.assertIn("--stub-ref is required", self.refused("--from", "stub-test", "--require-stub-ref"))
+        ref_file = os.path.join(self.tmp.name, "ref.bin")
+        with open(ref_file, "wb") as f:
+            f.write(b"stub-reference-bytes")
+        self.assertEqual(self.run_cli("--from", "stub-test", "--require-stub-ref", "--stub-ref", ref_file), 0)
+        ref = self.report()["reference"][0]
+        self.assertEqual(ref["flag"], "--stub-ref")
+        self.assertEqual(ref["sha256"], yamaha._file_hash(ref_file))
+
     def test_a_flag_the_source_does_not_accept_is_an_error_naming_the_source(self):
         err = self.refused("--from", "stub-test", "--esp", "/x")
         self.assertIn("--esp is not accepted by --from stub-test", err)
@@ -265,12 +321,14 @@ class StubSource(Base):
         self.assertIn("unrecognized arguments: --nonsense", self.refused("--nonsense"))
 
     def test_sources_lists_every_one_and_an_unknown_one_is_refused(self):
-        out = io.StringIO()
-        with contextlib.redirect_stdout(out):
-            self.assertEqual(cli.main(["sources"]), 0)
-        text = out.getvalue()
-        for name in ("yamaha-montage-m", "yamaha-modx-m", "stub-test"):
-            self.assertIn(name, text)
+        for argv in (["sources"], ["--list-sources"]):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                self.assertEqual(cli.main(argv), 0)
+            text = out.getvalue()
+            for name in ("yamaha-montage-m", "yamaha-modx-m", "yamaha-dx7", "roland-d50",
+                         "piano-sfz", "piano-dspreset", "piano-sf2", "stub-test"):
+                self.assertIn(name, text)
         self.assertIn("invalid choice", self.refused("--from", "roland-zenology"))
 
 
@@ -312,6 +370,36 @@ class Pages(unittest.TestCase):
             cli.main(["convert", "--from", "yamaha-modx-m", "--help"])
         self.assertIn("content selectors", out.getvalue())
         self.assertIn("--esp", out.getvalue())
+
+    def test_sources_json_matches_registered_sources_and_tests(self):
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        entries = {e["id"]: e for e in sources.catalog()}
+        for source in {s.name: s for s in sources.REGISTRY.values()}.values():
+            if source.status == "test":
+                continue
+            self.assertIn(source.name, entries, f"{source.name} missing from perfconv/sources.json")
+            entry = entries[source.name]
+            self.assertEqual(tuple(entry.get("aliases", ())), tuple(source.aliases))
+            self.assertEqual(entry["status"], source.status)
+            self.assertEqual(entry["summary"], source.summary)
+        for entry in entries.values():
+            if entry["status"] == "supported":
+                self.assertTrue(entry.get("tests"), f"supported source {entry['id']} must name its tests")
+                for test_path in entry["tests"]:
+                    self.assertTrue(os.path.isfile(os.path.join(root, test_path)),
+                                    f"source {entry['id']} references missing test {test_path}")
+
+    def test_multi_maker_packages_and_compat_aliases(self):
+        import perfconv
+        from perfconv.sources.piano import dspreset, sf2, sfz
+        from perfconv.sources.roland import d50
+        from perfconv.sources.yamaha import dx7, pfm as yamaha_pfm
+        self.assertIs(perfconv.pfm, yamaha_pfm)
+        self.assertIs(perfconv.dx7, dx7)
+        self.assertIs(perfconv.d50, d50)
+        self.assertIs(perfconv.piano_sfz, sfz)
+        self.assertIs(perfconv.piano_dspreset, dspreset)
+        self.assertIs(perfconv.piano_sf2, sf2)
 
 
 if __name__ == "__main__":

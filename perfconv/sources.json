@@ -1,0 +1,147 @@
+{
+  "sources": [
+    {
+      "id": "yamaha-montage-m",
+      "aliases": ["yamaha-modx-m"],
+      "maker": "Yamaha",
+      "instrument": "MONTAGE M / MODX M",
+      "status": "supported",
+      "command": "perfconv convert --from yamaha-montage-m",
+      "summary": "Yamaha MONTAGE M / MODX M performances (.pfm), with their Live Sets",
+      "formats": [
+        {"extension": ".pfm", "container": "ESP performance file", "description": "Single performance (FM-X, AN-X, AWM2, Drum)"},
+        {"extension": ".lst", "container": "ESP Live Set file", "description": "Live Set pages and slot references"}
+      ],
+      "targets": [
+        {"source_engine": "FM-X", "oscairn_engine": "Oscairn FM", "plugin_id": "org.oscairn.fm"},
+        {"source_engine": "AN-X", "oscairn_engine": "Oscairn VA", "plugin_id": "org.oscairn.va"},
+        {"source_engine": "AWM2 / Drum", "oscairn_engine": "Oscairn Sampler", "plugin_id": "org.oscairn.sampler"},
+        {"source_engine": "AWM2 Drawbar Organ (--drawbar-organ)", "oscairn_engine": "Oscairn Organ", "plugin_id": "org.oscairn.organ"},
+        {"source_engine": "Arpeggio", "oscairn_engine": "Oscairn Arpeggiator", "plugin_id": "org.oscairn.arpeggiator"},
+        {"source_engine": "Effects", "oscairn_engine": "Oscairn Effects / Rotary", "plugin_id": "org.oscairn.effects"},
+        {"source_engine": "Motion Sequence", "oscairn_engine": "Oscairn Motion Sequencer", "plugin_id": "org.oscairn.motion-sequencer"}
+      ],
+      "not_carried": "Library and user archive files (.Y2L, .Y2U, .X8L, .X8U), favorites, and per-part engine gaps reported in report.json",
+      "tests": ["tests/test_convert.py", "tests/test_sources.py"]
+    },
+    {
+      "id": "yamaha-dx7",
+      "aliases": [],
+      "maker": "Yamaha",
+      "instrument": "DX7 / Dexed",
+      "status": "supported",
+      "command": "perfconv dx7",
+      "summary": "Yamaha DX7 / Dexed SysEx voice and bank dumps (.syx)",
+      "formats": [
+        {"extension": ".syx", "container": "MIDI SysEx", "description": "32-voice VMEM bank or 1-voice VCED dump"}
+      ],
+      "targets": [
+        {"source_engine": "DX7 6-op FM", "oscairn_engine": "Oscairn FM", "plugin_id": "org.oscairn.fm"}
+      ],
+      "not_carried": "Function parameters outside VCED/VMEM",
+      "tests": ["tests/test_dx7.py"]
+    },
+    {
+      "id": "roland-d50",
+      "aliases": [],
+      "maker": "Roland",
+      "instrument": "D-50",
+      "status": "supported",
+      "command": "perfconv d50",
+      "summary": "Roland D-50 SysEx single patch and 64-patch bank dumps (.syx)",
+      "formats": [
+        {"extension": ".syx", "container": "MIDI SysEx", "description": "Single edit-buffer patch or 64-patch bank dump"}
+      ],
+      "targets": [
+        {"source_engine": "LA Synthesis", "oscairn_engine": "Oscairn LA", "plugin_id": "org.oscairn.la"}
+      ],
+      "not_carried": "Incomplete dumps are skipped and reported",
+      "tests": ["tests/test_d50.py"]
+    },
+    {
+      "id": "piano-sfz",
+      "aliases": [],
+      "maker": "Generic",
+      "instrument": "SFZ Acoustic Piano",
+      "status": "supported",
+      "command": "perfconv piano",
+      "summary": "SFZ acoustic piano libraries (.sfz) to Oscairn Piano models",
+      "formats": [
+        {"extension": ".sfz", "container": "SFZ text + WAV/FLAC", "description": "SFZ acoustic piano instrument definition"}
+      ],
+      "targets": [
+        {"source_engine": "SFZ Piano", "oscairn_engine": "Oscairn Piano", "plugin_id": "org.oscairn.piano"}
+      ],
+      "not_carried": "Release samples, alternate pedal layer, round robins, extra microphones, samples over 128 MiB decoded",
+      "tests": ["tests/test_piano_sfz.py"]
+    },
+    {
+      "id": "piano-dspreset",
+      "aliases": [],
+      "maker": "Generic",
+      "instrument": "DecentSampler Acoustic Piano",
+      "status": "supported",
+      "command": "perfconv piano",
+      "summary": "DecentSampler acoustic piano libraries (.dspreset) to Oscairn Piano models",
+      "formats": [
+        {"extension": ".dspreset", "container": "DecentSampler XML + WAV/FLAC", "description": "DecentSampler acoustic piano preset"}
+      ],
+      "targets": [
+        {"source_engine": "DecentSampler Piano", "oscairn_engine": "Oscairn Piano", "plugin_id": "org.oscairn.piano"}
+      ],
+      "not_carried": "UI, MIDI, modulators, effects, release triggers, round robins, disabled groups, alternate pedal layer",
+      "tests": ["tests/test_piano_dspreset.py"]
+    },
+    {
+      "id": "piano-sf2",
+      "aliases": [],
+      "maker": "Generic",
+      "instrument": "SoundFont 2 Acoustic Piano",
+      "status": "supported",
+      "command": "perfconv piano",
+      "summary": "SoundFont 2 acoustic piano banks (.sf2) to Oscairn Piano models",
+      "formats": [
+        {"extension": ".sf2", "container": "RIFF sfbk", "description": "SoundFont 2 bank with 16-bit PCM samples"}
+      ],
+      "targets": [
+        {"source_engine": "SoundFont 2 Piano", "oscairn_engine": "Oscairn Piano", "plugin_id": "org.oscairn.piano"}
+      ],
+      "not_carried": "ROM samples, modulators, effects, samples over 128 MiB decoded",
+      "tests": ["tests/test_piano_sf2.py"]
+    },
+    {
+      "id": "yamaha-montage",
+      "aliases": ["yamaha-modx"],
+      "maker": "Yamaha",
+      "instrument": "MONTAGE / MODX",
+      "status": "planned",
+      "command": "perfconv convert --from yamaha-montage",
+      "summary": "Yamaha MONTAGE / MODX performances (.X7L/.X7U/.X8L/.X8U) with --firmware",
+      "formats": [
+        {"extension": ".X7L/.X7U/.X8L/.X8U", "container": "Yamaha library/user archive", "description": "MONTAGE / MODX library and user files"}
+      ],
+      "targets": [
+        {"source_engine": "FM-X / AWM2", "oscairn_engine": "Oscairn FM / Sampler", "plugin_id": "org.oscairn.fm"}
+      ],
+      "not_carried": "Not implemented yet",
+      "tests": []
+    },
+    {
+      "id": "roland-zenology",
+      "aliases": [],
+      "maker": "Roland",
+      "instrument": "ZENOLOGY",
+      "status": "planned",
+      "command": "perfconv convert --from roland-zenology",
+      "summary": "Roland ZENOLOGY tones (.svz) with --zenology-app",
+      "formats": [
+        {"extension": ".svz", "container": "SVZ sound bank", "description": "ZEN-Core / ZENOLOGY tone bank"}
+      ],
+      "targets": [
+        {"source_engine": "ZEN-Core", "oscairn_engine": "Oscairn VA / Sampler", "plugin_id": "org.oscairn.va"}
+      ],
+      "not_carried": "Not implemented yet",
+      "tests": []
+    }
+  ]
+}

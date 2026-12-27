@@ -1,11 +1,14 @@
-"""Sources: one module per maker family, behind the small interface `Source` that the command line dispatches on.
+"""Sources: one package per maker family, behind the small interface `Source` that the command line dispatches on.
 
 A source is a reader (what its content selectors and reference material are, and how one file becomes the
 shared intermediate that `performance.convert` produces), its flags and its documentation text. The shared
 output side (Oscairn documents, packaging, signing, reports) and the target engines (perfconv/targets) know
-nothing of a particular source. To add one: subclass `Source`, `register` an instance, and write its page
-with tools/source_docs.py (tests/test_sources.py fails when a page and the code disagree).
+nothing of a particular source. To add one: subclass `Source`, `register` an instance, add its entry to
+`perfconv/sources.json`, and write its page with tools/source_docs.py (tests/test_sources.py fails when a
+page or registry entry and the code disagree).
 """
+import json
+import os
 
 
 class Source:
@@ -47,6 +50,13 @@ class Prepared:
 
 
 REGISTRY = {}
+SOURCES_JSON = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "sources.json")
+
+
+def catalog():
+    """The machine-readable source registry (perfconv/sources.json)."""
+    with open(SOURCES_JSON) as f:
+        return json.load(f)["sources"]
 
 
 def register(source):
@@ -63,9 +73,19 @@ def get(name):
 
 
 def listing():
-    """Every --from value with its status and summary, one line each."""
-    return "\n".join(f"{n:<22}{REGISTRY[n].status:<12}{REGISTRY[n].summary}" + (f" (same reader as {REGISTRY[n].name})" if n != REGISTRY[n].name else "")
-                     for n in sorted(REGISTRY))
+    """Every source in perfconv/sources.json (plus any runtime-registered sources) with its status and summary."""
+    rows = {}
+    for entry in catalog():
+        cmd = entry.get("command", "")
+        via = f" [{cmd}]" if cmd and not cmd.startswith("perfconv convert --from ") else ""
+        rows[entry["id"]] = f"{entry['id']:<22}{entry['status']:<12}{entry['summary']}{via}"
+        for alias in entry.get("aliases", ()):
+            rows[alias] = f"{alias:<22}{entry['status']:<12}{entry['summary']} (same reader as {entry['id']})"
+    for n, src in REGISTRY.items():
+        if n not in rows:
+            suffix = f" (same reader as {src.name})" if n != src.name else ""
+            rows[n] = f"{n:<22}{src.status:<12}{src.summary}{suffix}"
+    return "\n".join(rows[k] for k in sorted(rows))
 
 
 from . import yamaha  # noqa: E402,F401  (registers the built-in sources)
