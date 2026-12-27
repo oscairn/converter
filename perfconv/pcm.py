@@ -33,7 +33,8 @@ import tempfile
 import time
 import zlib
 
-from . import awm2, oscairn, pfm
+from . import oscairn
+from .sources.yamaha import awm2, pfm
 
 PLUGIN_ID = "org.oscairn.sampler"
 PLUGIN_FILE = "oscairn-sampler.clap"

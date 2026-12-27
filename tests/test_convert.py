@@ -12,7 +12,7 @@ from contextlib import redirect_stdout
 from unittest import mock
 
 from perfconv import clapinfo, cli, oscairn, pcm, performance, pfm, report, va
-from perfconv.waves import Waves
+from perfconv.sources.yamaha.waves import Waves
 from tests import fixtures as fx
 
 
@@ -90,7 +90,7 @@ class Convert(Cli):
 class Zones(unittest.TestCase):
     def convert(self, *parts, arps=None):
         from perfconv import performance
-        from perfconv.waves import Waves
+        from perfconv.sources.yamaha.waves import Waves
         rep, (doc, _), _, _ = fx.convert(pfm.write(fx.performance(*parts)), "x.pfm", Waves(None, None, []),
                                          performance.Plugins(), arps)
         return rep, doc
@@ -118,7 +118,7 @@ class Zones(unittest.TestCase):
 class Names(unittest.TestCase):
     def test_no_name_carries_the_source_engine(self):
         from perfconv import performance
-        from perfconv.waves import Waves
+        from perfconv.sources.yamaha.waves import Waves
         suffixed, bare = fx.part(3, f"Init Normal ({pfm.ENGINES[3]})"), fx.part(3, f"({pfm.ENGINES[3]})")
         rep, (doc, _), sounds, _ = fx.convert(pfm.write(fx.performance(suffixed, bare)), "x.pfm", Waves(None, None, []),
                                               performance.Plugins())
@@ -174,7 +174,7 @@ class Receive(unittest.TestCase):
                 fx.set_values(perf, ("common", "c1"), "common.c1", _={"Keyboard After Touch Mode": 1})
                 fx.set_values(perf["parts"][0], ("p1",), "part.p1", _={"Receive After Touch": rat, "Receive PAT": rpat})
                 from perfconv import performance
-                from perfconv.waves import Waves
+                from perfconv.sources.yamaha.waves import Waves
                 rep, (doc, _), _, _ = fx.convert(pfm.write(perf), "x.pfm", Waves(None, None, []), performance.Plugins())
                 self.assertEqual(doc["parts"][0]["input"].get("receive"), want)
                 self.assertFalse([i for i in rep.parts[0]["items"] if i["param"].startswith("Receive ")])
@@ -183,7 +183,7 @@ class Receive(unittest.TestCase):
 class PerformanceControls(unittest.TestCase):
     def convert(self, common, c2=()):
         from perfconv import performance
-        from perfconv.waves import Waves
+        from perfconv.sources.yamaha.waves import Waves
         perf = fx.performance(fx.part(3))
         fx.set_values(perf, ("common", "c1"), "common.c1", _=common)
         fx.set_values(perf, ("common", "c2"), "common.c2", _=dict(c2))
@@ -204,7 +204,7 @@ class PerformanceControls(unittest.TestCase):
 
     def test_legato_slope_is_never_reported(self):
         from perfconv import performance
-        from perfconv.waves import Waves
+        from perfconv.sources.yamaha.waves import Waves
         for engine, poly in ((0, 0), (0, 1), (2, 0), (2, 1), (3, 0), (3, 1)):
             p = fx.part(engine)
             fx.set_values(p, ("p1",), "part.p1", _={"Mono/Poly Mode": poly})
@@ -214,7 +214,7 @@ class PerformanceControls(unittest.TestCase):
 
     def _part_items(self, p, c1=None, c2=None):
         from perfconv import performance
-        from perfconv.waves import Waves
+        from perfconv.sources.yamaha.waves import Waves
         perf = fx.performance(p)
         fx.set_values(perf, ("common", "c1"), "common.c1", _=c1 or {})
         fx.set_values(perf, ("common", "c2"), "common.c2", _=c2 or {})

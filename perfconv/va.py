@@ -23,7 +23,8 @@ import struct
 import subprocess
 import tempfile
 
-from . import oscairn, pcm, pfm
+from . import oscairn, pcm
+from .sources.yamaha import pfm
 
 PLUGIN_ID = "org.oscairn.va"
 PLUGIN_FILE = "oscairn-va.clap"

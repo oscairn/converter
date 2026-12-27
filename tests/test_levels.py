@@ -2,7 +2,7 @@ import math
 import unittest
 
 from perfconv import effects, levels, performance, pfm
-from perfconv.waves import Waves
+from perfconv.sources.yamaha.waves import Waves
 from tests import fixtures as fx
 
 

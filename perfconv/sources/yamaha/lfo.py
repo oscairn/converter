@@ -12,9 +12,10 @@ not have (delay, fades, a finite hold, one cycle only, random speed, restarting 
 """
 import math
 
-from . import controls, oscairn, pcm, pfm
-from .effects import Off
-from .report import APPROXIMATED, DROPPED, add
+from . import controls, pfm
+from ... import oscairn, pcm
+from ...effects import Off
+from ...report import APPROXIMATED, DROPPED, add
 
 # Bundled with the host, found there by its ID: it is in no package repository, so its version is not looked up in one.
 PLUGIN_ID, PLUGIN_FILE, VERSION = "org.oscairn.lfo", "oscairn-lfo.clap", "0.1.1"

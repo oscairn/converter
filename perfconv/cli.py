@@ -9,12 +9,16 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 import traceback
 
-from . import d50, dx7, liveset, oscairn, performance, piano_sfz, published, report, sourcedocs, sources, targets, va
+from . import oscairn, published, report, sourcedocs, sources, targets, va
 from .sources import yamaha
+from .sources.piano import sfz as piano_sfz
+from .sources.roland import d50
+from .sources.yamaha import dx7, liveset, performance
+from .sources.yamaha.waves import Waves
 from .targets.oscairn_engines import _pcm_tool, _packs, _v1_options, find_plugins, pins, plugin_versions  # noqa: F401  (find_plugins, pins: public)
-from .waves import Waves
 
 DEFAULT_SOURCE = "yamaha-montage-m"
 DEFAULT_TARGET = "oscairn"
@@ -47,7 +51,8 @@ def build_parser(source, target=None):
     """(the whole parser, its `convert` parser) for one source: the shared flags, the target's and the source's own."""
     target = target or targets.get(DEFAULT_TARGET)
     ap = argparse.ArgumentParser(prog="performance-converter", description=__doc__.splitlines()[0])
-    sub = ap.add_subparsers(dest="cmd", required=True)
+    ap.add_argument("--list-sources", action="store_true", help="list supported and planned sources from perfconv/sources.json and exit")
+    sub = ap.add_subparsers(dest="cmd", required=False)
     c = sub.add_parser("convert", help="convert performances", formatter_class=argparse.RawDescriptionHelpFormatter)
     c.add_argument("--from", dest="source", choices=sorted(sources.REGISTRY), default=DEFAULT_SOURCE, metavar="SOURCE",
                    help="the source instrument and format, which picks the reader (`perfconv sources` lists them; default: "
@@ -56,12 +61,14 @@ def build_parser(source, target=None):
                    help="what to convert, repeatable; this source's selectors are listed below (default: "
                         f"{source.default_content})")
     c.add_argument("inputs", nargs="*", help="the old form of --content: the same selectors, as positional arguments")
-    c.add_argument("--out", required=True, help="output folder (created; never inside this repository)")
+    c.add_argument("--out", help="output folder (created; never inside this repository; required unless --dry-run)")
     c.add_argument("--name", default="Converted Performances", help="the library's name")
     c.add_argument("--unlocked", action="store_true",
                    help="the same archive (.olib); only the report's install instructions change: install it as the user's own items "
                         "(library.install with asLibrary false: each item is copied into the user's storage under a new id) instead of "
                         "as a locked library (asLibrary true, the default)")
+    c.add_argument("--dry-run", action="store_true",
+                   help="print what would convert, be approximated or be lost, and which plugin builds are missing, without writing any files")
     c.add_argument("--no-archive", action="store_true", help="write the library folder only")
     c.add_argument("--release", type=_release, default="1",
                    help="the library's own version (default: 1); raise it at every re-issue, as the engine refuses a "
@@ -143,9 +150,12 @@ def _main(argv=None):
     args, extras = ap.parse_known_args(argv)
     if extras:
         _unknown_flag(ap, source, extras)
-    if args.cmd == "sources":
+    if args.list_sources or args.cmd == "sources":
         print(sources.listing())
         return 0
+
+    if not args.cmd:
+        ap.error("the following arguments are required: cmd")
 
     if args.cmd == "liveset":
         with open(args.file, "rb") as f:
@@ -173,15 +183,22 @@ def _main(argv=None):
         return va_coverage(args)
 
     target.check(args, c)
+    if not args.dry_run and not args.out:
+        c.error("the following arguments are required: --out")
     options = target.options(args)
     args.content = [*args.content, *args.inputs]
-    out = os.path.abspath(args.out)
-    staging = os.path.join(out, "library")
-    prep = source.prepare(args, out, staging, target)
+    tmp_dry = tempfile.TemporaryDirectory(prefix="perfconv-dry-run-") if args.dry_run else None
     try:
-        return _convert(args, prep, target, options, out, staging, ["perfconv", *argv], source)
+        out = tmp_dry.name if tmp_dry else os.path.abspath(args.out)
+        staging = os.path.join(out, "library")
+        prep = source.prepare(args, out, staging, target)
+        try:
+            return _convert(args, prep, target, options, out, staging, ["perfconv", *argv], source)
+        finally:
+            prep.close()
     finally:
-        prep.close()
+        if tmp_dry is not None:
+            tmp_dry.cleanup()
 
 
 def _convert_syx(module, args):
@@ -224,34 +241,45 @@ def _remove_stale(staging, items):
 def _convert(args, prep, tgt, options, out, staging, command, source):
     files = prep.files
     plugins = tgt.plugins(args)
-    reports, items, made, packs_used = [], [], {}, {}  # packs_used: item path -> its Samples/ and Waveforms/ files in order
+    reports, items, made, packs_used, used_plugins = [], [], {}, {}, {}  # packs_used: item path -> its Samples/ and Waveforms/ files in order
     for n, f in enumerate(files, 1):
         try:
             with open(f, "rb") as fh:
                 data = fh.read()
             rep, (doc, states), sounds, assets = prep.convert(data, f, plugins, options)
-            for path, blob in assets.items():
-                target = os.path.join(staging, path)
-                if not os.path.exists(target):
-                    os.makedirs(os.path.dirname(target), exist_ok=True)
-                    if isinstance(blob, str):
-                        shutil.copyfile(blob, target)
-                    else:
-                        with open(target, "wb") as fh:
-                            fh.write(blob)
-            group = []
-            for sdoc, sstates in sounds:
-                sdoc["lock"]["plugins"] = plugins.lock(sdoc["nodes"])
-                folder = oscairn.folder_name(sdoc["info"]["name"], sdoc["info"]["id"], ".osound")
-                oscairn.write_item(os.path.join(staging, "Sounds", folder), sdoc, sstates, "sound.json")
-                group.append(("sound", sdoc["info"]["id"], sdoc["info"]["name"], "Sounds/" + folder))
-            doc["lock"]["plugins"] = plugins.lock(doc["nodes"])
-            folder = oscairn.folder_name(doc["info"]["name"], doc["info"]["id"], ".oscairn")
-            oscairn.write_item(os.path.join(staging, "Performances", folder), doc, states, "performance.json")
-            group.append(("performance", doc["info"]["id"], doc["info"]["name"], "Performances/" + folder))
-            packs_used["Performances/" + folder] = [p for p in assets if p.startswith((oscairn.SAMPLES, oscairn.WAVEFORMS))]
-            items.append(group)
-            made[os.path.abspath(f)] = doc["info"]["id"]
+            for node in doc["nodes"]:
+                used_plugins[node["plugin"]["id"]] = node["plugin"]["version"]
+            for sdoc, _ in sounds:
+                for node in sdoc["nodes"]:
+                    used_plugins[node["plugin"]["id"]] = node["plugin"]["version"]
+            if args.dry_run:
+                for sdoc, _ in sounds:
+                    plugins.lock(sdoc["nodes"])
+                plugins.lock(doc["nodes"])
+                made[os.path.abspath(f)] = doc["info"]["id"]
+            else:
+                for path, blob in assets.items():
+                    target = os.path.join(staging, path)
+                    if not os.path.exists(target):
+                        os.makedirs(os.path.dirname(target), exist_ok=True)
+                        if isinstance(blob, str):
+                            shutil.copyfile(blob, target)
+                        else:
+                            with open(target, "wb") as fh:
+                                fh.write(blob)
+                group = []
+                for sdoc, sstates in sounds:
+                    sdoc["lock"]["plugins"] = plugins.lock(sdoc["nodes"])
+                    folder = oscairn.folder_name(sdoc["info"]["name"], sdoc["info"]["id"], ".osound")
+                    oscairn.write_item(os.path.join(staging, "Sounds", folder), sdoc, sstates, "sound.json")
+                    group.append(("sound", sdoc["info"]["id"], sdoc["info"]["name"], "Sounds/" + folder))
+                doc["lock"]["plugins"] = plugins.lock(doc["nodes"])
+                folder = oscairn.folder_name(doc["info"]["name"], doc["info"]["id"], ".oscairn")
+                oscairn.write_item(os.path.join(staging, "Performances", folder), doc, states, "performance.json")
+                group.append(("performance", doc["info"]["id"], doc["info"]["name"], "Performances/" + folder))
+                packs_used["Performances/" + folder] = [p for p in assets if p.startswith((oscairn.SAMPLES, oscairn.WAVEFORMS))]
+                items.append(group)
+                made[os.path.abspath(f)] = doc["info"]["id"]
         except published.Unavailable:
             raise  # the run stops: a library without its plugins' releases is not made
         except Exception as e:  # one bad file must not stop the run; it is reported
@@ -263,11 +291,12 @@ def _convert(args, prep, tgt, options, out, staging, command, source):
         if n % 250 == 0:
             print(f"{n}/{len(files)}", file=sys.stderr)
 
-    more, slot_reports = prep.finish(staging, made)
+    more, slot_reports = ([], []) if args.dry_run else prep.finish(staging, made)
     items += more
-    _remove_stale(staging, items)
+    if not args.dry_run:
+        _remove_stale(staging, items)
     split = []  # the error, when a setlist's library did not fit one archive
-    if not args.no_archive:
+    if not args.dry_run and not args.no_archive:
         lib_id = oscairn.stable_id("library", args.name)
         base = os.path.join(out, oscairn._UNSAFE.sub("_", args.name))
         paths = oscairn.write_archives(base, lib_id, args.name, staging, items,
@@ -288,12 +317,7 @@ def _convert(args, prep, tgt, options, out, staging, command, source):
         print("note: a library archive cannot carry asset libraries; install those named above from the repository",
               file=sys.stderr)
     s = report.summary(reports)
-    with open(os.path.join(out, "report.json"), "w") as f:
-        json.dump({"command": command, "source": source.name, "reference": prep.reference, "devices": args.device or None,
-                   "install": {"asLibrary": not args.unlocked},
-                   "warnings": [*prep.warnings, *getattr(plugins, "warnings", []), *split],
-                   "summary": s, "packages": plugins.packages(), "setlists": slot_reports, "performances": [r.to_json() for r in reports]}, f,
-                  indent=1, ensure_ascii=False)
+    warnings = [*prep.warnings, *getattr(plugins, "warnings", []), *split]
     text = report.summary_text(s)
     for sl in slot_reports:
         by = {}
@@ -303,8 +327,16 @@ def _convert(args, prep, tgt, options, out, staging, command, source):
         for k in ("dependency", "placeholder"):
             for r in by.get(k, []):
                 text += f"\n  {k}: page {r['page']} slot {r['slot']} {r['name']!r}" + (f" ({r['note']})" if k == "placeholder" else "")
-    with open(os.path.join(out, "summary.txt"), "w") as f:
-        f.write(text + "\n")
+    if not args.dry_run:
+        with open(os.path.join(out, "report.json"), "w") as f:
+            json.dump({"command": command, "source": source.name, "reference": prep.reference, "devices": args.device or None,
+                       "install": {"asLibrary": not args.unlocked},
+                       "plugins": dict(sorted(used_plugins.items())),
+                       "warnings": warnings,
+                       "summary": s, "packages": plugins.packages(), "setlists": slot_reports, "performances": [r.to_json() for r in reports]}, f,
+                      indent=1, ensure_ascii=False)
+        with open(os.path.join(out, "summary.txt"), "w") as f:
+            f.write(text + "\n")
     print(text)
     return 1 if s["errors"] or split else 0
 

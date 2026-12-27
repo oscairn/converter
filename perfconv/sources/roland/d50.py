@@ -19,7 +19,7 @@ import struct
 import sys
 import tempfile
 
-from . import oscairn
+from ... import oscairn
 
 PLUGIN_ID = "org.oscairn.la"
 PLUGIN_FILE = "oscairn-la.clap"

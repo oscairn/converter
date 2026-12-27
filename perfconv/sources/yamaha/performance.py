@@ -4,91 +4,16 @@ import os
 import re
 import sys
 
-from . import arp, awm2, controls, effects, fm2, fmx, levels, lfo, motion, organ, oscairn, pcm, pfm, scenes, va
-from .report import APPROXIMATED, Block, DROPPED, TODO, Report, add
+from . import arp, awm2, controls, fmx, levels, lfo, motion, pfm, scenes
+from ... import effects, fm2, organ, oscairn, pcm, va
+from ...plugins import DEFAULT_VERSION, ENGINE_NAMES, PLUGIN_FILES, RELEASED, SUPPORTED, Plugins  # noqa: F401
+from ...report import APPROXIMATED, Block, DROPPED, TODO, Report, add
 
 def ranges(lo, hi):
     """A limit pair as ranges: a low limit above the high one means everything outside them."""
     return [(lo, hi)] if lo <= hi else [(0, hi), (lo, 127)]
 
 
-class Plugins:
-    """Where the engines are installed on this machine (pathHint) and their versions: {plugin ID:
-    version} as the builds declare them (cli reads them, perfconv/clapinfo.py). `packed`: the
-    archive carries the builds, so a hint names only the bundle, never a folder on this machine.
-    `contexts`: {plugin ID: whether its build hosts its own sound contexts}, as the builds declare it.
-    `outputs`: {plugin ID: its audio outputs}, as the builds declare them.
-    `params`: {plugin ID: set of parameter IDs}, as the builds declare them."""
-
-    def __init__(self, paths=None, versions=None, packed=False, contexts=None, outputs=None, params=None):
-        self.paths, self.versions, self.packed, self.contexts = paths or {}, versions or {}, packed, contexts or {}
-        self.outputs = outputs or {}
-        self.params = {k: set(v) for k, v in (params or {}).items()}
-
-    def version(self, plugin_id):
-        return self.versions.get(plugin_id, RELEASED.get(plugin_id, DEFAULT_VERSION))
-
-    def available(self, plugin_id):
-        """Whether a node may use the plugin: local builds are named whether installed here or not."""
-        return True
-
-    def package_version(self, plugin_id):
-        """The bundle/package version holding `plugin_id`, if known (e.g. '0.4.2' for org.oscairn.effects)."""
-        return self.versions.get(effects.PACKAGE_ID) if plugin_id in effects.PACKAGE_PLUGINS else None
-
-    def pooled(self, plugin_id):
-        """Whether Oscairn wraps this instrument in a pool: unless its build hosts its own sound
-        contexts (for a build not read here, oscairn.NATIVE_CONTEXTS says)."""
-        return not self.contexts.get(plugin_id, plugin_id in oscairn.NATIVE_CONTEXTS)
-
-    def hint(self, plugin_id):
-        """The installed build, or where a CLAP would usually be installed (Oscairn then tries
-        its plugin store, and opens a stand-in if the plugin is nowhere)."""
-        if self.packed:  # Oscairn requires a hint; with no folder it falls through to its plugin store
-            return PLUGIN_FILES[plugin_id]
-        if plugin_id in self.paths:
-            return self.paths[plugin_id]
-        folder = os.path.expanduser("~/Library/Audio/Plug-Ins/CLAP") if sys.platform == "darwin" else os.path.expanduser("~/.clap")
-        return os.path.join(folder, PLUGIN_FILES[plugin_id])
-
-    def lock(self, nodes):
-        """A document's lock entries for these nodes: none for local builds."""
-        return []
-
-    def repositories(self, used):
-        """A library manifest's `pluginRepositories`: none for local builds."""
-        return []
-
-    def packages(self):
-        """The repository packages a converted library needs: none for local builds."""
-        return []
-
-    def dependencies(self, used, used_items=()):
-        """A library manifest's `dependencies.packages`: no plugin packages for local builds,
-        but any model-pack packages their items reference."""
-        return oscairn.model_packages(used_items)
-
-
-DEFAULT_VERSION = "0.1.0"  # for an engine whose build is not here, or not loadable on this machine
-RELEASED = {va.PLUGIN_ID: "0.18.2", pcm.PLUGIN_ID: "0.13.4",
-            fm2.PLUGIN_ID: "0.6.16", arp.PLUGIN_ID: "0.3.2", organ.PLUGIN_ID: "0.2.6",  # engines whose current release is past DEFAULT_VERSION
-            # the effect plugins as org.oscairn.effects 0.7.4 holds them
-            effects.REVERB: "0.11.1", effects.EQ: "0.5.1", effects.DELAY: "0.6.1", effects.DYNAMICS: "0.7.1",
-            effects.TREMOLO_ROTARY: "0.6.1", effects.CHORUS: "0.6.1", effects.AMP_CHAIN_PLUGIN: "0.6.1",
-            effects.ROTARY: "0.5.1"}
-# The plugin versions whose formats the converter writes, by series (0.x: a new minor version may
-# change them): --published takes the newest published release in its plugin's series.
-SUPPORTED = {arp.PLUGIN_ID: "0.3", va.PLUGIN_ID: "0.18.2",
-             pcm.PLUGIN_ID: "0.13", fm2.PLUGIN_ID: "0.6", organ.PLUGIN_ID: "0.2",
-             effects.EQ: "0.5", effects.DELAY: "0.6", effects.DYNAMICS: effects.DYNAMICS_SERIES, effects.REVERB: "0.11",
-             effects.TREMOLO_ROTARY: "0.6", effects.CHORUS: effects.CHORUS_SERIES,
-             effects.AMP_CHAIN_PLUGIN: effects.AMP_CHAIN_SERIES, effects.ROTARY: effects.ROTARY_SERIES}
-PLUGIN_FILES = {arp.PLUGIN_ID: arp.PLUGIN_FILE, va.PLUGIN_ID: va.PLUGIN_FILE, pcm.PLUGIN_ID: pcm.PLUGIN_FILE, fm2.PLUGIN_ID: fm2.PLUGIN_FILE,
-                organ.PLUGIN_ID: organ.PLUGIN_FILE, effects.EQ: effects.PLUGIN_FILE,
-                effects.DELAY: effects.PLUGIN_FILE, effects.DYNAMICS: effects.PLUGIN_FILE, effects.REVERB: effects.PLUGIN_FILE,
-                effects.TREMOLO_ROTARY: effects.PLUGIN_FILE, effects.CHORUS: effects.PLUGIN_FILE,
-                effects.AMP_CHAIN_PLUGIN: effects.PLUGIN_FILE, effects.ROTARY: effects.PLUGIN_FILE}
-ENGINE_NAMES = {va.PLUGIN_ID: "Oscairn VA", pcm.PLUGIN_ID: "Oscairn Sampler", fm2.PLUGIN_ID: "Oscairn FM", organ.PLUGIN_ID: "Oscairn Organ"}
 # a Part's receive switches -> the classes of the host's `input.receive` they leave out when off (the host filters them
 # per part from every device, an external keyboard's too); aftertouch is the host's for channel and key pressure together
 RECEIVE = {"Receive Pitch Bend": ("pitchBend",), "Receive Modulation Wheel": ("modulation",), "Receive Breath Controller": ("breath",),

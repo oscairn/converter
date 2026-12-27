@@ -57,7 +57,8 @@ Events are MIDI-like: a variable-length delta, a status byte (running status app
 import os
 import struct
 
-from . import oscairn, pfm
+from . import pfm
+from ... import oscairn
 
 PLUGIN_ID = "org.oscairn.arpeggiator"
 PLUGIN_FILE = "oscairn-arpeggiator.clap"

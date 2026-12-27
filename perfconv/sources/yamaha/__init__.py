@@ -10,14 +10,14 @@ import subprocess
 import sys
 import tempfile
 
-from . import Prepared, Source, register
-from .. import arp, liveset, performance, report, setlist, userwaves
-from ..waves import Waves
+from .. import Prepared, Source, register
+from ... import report
 
 COMPONENT = "/Library/Audio/Plug-Ins/Components/Expanded Softsynth Plugin for MONTAGE M.component"
 CONTENTS = "Contents/Resources/contents"
 FACTORY = COMPONENT + "/" + CONTENTS + "/performance"
 USER = "/Library/Yamaha/Expanded Softsynth Plugin for MONTAGE M/contents/current/performance"
+USER_CONTENT_DEFAULT = "/Library/Yamaha/Expanded Softsynth Plugin for MONTAGE M/contents/current"
 
 
 def add_flags(c):
@@ -28,7 +28,7 @@ def add_flags(c):
     c.add_argument("--waves", help="preset wave provider: a folder with one SFZ per waveform (see perfconv/waves.py)")
     c.add_argument("--user-waves", help="user wave provider, the same layout")
     c.add_argument("--wave-index", action="append", default=[], help="a wave index JSON (any Wave Select, libraries included)")
-    c.add_argument("--user-content", nargs="?", const=userwaves.DEFAULT_ROOT, metavar="DIR",
+    c.add_argument("--user-content", nargs="?", const=USER_CONTENT_DEFAULT, metavar="DIR",
                    help="read user and library waveforms from the instrument plugin's content folder "
                         "(default folder if none given) into DIR/userwaves")
     c.add_argument("--factory-arps", metavar="DIR",
@@ -156,6 +156,10 @@ def resolve(selectors, esp=None):
                 files.append(path)
             elif sel == "favorites":
                 raise SystemExit("--content favorites is not supported yet")
+            elif sel in ("preset", "factory"):
+                raise SystemExit(f"--esp is required for --content {sel}: the Expanded Softsynth Plugin was not found at {factory} "
+                                 "(pass --esp PATH to the ESP .component bundle, a folder holding one, or its .pkg installer "
+                                 "from Yamaha's MONTAGE M / MODX M software)")
             else:
                 raise SystemExit(f"no such file or folder: {path}")
     first = {}
@@ -166,6 +170,8 @@ def resolve(selectors, esp=None):
 
 class YamahaPrepared(Prepared):
     def __init__(self, args, out, staging, esp, files):
+        from . import arp, userwaves
+        from .waves import Waves
         self.esp, self.args, self.files = esp, args, files
         self.reference = [esp.record()] if esp.path is not None else None
         indexes = list(args.wave_index)
@@ -178,9 +184,11 @@ class YamahaPrepared(Prepared):
         self.arps = None if args.no_arps else arp.Library(args.factory_arps or esp.arpeggio, args.user_arps or arp.USER)
 
     def convert(self, data, path, plugins, options):
+        from . import performance
         return performance.convert(data, path, self.waves, plugins, self.arps, arp_only_when_on=self.args.arp_only_when_on, **options)
 
     def finish(self, staging, made):
+        from . import setlist
         items, slots = [], []
         if self.lives:  # setlists an earlier run left in the same --out
             shutil.rmtree(os.path.join(staging, "Setlists"), ignore_errors=True)
@@ -214,6 +222,7 @@ class YamahaMontageM(Source):
         add_flags(parser)
 
     def prepare(self, args, out, staging, targets):
+        from . import liveset
         esp = Esp(args.esp)
         try:
             selectors = list(args.content) or [self.default_content]

@@ -2,7 +2,7 @@
 import re
 from collections import Counter, defaultdict
 
-from . import pfm
+from .sources.yamaha import pfm
 
 CONVERTED, APPROXIMATED, DROPPED, TODO = "converted", "approximated", "dropped", "todo"
 

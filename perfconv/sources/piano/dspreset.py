@@ -12,7 +12,8 @@ import re
 import tempfile
 import xml.etree.ElementTree as ET
 
-from . import pcm, piano_sfz
+from ... import pcm
+from . import sfz as piano_sfz
 
 _CC_ATTR = re.compile(r"(lo|hi)cc(\d+)", re.IGNORECASE)
 _READ_ATTRS = frozenset({

@@ -15,7 +15,7 @@ import zlib
 from contextlib import redirect_stdout
 
 from perfconv import cli, oscairn, pcm, performance, pfm, report
-from perfconv.waves import Waves
+from perfconv.sources.yamaha.waves import Waves
 from tests import fixtures as fx
 from tests.fixtures import FakePacks
 

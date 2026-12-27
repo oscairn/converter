@@ -20,7 +20,8 @@ import struct
 import subprocess
 import tempfile
 
-from . import oscairn, pcm, waves
+from ... import oscairn, pcm
+from ..yamaha import waves
 
 MODEL_TYPE = "org.oscairn.piano.model"
 MODELS = f"Items/{MODEL_TYPE}/"
@@ -327,9 +328,9 @@ def convert_piano(path, out_path, packs, *, name=None, pedal="up", preset=None):
     if ext == ".dspreset":
         if preset is not None:
             raise ValueError("--preset is only used with .sf2 files")
-        from . import piano_dspreset
+        from . import dspreset as piano_dspreset
         return piano_dspreset.convert_dspreset(path, out_path, packs, name=name, pedal=pedal)
     if ext == ".sf2":
-        from . import piano_sf2
+        from . import sf2 as piano_sf2
         return piano_sf2.convert_sf2(path, out_path, packs, name=name, pedal=pedal, preset=preset)
     raise ValueError(f"unsupported piano format {ext!r} (expected .sfz, .dspreset, or .sf2)")
