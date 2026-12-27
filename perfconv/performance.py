@@ -244,7 +244,7 @@ def convert(data, source, waves, plugins, arps=None, with_effects=True, arp_only
             p = {**p, "p3": pfm.encode({"Portamento Time": min(127, max(0, time + glide))}, "part.p3", p["p3"])}
         lfo_slots = lfo.slots(p) if with_effects else {}  # the Part LFO's on the insertions: the host's, so the engine does not get them
         engine_id = {2: fm2.PLUGIN_ID, 3: va.PLUGIN_ID}.get(p["engine"], pcm.PLUGIN_ID)
-        lane_param = functools.partial({2: fm2.motion_lane_param, 3: va.modulator_param}.get(p["engine"], pcm.motion_lane_param),
+        lane_param = functools.partial({2: fm2.motion_lane_param, 3: va.modulator_param}.get(p["engine"], pcm.modulator_param),
                                        version=plugins.version(engine_id))
         sound, inputs = motion.engine_part(lfo.engine_part(p, lfo_slots), lane_param)  # `inputs`: where the engine reads a follower
         pb = {k: Block(sec, "part." + k, sound[k]) for k in ("p1", "p2", "p3", "lfo", "zone", "keyctrl", "arp")}
