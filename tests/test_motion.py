@@ -463,6 +463,12 @@ class Follower(unittest.TestCase):
             _, doc, _, _ = self.followed(3, src, *others, versions={va.PLUGIN_ID: "0.18.4"})
             self.assertEqual(control(doc, f"Envelope Follower {src - 21}")["targets"][0]["param"], 110 + src - 22)
 
+    def test_the_samplers_own_inputs_from_0_13_9(self):
+        for src in (22, 29, 37):
+            others = [fx.part(2, f"P{i}") for i in range(2, src - 20)]
+            _, doc, _, _ = self.followed(0, src, *others, versions={pcm.PLUGIN_ID: "0.13.9"})
+            self.assertEqual(control(doc, f"Envelope Follower {src - 21}")["targets"][0]["param"], 75 + src - 22)
+
     def test_another_part(self):
         for engine in PLUGIN:
             rep, doc, _, sounds = self.followed(engine, 23, fx.part(2, "Drums"))
