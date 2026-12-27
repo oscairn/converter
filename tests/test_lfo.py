@@ -270,3 +270,105 @@ class Oscillator(unittest.TestCase):
         self.assertEqual({k for k, _ in told}, {"LFO Wave", "LFO Delay Time", "LFO Fade In Time", "LFO Hold Time", "Part LFO Random Speed Depth",
                                                 "LFO Loop Switch"})
         self.assertEqual(self.state()[2], set())
+
+
+class FMSoundLfo(unittest.TestCase):
+    """Oscairn FM 0.7.0+ exports its own Sound LFO on param-target lane 0 (oscairn/fm#53)."""
+
+    def convert_fm(self, part, fm_version="0.7.0", common=(), **kw):
+        perf = fx.performance(part)
+        fx.set_values(perf["common"], ("c2",), "common.c2", _=dict(common))
+        versions = {**VERSIONS, fm2.PLUGIN_ID: fm_version}
+        rep, (doc, states), sounds, _ = fx.convert(pfm.write(perf), "t.pfm", Waves(None, None, []),
+                                                   performance.Plugins(versions=versions), **kw)
+        return rep.parts[0], doc, states, sounds
+
+    def test_routes_from_engine_lane_0_without_external_lfo_node(self):
+        _, doc, _, sounds = self.convert_fm(presence(engine=2, depth=48))
+        nodes = {n["key"]: n for n in doc["nodes"]}
+        self.assertEqual(lfos(doc), [])
+        sound, effect = doc["parts"][0]["chain"]
+        self.assertEqual([nodes[k]["plugin"]["id"] for k in (sound, effect)], [fm2.PLUGIN_ID, effects.EQ])
+        wires = [(w["kind"], w["from"], w["to"]) for w in doc["wires"] if w["part"] == 1]
+        self.assertEqual(wires, [("notes", "input", sound), ("audio", sound, effect), ("audio", effect, "output")])
+        c = control(doc, "Sound LFO")
+        self.assertEqual((c["part"], c["value"], c["source"]), (1, 0.5, {"node": sound, "lane": 0}))
+        self.assertEqual([(t["node"], t["param"], t["relative"]) for t in c["targets"]], [(effect, LEVEL, True)])
+        self.assertEqual([step((c["targets"][0], x)) for x in (0.0, 0.5, 1.0)], [15, 60, 105])
+        sdoc, _ = sounds[0]
+        skeys = sdoc["part"]["chain"]
+        self.assertEqual([n["plugin"]["id"] for n in sdoc["nodes"]], [fm2.PLUGIN_ID, effects.EQ])
+        self.assertEqual((sdoc["controls"][0]["name"], sdoc["controls"][0]["source"], sdoc["controls"][0]["targets"][0]["node"]),
+                         ("Sound LFO", {"node": skeys[0], "lane": 0}, skeys[1]))
+
+    def test_older_fm_keeps_external_lfo_node(self):
+        for old in ("0.6.16", "0.6.17"):
+            _, doc, _, _ = self.convert_fm(presence(engine=2), fm_version=old)
+            self.assertEqual(len(lfos(doc)), 1)
+            self.assertEqual(control(doc, "Part LFO")["source"], {"node": lfos(doc)[0], "lane": 0})
+
+    def test_unipolar_and_bipolar_wave_curves(self):
+        for wave, rest, ends in (
+            (0, 0.5, [(0.0, 15), (0.5, 60), (1.0, 105)]),
+            (1, 0.0, [(0.0, 60), (1.0, 105)]),
+            (2, 0.0, [(0.0, 60), (1.0, 105)]),
+            (3, 1.0, [(0.0, 15), (1.0, 60)]),
+        ):
+            _, doc, _, _ = self.convert_fm(presence(engine=2, depth=48, LFO_Wave=wave))
+            c = control(doc, "Sound LFO")
+            self.assertEqual(c["value"], rest, wave)
+            for x, want in ends:
+                self.assertEqual(step((c["targets"][0], x)), want, (wave, x))
+
+    def test_engine_handles_lfo_envelope_and_waves_without_approximations(self):
+        p = presence(engine=2, depth=48, LFO_Wave=11, LFO_Delay_Time=9, LFO_Fade_In_Time=9, LFO_Hold_Time=9,
+                     Part_LFO_Random_Speed_Depth=9, LFO_Key_On_Reset=2, LFO_Destination_2=75, LFO_Depth_2=20,
+                     p1={"LFO Loop Switch": 1})
+        seen = []
+        sec, doc, _, _ = self.convert_fm(p, fm2_coverage=lambda text: seen.append(text) or [])
+        self.assertEqual(lfos(doc), [])
+        self.assertEqual(notes(sec, "approximated"), set())
+        self.assertNotIn("slfo_depth1", seen[0])
+        self.assertIn("slfo_depth2=20", seen[0])
+
+    def test_speed_box_stays_engine_only_and_depth_box_uses_dedicated_lfo(self):
+        p = presence(engine=2, LFO_Speed=20)
+        box(p, 0, 8, 56, 16)
+        fx.set_values(p, ("p2",), "part.p2", _={"Assignable Knob 1 Value": 1023})
+        seen = []
+        _, doc, _, _ = self.convert_fm(p, fm2_coverage=lambda text: seen.append(text) or [])
+        self.assertEqual(lfos(doc), [])
+        self.assertIn("box1_dst=56", seen[0])
+        self.assertEqual({t["node"] for t in control(doc, "Assign 1")["targets"]}, {doc["parts"][0]["chain"][0]})
+
+        # Slot 1 has a depth box -> dedicated external LFO; slot 2 has none -> engine lane 0
+        p2 = presence(engine=2, depth=0, LFO_Destination_2=1, LFO_Depth_2=30)
+        box(p2, 0, 1, 57, 32)
+        _, doc2, _, _ = self.convert_fm(p2)
+        self.assertEqual(len(lfos(doc2)), 1)
+        own = lfos(doc2)[0]
+        fm_node = next(n["key"] for n in doc2["nodes"] if n["plugin"]["id"] == fm2.PLUGIN_ID)
+        self.assertEqual(control(doc2, "Part LFO 1")["source"], {"node": own, "lane": 0})
+        self.assertEqual(control(doc2, "Sound LFO")["source"], {"node": fm_node, "lane": 0})
+
+    def test_mod_wheel_on_same_param_and_two_slots_add(self):
+        p = presence(engine=2, depth=16, raw=40)
+        box(p, 0, 1, 3, 16)
+        _, doc, _, _ = self.convert_fm(p)
+        (a,), (b,) = control(doc, "Sound LFO")["targets"], control(doc, "Mod Wheel")["targets"]
+        self.assertEqual((a["relative"], b["relative"], a["base"]), (True, True, b["base"]))
+        self.assertEqual([step((a, x), (b, 1.0)) for x in (0.0, 0.5, 1.0)], [55, 70, 85])
+
+        p2 = presence(engine=2, destination=34, depth=16, LFO_Destination_2=34, LFO_Depth_2=16)
+        _, doc2, _, _ = self.convert_fm(p2)
+        self.assertEqual(lfos(doc2), [])
+        (t,) = control(doc2, "Sound LFO")["targets"]
+        self.assertEqual(step((t, 1.0)), 90)
+
+    def test_shallow_depth_and_off_insertion_emit_no_control(self):
+        sec, doc, _, _ = self.convert_fm(presence(engine=2, depth=1))
+        self.assertEqual((lfos(doc), doc["controls"], notes(sec, "dropped")), ([], [], set()))
+        off = presence(engine=2)
+        fx.set_values(off, ("p1",), "part.p1", _={"Insertion FX A Switch": 0})
+        sec, doc, _, _ = self.convert_fm(off)
+        self.assertEqual((lfos(doc), doc["controls"], notes(sec, "dropped")), ([], [], set()))
