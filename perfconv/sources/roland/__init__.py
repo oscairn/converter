@@ -1,4 +1,4 @@
-"""Roland maker family sources: D-50 SysEx and ZEN-Core / ZENOLOGY / FANTOM (.svz)."""
+"""Roland maker family sources: D-50 SysEx and ZEN-Core / ZENOLOGY / FANTOM (.svz, .SVD)."""
 import glob
 import hashlib
 import os
@@ -7,7 +7,7 @@ import shutil
 
 from .. import Prepared, Source, register
 from ... import oscairn, report
-from . import d50, svz, zencore  # noqa: F401
+from . import d50, svd, svz, zencore  # noqa: F401
 
 
 def _file_hash(path: str) -> str:
@@ -54,12 +54,17 @@ def _fingerprint_reference(flag: str, product: str, path: str) -> dict:
 
 
 def resolve(selectors) -> list[str]:
-    """Resolve ``--content`` selectors into deduplicated ``.svz`` file paths in order."""
+    """Resolve ``--content`` selectors into deduplicated ``.svz`` / ``.SVD`` file paths in order."""
     files = []
     for sel in selectors:
         path = os.path.expanduser(sel)
         if os.path.isdir(path):
-            found = sorted(glob.glob(os.path.join(path, "**", "*.svz"), recursive=True))
+            found = []
+            for root, dirs, names in os.walk(path):
+                dirs.sort()
+                for name in sorted(names):
+                    if os.path.splitext(name)[1].lower() in (".svz", ".svd"):
+                        found.append(os.path.join(root, name))
             files.extend(found)
         elif os.path.isfile(path):
             files.append(path)
@@ -72,7 +77,18 @@ def resolve(selectors) -> list[str]:
 
 
 def _report_for_bank(bank: zencore.SvzBank, path: str) -> report.Report:
-    name = bank.tones[0].common.name if len(bank.tones) == 1 else os.path.basename(path)
+    if bank.scenes:
+        name = bank.scenes[0].name
+    elif len(bank.tones) == 1 and not (bank.vtw_tones or bank.piano_tones or bank.ep_tones):
+        name = bank.tones[0].common.name
+    elif len(bank.vtw_tones) == 1 and not (bank.tones or bank.piano_tones or bank.ep_tones):
+        name = bank.vtw_tones[0].name
+    elif len(bank.piano_tones) == 1 and not (bank.tones or bank.vtw_tones or bank.ep_tones):
+        name = bank.piano_tones[0].name
+    elif len(bank.ep_tones) == 1 and not (bank.tones or bank.vtw_tones or bank.piano_tones):
+        name = bank.ep_tones[0].name
+    else:
+        name = os.path.basename(path)
     rep = report.Report(path, name)
     rep.zencore = zencore.bank_coverage(bank)
 
@@ -110,6 +126,26 @@ def _report_for_bank(bank: zencore.SvzBank, path: str) -> report.Report:
         if not tone.mfx.bypass and tone.mfx.mfx_type != 0 and not tone.mfx.mapped_in_phase1b:
             report.add(part, report.TODO, "MFX", tone.mfx.mfx_name, "MFX algorithm not yet mapped")
 
+    for vt in bank.vtw_tones:
+        part = rep.part(idx, vt.name, "VTW Organ")
+        part["target"] = "org.oscairn.organ"
+        idx += 1
+        report.add(part, report.CONVERTED, "VTW", "Drawbars")
+        if vt.rotary_on:
+            report.add(part, report.CONVERTED, "VTW", "VK Rotary")
+
+    for pt in bank.piano_tones:
+        part = rep.part(idx, pt.name, pt.engine)
+        part["target"] = "org.oscairn.piano"
+        idx += 1
+        report.add(part, report.CONVERTED, pt.engine, "Acoustic Piano")
+
+    for et in bank.ep_tones:
+        part = rep.part(idx, et.name, "SN-EP")
+        part["target"] = "org.oscairn.ep"
+        idx += 1
+        report.add(part, report.CONVERTED, "SN-EP", f"Electric Piano ({et.ep_type})")
+
     for me in bank.model_expansions:
         part = rep.part(idx, me.name, "MDLa")
         part["target"] = "deferred (Phase 2)"
@@ -141,10 +177,11 @@ class RolandPrepared(Prepared):
         self.key_assign = key_assign
 
     def convert(self, data, path, plugins, options):
-        bank = zencore.parse_svz(data, source_name=path)
+        bank = svd.parse_svd(data, source_name=path) if svd.is_svd(data, path) else zencore.parse_svz(data, source_name=path)
         if self.dry_run:
             rep = _report_for_bank(bank, path)
-            doc = {"info": {"id": oscairn.stable_id("roland-svz", os.path.abspath(path)), "name": rep.name}, "nodes": []}
+            kind = "roland-svd" if bank.container_kind == "SVD" else "roland-svz"
+            doc = {"info": {"id": oscairn.stable_id(kind, os.path.abspath(path)), "name": rep.name}, "nodes": []}
             return rep, (doc, {}), [], {}
         from . import convert as roland_convert
         return roland_convert.convert_bank(
@@ -161,8 +198,8 @@ class RolandZenology(Source):
     aliases = ("roland-fantom",)
     status = "experimental"
     needs_target_tools = False
-    summary = "Roland ZEN-Core / ZENOLOGY / FANTOM tones and scenes (.svz)"
-    content = {"PATH": "a .svz file, or a folder of them (repeatable)"}
+    summary = "Roland ZEN-Core / ZENOLOGY / FANTOM tones and scenes (.svz, .SVD)"
+    content = {"PATH": "a .svz or .SVD file, or a folder of them (repeatable)"}
     default_content = "."
     reference = (
         "`--zenology-app PATH` and `--firmware PATH`: optional user-supplied local ZENOLOGY / ZENOLOGY Pro bundle "
@@ -170,15 +207,20 @@ class RolandZenology(Source):
         "and SHA-256."
     )
     converts = (
-        "Parses .svz containers (SVZa, ZCOR 4-partial ZEN-Core Tones, SCEN 16-part Scenes, WAVE embedded multisamples) "
-        "and converts Tones to org.oscairn.sampler Sounds (OSMP v1), Matrix Control 1-4 to Sampler Controller Boxes, "
-        "55+ Roland MFX algorithms to org.oscairn.effects.* (with org.oscairn.effects.roland models for CE-1, Juno-106, "
-        "SDD-320 Dimension D, SBF-325 Flanger, PH-1 Phaser, VK Rotary, RE-201 Space Echo, JC-120 Clean, Boss OD-1, and "
-        "Boss DS-1), and 16-part Scenes to multi-zone Oscairn Performances and Format 4 .olib archives. "
-        "When targeting org.oscairn.sampler >= 0.15.0, VA (Saw/Square/PWM/Triangle/Sine), SuperSAW, and White/Pink Noise "
-        "partials, paired-element Sync/PCM-Sync/Ring/XMOD/Booster structures, PKG/LPF2/LPF3 TVF modes, LFO2, and "
-        "per-element 16-step LFOs emit natively with the org.oscairn.sampler.roland-zencore model; older Sampler builds "
-        "fall back to single-cycle VA bridge waveforms."
+        "Parses .svz and FANTOM / FANTOM-0 .SVD containers (SVZa/SVDa/SVD backup headers, ZCOR 4-partial ZEN-Core Tones, "
+        "VTW Virtual Tone Wheel Organs, VPN V-Piano & SNAP SuperNATURAL Acoustic Pianos, SNEP SuperNATURAL Electric Pianos, "
+        "SCEN 16-part Scenes, and WAVE embedded multisamples). Converts ZEN-Core Tones to org.oscairn.sampler Sounds "
+        "(OSMP v1), Matrix Control 1-4 to Sampler Controller Boxes, 55+ Roland MFX algorithms to org.oscairn.effects.* "
+        "(with org.oscairn.effects.roland models for CE-1, Juno-106, SDD-320 Dimension D, SBF-325 Flanger, PH-1 Phaser, "
+        "VK Rotary, RE-201 Space Echo, JC-120 Clean, Boss OD-1, and Boss DS-1), VTW Organ Tones to org.oscairn.organ "
+        "(with org.oscairn.organ.roland-vtw voicing, tube overdrive, and VK Rotary), V-Piano / SuperNATURAL Acoustic "
+        "Piano Tones to org.oscairn.piano (with lid, resonance, hammer, stretch tuning, and per-note voicing models), "
+        "SuperNATURAL EP Tones to org.oscairn.ep (tine/reed/clavinet, bell, bark/pickup, tremolo, drive, cabinet, and "
+        "per-note voicing models), and mixed-engine 16-part Scenes to multi-zone Oscairn Performances and Format 4 .olib "
+        "archives. When targeting org.oscairn.sampler >= 0.15.0, VA (Saw/Square/PWM/Triangle/Sine), SuperSAW, and "
+        "White/Pink Noise partials, paired-element Sync/PCM-Sync/Ring/XMOD/Booster structures, PKG/LPF2/LPF3 TVF modes, "
+        "LFO2, and per-element 16-step LFOs emit natively with the org.oscairn.sampler.roland-zencore model; older Sampler "
+        "builds fall back to single-cycle VA bridge waveforms."
     )
     loses = (
         "MDLa Model Expansion tones (JUPITER-8, JUNO-106, JX-8P, SH-101, JD-800) are detected and deferred to Phase 2. "
@@ -215,7 +257,7 @@ class RolandZenology(Source):
         selectors = list(args.content) or [self.default_content]
         files = resolve(selectors)[:args.limit]
         if not files:
-            raise SystemExit("roland-zenology: no .svz files found (pass --content FILE.svz or a folder of .svz files)")
+            raise SystemExit("roland-zenology: no .svz or .SVD files found (pass --content FILE.svz/.SVD or a folder)")
 
         packs = None
         if not args.dry_run:

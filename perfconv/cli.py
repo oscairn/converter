@@ -300,6 +300,15 @@ def _convert(args, prep, tgt, options, out, staging, command, source):
                             with open(target, "wb") as fh:
                                 fh.write(blob)
                 group = []
+                for path, blob in assets.items():
+                    if path.startswith("Items/") and path.endswith("/model.json"):
+                        parts_p = path.split("/")
+                        if len(parts_p) == 4:
+                            item_kind, item_folder = parts_p[1], parts_p[2]
+                            mdoc = json.loads(blob.decode("utf-8") if isinstance(blob, bytes) else open(blob, encoding="utf-8").read())
+                            minfo = mdoc.get("info", {})
+                            group.append((item_kind, minfo.get("id", item_folder), minfo.get("name", item_folder),
+                                          f"Items/{item_kind}/{item_folder}"))
                 for sdoc, sstates in sounds:
                     sdoc["lock"]["plugins"] = plugins.lock(sdoc["nodes"])
                     folder = oscairn.folder_name(sdoc["info"]["name"], sdoc["info"]["id"], ".osound")

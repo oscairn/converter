@@ -181,19 +181,23 @@
       "id": "roland-zenology",
       "aliases": ["roland-fantom"],
       "maker": "Roland",
-      "instrument": "ZENOLOGY / FANTOM (ZEN-Core)",
+      "instrument": "ZENOLOGY / FANTOM (ZEN-Core, VTW, V-Piano, SuperNATURAL)",
       "status": "experimental",
       "command": "perfconv convert --from roland-zenology",
-      "summary": "Roland ZEN-Core / ZENOLOGY / FANTOM tones and scenes (.svz)",
+      "summary": "Roland ZEN-Core / ZENOLOGY / FANTOM tones and scenes (.svz, .SVD)",
       "formats": [
-        {"extension": ".svz", "container": "SVZa chunked sound bank", "description": "ZEN-Core 4-partial tones (ZCOR), 16-part scenes (SCEN), embedded waves (WAVE), and Model Expansion detection (MDLa)"}
+        {"extension": ".svz", "container": "SVZa chunked sound bank", "description": "ZEN-Core 4-partial tones (ZCOR), 16-part scenes (SCEN), embedded waves (WAVE), and Model Expansion detection (MDLa)"},
+        {"extension": ".SVD", "container": "FANTOM / FANTOM-0 Scene & User Backup", "description": "Mixed-engine Scenes (SCEN) with ZEN-Core (ZCOR), VTW Organ (VTW), V-Piano (VPN), SuperNATURAL Piano (SNAP), SuperNATURAL EP (SNEP), and MDLa"}
       ],
       "targets": [
         {"source_engine": "ZEN-Core", "oscairn_engine": "Oscairn Sampler", "plugin_id": "org.oscairn.sampler"},
-        {"source_engine": "MFX / Scene Effects", "oscairn_engine": "Oscairn Effects", "plugin_id": "org.oscairn.effects"}
+        {"source_engine": "VTW Organ", "oscairn_engine": "Oscairn Organ", "plugin_id": "org.oscairn.organ"},
+        {"source_engine": "V-Piano / SuperNATURAL Piano", "oscairn_engine": "Oscairn Piano", "plugin_id": "org.oscairn.piano"},
+        {"source_engine": "SuperNATURAL EP", "oscairn_engine": "Oscairn EP", "plugin_id": "org.oscairn.ep"},
+        {"source_engine": "MFX / VK Rotary / Scene Effects", "oscairn_engine": "Oscairn Effects / Rotary", "plugin_id": "org.oscairn.effects"}
       ],
-      "not_carried": "Milestone 1A covers .svz parsing and --dry-run coverage reporting; full Tone/Scene conversion lands in Milestone 1B and MDLa Model Expansions are deferred to Phase 2",
-      "tests": ["tests/test_roland_svz.py"]
+      "not_carried": "MDLa Model Expansions (JUPITER-8, JUNO-106, JX-8P, SH-101, JD-800) are detected and deferred to Phase 2; unresolved ROM wave IDs require --waves",
+      "tests": ["tests/test_roland_svz.py", "tests/test_roland_convert.py", "tests/test_roland_svd.py", "tests/test_roland_vtw_sn.py"]
     }
   ]
 }

@@ -441,7 +441,12 @@ class ZenCoreScene:
 class SvzBank:
     source_name: str
     format_version: int = 1
+    container_kind: str = "SVZ"
+    hardware_model: str = ""
     tones: list[ZenCoreTone] = field(default_factory=list)
+    vtw_tones: list = field(default_factory=list)
+    piano_tones: list = field(default_factory=list)
+    ep_tones: list = field(default_factory=list)
     model_expansions: list[ModelExpansionTone] = field(default_factory=list)
     scenes: list[ZenCoreScene] = field(default_factory=list)
     embedded_waves: list[svz.WaveHeader] = field(default_factory=list)
@@ -894,6 +899,9 @@ def parse_svz(data: bytes, source_name: str = "") -> SvzBank:
     format_version = container.format_version
 
     tones = []
+    vtw_tones = []
+    piano_tones = []
+    ep_tones = []
     model_expansions = []
     scenes = []
     embedded_waves = []
@@ -907,6 +915,18 @@ def parse_svz(data: bytes, source_name: str = "") -> SvzBank:
         elif ch.fourcc == "ZCOR":
             tones.append(parse_zcor(ch.data, default_name=default_name, default_category=default_category,
                                     format_version=format_version))
+        elif ch.fourcc in ("VTW ", "VTWa"):
+            from . import vtw as roland_vtw
+            vtw_tones.append(roland_vtw.parse_vtw(ch.data, default_name=default_name))
+        elif ch.fourcc in ("VPN ", "VPNa"):
+            from . import keys as roland_keys
+            piano_tones.append(roland_keys.parse_vpiano(ch.data, default_name=default_name))
+        elif ch.fourcc == "SNAP":
+            from . import keys as roland_keys
+            piano_tones.append(roland_keys.parse_snap(ch.data, default_name=default_name))
+        elif ch.fourcc == "SNEP":
+            from . import keys as roland_keys
+            ep_tones.append(roland_keys.parse_snep(ch.data, default_name=default_name))
         elif ch.fourcc == "MDLa":
             model_expansions.append(parse_mdla(ch.data))
         elif ch.fourcc == "SCEN":
@@ -921,7 +941,11 @@ def parse_svz(data: bytes, source_name: str = "") -> SvzBank:
     return SvzBank(
         source_name=source_name,
         format_version=format_version,
+        container_kind="SVZ",
         tones=tones,
+        vtw_tones=vtw_tones,
+        piano_tones=piano_tones,
+        ep_tones=ep_tones,
         model_expansions=model_expansions,
         scenes=scenes,
         embedded_waves=embedded_waves,
@@ -993,6 +1017,9 @@ def bank_coverage(bank: SvzBank) -> dict:
     return {
         "files": 1,
         "tones": len(bank.tones),
+        "vtw_tones": len(bank.vtw_tones),
+        "piano_tones": len(bank.piano_tones),
+        "ep_tones": len(bank.ep_tones),
         "scenes": len(bank.scenes),
         "model_expansions": dict(sorted(model_expansions.items())),
         "model_expansions_total": len(bank.model_expansions),
@@ -1015,7 +1042,8 @@ def bank_coverage(bank: SvzBank) -> dict:
 
 def merge_coverage(coverages: list[dict]) -> dict:
     """Merge multiple per-file coverage dicts into one aggregate summary."""
-    sum_keys = ("files", "tones", "scenes", "model_expansions_total", "partials_total", "partials_enabled",
+    sum_keys = ("files", "tones", "vtw_tones", "piano_tones", "ep_tones", "scenes",
+                "model_expansions_total", "partials_total", "partials_enabled",
                 "step_lfo_partials", "lfo2_active_partials", "matrix_routes_active", "embedded_waves")
     map_keys = ("model_expansions", "osc_types", "structures", "tvf_types", "mfx_types",
                 "mfx_unmapped", "phase1c_needed", "unknown_chunks")
@@ -1037,9 +1065,19 @@ def format_coverage(cov: dict) -> str:
     def _pairs(d):
         return ", ".join(f"{k}: {v}" for k, v in d.items()) if d else "none"
 
+    extra_engines = []
+    if cov.get("vtw_tones"):
+        extra_engines.append(f"{cov['vtw_tones']} VTW organs")
+    if cov.get("piano_tones"):
+        extra_engines.append(f"{cov['piano_tones']} V-Piano/SN-AP")
+    if cov.get("ep_tones"):
+        extra_engines.append(f"{cov['ep_tones']} SN-EP")
+    extra_str = (", " + ", ".join(extra_engines)) if extra_engines else ""
+
+    file_label = ".svz/.SVD" if extra_engines else ".svz"
     lines = [
-        f"ZEN-Core coverage ({cov['files']} .svz files): "
-        f"{cov['tones']} tones, {cov['scenes']} scenes, "
+        f"ZEN-Core coverage ({cov['files']} {file_label} files): "
+        f"{cov['tones']} tones{extra_str}, {cov['scenes']} scenes, "
         f"{cov['partials_enabled']}/{cov['partials_total']} active partials, "
         f"{cov['model_expansions_total']} Model Expansions (deferred to Phase 2)",
         f"  Oscillators: {_pairs(cov['osc_types'])}",

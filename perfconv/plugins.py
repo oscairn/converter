@@ -10,6 +10,10 @@ from . import effects, fm2, organ, oscairn, pcm, va
 
 ARP_PLUGIN_ID = "org.oscairn.arpeggiator"
 ARP_PLUGIN_FILE = "oscairn-arpeggiator.clap"
+PIANO_PLUGIN_ID = "org.oscairn.piano"
+PIANO_PLUGIN_FILE = "oscairn-piano.clap"
+EP_PLUGIN_ID = "org.oscairn.ep"
+EP_PLUGIN_FILE = "oscairn-ep.clap"
 
 DEFAULT_VERSION = "0.1.0"  # for an engine whose build is not here, or not loadable on this machine
 RELEASED = {
@@ -18,6 +22,8 @@ RELEASED = {
     fm2.PLUGIN_ID: "0.6.16",
     ARP_PLUGIN_ID: "0.3.2",
     organ.PLUGIN_ID: "0.2.6",  # engines whose current release is past DEFAULT_VERSION
+    PIANO_PLUGIN_ID: "0.4.0",
+    EP_PLUGIN_ID: "0.4.0",
     # the effect plugins as org.oscairn.effects 0.7.4 holds them
     effects.REVERB: "0.11.1",
     effects.EQ: "0.5.1",
@@ -36,6 +42,8 @@ SUPPORTED = {
     pcm.PLUGIN_ID: "0.13",
     fm2.PLUGIN_ID: "0.6",
     organ.PLUGIN_ID: "0.2",
+    PIANO_PLUGIN_ID: "0.4",
+    EP_PLUGIN_ID: "0.4",
     effects.EQ: "0.5",
     effects.DELAY: "0.6",
     effects.DYNAMICS: effects.DYNAMICS_SERIES,
@@ -51,6 +59,8 @@ PLUGIN_FILES = {
     pcm.PLUGIN_ID: pcm.PLUGIN_FILE,
     fm2.PLUGIN_ID: fm2.PLUGIN_FILE,
     organ.PLUGIN_ID: organ.PLUGIN_FILE,
+    PIANO_PLUGIN_ID: PIANO_PLUGIN_FILE,
+    EP_PLUGIN_ID: EP_PLUGIN_FILE,
     effects.EQ: effects.PLUGIN_FILE,
     effects.DELAY: effects.PLUGIN_FILE,
     effects.DYNAMICS: effects.PLUGIN_FILE,
@@ -65,6 +75,8 @@ ENGINE_NAMES = {
     pcm.PLUGIN_ID: "Oscairn Sampler",
     fm2.PLUGIN_ID: "Oscairn FM",
     organ.PLUGIN_ID: "Oscairn Organ",
+    PIANO_PLUGIN_ID: "Oscairn Piano",
+    EP_PLUGIN_ID: "Oscairn EP",
 }
 
 
