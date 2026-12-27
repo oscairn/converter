@@ -301,6 +301,30 @@ class Convert(unittest.TestCase):
         rep = json.load(open(os.path.join(out, "report.json")))["performances"][0]["parts"][0]
         self.assertFalse(any(i["param"] == "Swing" and i["status"] == "approximated" for i in rep["items"]))
 
+    def test_measured_rate_and_quantize_sums_clamp_without_approximated(self):
+        # measured on the reference (oscairn/arpeggiator#4): Velocity Rate, Gate Rate and Quantize Strength
+        # sums clamp at the end of their range (200, 200, 100)
+        fm = fx.part(2, "Lead")
+        fx.set_values(fm, ("arp",), "part.arp", _={"Arp 1 Number": 7, "Arp Quantize Strength": 100,
+                                                   "Arp Velocity Rate": 200, "Arp Gate Time Rate": 200})
+        perf = fx.performance(fm)
+        fx.set_values(perf["common"], ("arp",), "common.arp", _={
+            "Arpeggio Quantize Strength Offset": 128 + 50,
+            "Arpeggio Velocity Rate Offset": 128 + 40,
+            "Arpeggio Gate Time Rate Offset": 128 + 35,
+        })
+        out = self.convert(perf)
+        lib = os.path.join(out, "library", "Performances")
+        folder = os.path.join(lib, os.listdir(lib)[0])
+        doc = json.load(open(os.path.join(folder, "performance.json")))
+        state = open(os.path.join(folder, "nodes", doc["parts"][0]["chain"][0], "state", "state.clap")).read()
+        self.assertIn("param %d 100\n" % arp.PARAMS["Quantize Strength"], state)
+        self.assertIn("param %d 200\n" % arp.PARAMS["Velocity Rate"], state)
+        self.assertIn("param %d 200\n" % arp.PARAMS["Gate Rate"], state)
+        rep = json.load(open(os.path.join(out, "report.json")))["performances"][0]["parts"][0]
+        for param in ("Arp Quantize Strength", "Arp Velocity Rate", "Arp Gate Time Rate"):
+            self.assertFalse(any(i["param"] == param and i["status"] == "approximated" for i in rep["items"]), param)
+
     def test_no_arpeggiator_no_arpeggio_control(self):
         out = self.convert(fx.performance(fx.part(2, "Plain")))
         lib = os.path.join(out, "library", "Performances")

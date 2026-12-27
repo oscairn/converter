@@ -148,12 +148,14 @@ def convert(sec, c, master, parts, buses, on_bus, super_knob, arp_control=None, 
                     continue
                 v = pb[i]
                 unit = v["Arp Unit Multiply"]
-                vals = {"Swing": (v["Swing"] - 128 + b["Swing"] - 128, -240, 240),
-                        "Unit Multiply": (b["Unit Multiply"] if unit == 10 else unit, 0, 10),
-                        "Gate Rate": (v["Arp Gate Time Rate"] + b["Arpeggio Gate Time Rate Offset"] - 128, 0, 200),
-                        "Velocity Rate": (v["Arp Velocity Rate"] + b["Arpeggio Velocity Rate Offset"] - 128, 0, 200)}
-                for name, (x, lo, hi) in vals.items():
-                    if not lo <= x <= hi:
+                # Measured on the reference (oscairn/arpeggiator#4, PR #16): Gate Rate and Velocity Rate sums are
+                # limited to 0..200; clamping them is exact.
+                vals = {"Swing": (v["Swing"] - 128 + b["Swing"] - 128, -240, 240, True),
+                        "Unit Multiply": (b["Unit Multiply"] if unit == 10 else unit, 0, 10, True),
+                        "Gate Rate": (v["Arp Gate Time Rate"] + b["Arpeggio Gate Time Rate Offset"] - 128, 0, 200, False),
+                        "Velocity Rate": (v["Arp Velocity Rate"] + b["Arpeggio Velocity Rate Offset"] - 128, 0, 200, False)}
+                for name, (x, lo, hi, report) in vals.items():
+                    if report and not lo <= x <= hi:
                         add(p["sec"], APPROXIMATED, v.label, name, f"sums to {x}, beyond {lo}..{hi}; limited", x)
                     scene["values"].append({"node": p["arp"], "param": arp.PARAMS[name], "value": max(lo, min(hi, x))})
         if i in playing and lanes:
