@@ -63,18 +63,26 @@ For archive builds of personal patches add `--arp-only-when-on`:
 python3 -m perfconv convert user --out ~/converted/mine --arp-only-when-on
 ```
 
-`python3 -m perfconv piano-sfz PIANO.sfz -o PIANO.olib` converts an SFZ acoustic piano into a model for Oscairn Piano
-(`org.oscairn.piano` 0.2.0 or later): a library archive with one `.opiano-model`, its key map (`.owf`) and its samples (one `.osp` pack
-each, stored once however many regions use it). It needs `samplepack` (`--samplepack`, below). The recordings play the notes and
-Oscairn Piano models the open strings, soundboard and dampers around them.
+`python3 -m perfconv piano PIANO.{sfz,dspreset,sf2} -o PIANO.olib` (also `piano-sfz`) converts an SFZ, DecentSampler
+(`.dspreset`) or SoundFont 2 (`.sf2`) acoustic piano into a model for Oscairn Piano (`org.oscairn.piano` 0.2.0 or later):
+a library archive with one `.opiano-model`, its key map (`.owf`) and its samples (one `.osp` pack each, stored once
+however many regions use it). It needs `samplepack` (`--samplepack`, below). The recordings play the notes and Oscairn
+Piano models the open strings, soundboard and dampers around them.
 
-- Read: `<control>`, `<global>`, `<master>`, `<group>` and `<region>`, `#include` and `#define`; keys, velocities, tuning, `volume`,
-  `amp_veltrack`, `pan`, `offset`/`end`, loops (the WAV's own too) and `ampeg_release`, which sets the dampers' time.
+- **SFZ (`.sfz`)**: `<control>`, `<global>`, `<master>`, `<group>` and `<region>`, `#include` and `#define`; keys, velocities,
+  tuning, `volume`, `amp_veltrack`, `pan`, `offset`/`end`, loops (the WAV's own too) and `ampeg_release`, which sets the dampers' time.
+- **DecentSampler (`.dspreset`)**: `<groups>`, `<group>`, `<sample>` (`path`, `rootNote`, `loNote`, `hiNote`, `loVel`, `hiVel`,
+  `volume` in dB or linear amplitude, `tuning` in semitones, `pan`, `ampVelTrack`, `start`/`end`, `loopEnabled`/`loopStart`/`loopEnd`,
+  `release`, `trigger`, `loCC*`/`hiCC*`); UI, MIDI, modulator and `<effects>` tags are ignored gracefully.
+- **SoundFont 2 (`.sf2`)**: pure-Python RIFF `sfbk` (`sdta`/`smpl` 16-bit PCM and `pdta` `phdr`/`pbag`/`pgen`/`inst`/`ibag`/`igen`/`shdr`)
+  with key/velocity range intersection, root keys, coarse/fine/sample pitch tuning, sample address offsets, loop modes, `releaseVolEnv`
+  damper times and stereo linked samples interleaved into stereo WAVs. Use `--preset` (`bank:preset`, preset number, or name) when an
+  `.sf2` holds more than one preset.
 - `--pedal up` (the default) takes the recordings that play with the sustain pedal (CC 64) up. `--pedal down` takes the pedal-down
   layer instead and leaves the modeled resonance off, since those recordings hold it. A model has one of the two.
 - Left out, and printed with the number of regions: release samples and the other pedal layer, which the model format has no place
-  for; round robins and further microphones, as one recording sounds a note. Opcodes not converted, such as `group` and `off_by`, are
-  printed too.
+  for; round robins, disabled groups, ROM samples and further microphones, as one recording sounds a note. Opcodes, attributes or
+  generators not converted are printed too.
 - 24- and 32-bit samples are dithered to 16 bits, the packs' depth; a 24-bit FLAC needs the `flac` tool on the PATH.
 - Oscairn Piano holds at most 128 MiB of decoded samples, so a larger piano is refused: thin out its velocity layers first.
 
