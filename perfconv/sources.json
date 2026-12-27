@@ -110,6 +110,57 @@
       "tests": ["tests/test_piano_sf2.py"]
     },
     {
+      "id": "ep-sfz",
+      "aliases": [],
+      "maker": "Generic",
+      "instrument": "SFZ Electric Piano",
+      "status": "supported",
+      "command": "perfconv ep",
+      "summary": "SFZ electric piano libraries (.sfz) to Oscairn EP models",
+      "formats": [
+        {"extension": ".sfz", "container": "SFZ text + WAV/FLAC", "description": "SFZ electric piano instrument definition"}
+      ],
+      "targets": [
+        {"source_engine": "SFZ Electric Piano", "oscairn_engine": "Oscairn EP", "plugin_id": "org.oscairn.ep"}
+      ],
+      "not_carried": "Release samples, round robins, extra microphones, samples over 128 MiB decoded",
+      "tests": ["tests/test_ep_formats.py"]
+    },
+    {
+      "id": "ep-dspreset",
+      "aliases": [],
+      "maker": "Generic",
+      "instrument": "DecentSampler Electric Piano",
+      "status": "supported",
+      "command": "perfconv ep",
+      "summary": "DecentSampler electric piano libraries (.dspreset) to Oscairn EP models",
+      "formats": [
+        {"extension": ".dspreset", "container": "DecentSampler XML + WAV/FLAC", "description": "DecentSampler electric piano preset"}
+      ],
+      "targets": [
+        {"source_engine": "DecentSampler Electric Piano", "oscairn_engine": "Oscairn EP", "plugin_id": "org.oscairn.ep"}
+      ],
+      "not_carried": "UI, MIDI, modulators, effects, release triggers, round robins, disabled groups",
+      "tests": ["tests/test_ep_formats.py"]
+    },
+    {
+      "id": "ep-sf2",
+      "aliases": [],
+      "maker": "Generic",
+      "instrument": "SoundFont 2 Electric Piano",
+      "status": "supported",
+      "command": "perfconv ep",
+      "summary": "SoundFont 2 electric piano banks (.sf2) to Oscairn EP models",
+      "formats": [
+        {"extension": ".sf2", "container": "RIFF sfbk", "description": "SoundFont 2 bank with 16-bit PCM samples"}
+      ],
+      "targets": [
+        {"source_engine": "SoundFont 2 Electric Piano", "oscairn_engine": "Oscairn EP", "plugin_id": "org.oscairn.ep"}
+      ],
+      "not_carried": "ROM samples, modulators, effects, samples over 128 MiB decoded",
+      "tests": ["tests/test_ep_formats.py"]
+    },
+    {
       "id": "yamaha-montage",
       "aliases": ["yamaha-modx"],
       "maker": "Yamaha",

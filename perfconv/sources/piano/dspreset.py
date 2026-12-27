@@ -183,9 +183,9 @@ def bank(r, sid, info):
             round(_level(r) * 100), round(pan * 100), start, end, ls, le)
 
 
-def convert_dspreset(path, out_path, packs, *, name=None, pedal="up"):
-    """Converts one DecentSampler `.dspreset` piano into an `.olib` archive of one model with its samples."""
-    name = piano_sfz.check_name(name or os.path.splitext(os.path.basename(path))[0])
+def collect_dspreset(path, packs, *, pedal="up", max_bytes=None):
+    """Parses one DecentSampler `.dspreset` file and packs its samples; returns `(banks, samples, sizes, kept, left, ignored)`."""
+    limit = piano_sfz.MAX_SAMPLE_BYTES if max_bytes is None else max_bytes
     with open(path, encoding="utf-8-sig", errors="replace") as f:
         text = f.read()
     regions = parse_dspreset(text)
@@ -205,9 +205,16 @@ def convert_dspreset(path, out_path, packs, *, name=None, pedal="up"):
                     raise ValueError(f"{r['path']}: samplepack refuses it: {e}") from None
             sid, osp, info = files[src]
             samples[sid], sizes[sid] = osp, info["frames"] * info["channels"] * 2
-            if sum(sizes.values()) > piano_sfz.MAX_SAMPLE_BYTES:
-                raise ValueError(f"the samples need more than {piano_sfz.MAX_SAMPLE_BYTES >> 20} MiB decoded, which Oscairn Piano refuses; "
+            if sum(sizes.values()) > limit:
+                raise ValueError(f"the samples need more than {limit >> 20} MiB decoded, which the model refuses; "
                                  "use a preset with fewer velocity layers or keys, or shorter samples")
             banks.append(bank(r, sid, info))
+    return banks, samples, sizes, kept, left, ignored
+
+
+def convert_dspreset(path, out_path, packs, *, name=None, pedal="up"):
+    """Converts one DecentSampler `.dspreset` piano into an `.olib` archive of one model with its samples."""
+    name = piano_sfz.check_name(name or os.path.splitext(os.path.basename(path))[0])
+    banks, samples, sizes, kept, left, ignored = collect_dspreset(path, packs, pedal=pedal)
     return piano_sfz.emit_model(name, out_path, packs, banks, samples, sizes, kept, pedal=pedal,
                                 id_prefix="piano-dspreset", tag="DecentSampler", left_out=left, ignored=ignored)

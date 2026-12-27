@@ -24,6 +24,8 @@ _ALIASES = {
     "piano_sfz": ".sources.piano.sfz",
     "piano_dspreset": ".sources.piano.dspreset",
     "piano_sf2": ".sources.piano.sf2",
+    # Electric piano formats
+    "ep": ".sources.ep",
 }
 
 
