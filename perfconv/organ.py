@@ -10,8 +10,8 @@ the organ's built-in law (position n gives n/8 of full)."""
 import math
 import struct
 
-from . import pfm
-from .awm2 import grid_db, rest_level
+from .sources.yamaha import pfm
+from .sources.yamaha.awm2 import grid_db, rest_level
 from .report import APPROXIMATED, Block, add
 
 PLUGIN_ID = "org.oscairn.organ"

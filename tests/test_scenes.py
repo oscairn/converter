@@ -3,7 +3,7 @@ import tempfile
 import unittest
 
 from perfconv import arp, effects, fm2, levels, performance, pfm, va
-from perfconv.waves import Waves
+from perfconv.sources.yamaha.waves import Waves
 from tests import fixtures as fx
 from tests.test_arp import SIMPLE
 from tests.test_controls import box

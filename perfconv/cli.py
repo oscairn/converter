@@ -11,10 +11,13 @@ import shutil
 import sys
 import traceback
 
-from . import d50, dx7, liveset, oscairn, performance, piano_sfz, published, report, sourcedocs, sources, targets, va
+from . import oscairn, published, report, sourcedocs, sources, targets, va
 from .sources import yamaha
+from .sources.piano import sfz as piano_sfz
+from .sources.roland import d50
+from .sources.yamaha import dx7, liveset, performance
+from .sources.yamaha.waves import Waves
 from .targets.oscairn_engines import _pcm_tool, _packs, _v1_options, find_plugins, pins, plugin_versions  # noqa: F401  (find_plugins, pins: public)
-from .waves import Waves
 
 DEFAULT_SOURCE = "yamaha-montage-m"
 DEFAULT_TARGET = "oscairn"

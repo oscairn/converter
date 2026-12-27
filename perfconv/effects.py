@@ -182,7 +182,8 @@ import math
 import os
 import struct
 
-from . import levels, oscairn, pfm
+from . import oscairn
+from .sources.yamaha import levels, pfm
 from .report import APPROXIMATED, DROPPED, Block, add
 
 PLUGIN_FILE = "oscairn-effects.clap"

@@ -17,7 +17,8 @@ import shutil
 import subprocess
 import tempfile
 
-from . import controls, fmx, oscairn, pcm, pfm
+from . import oscairn, pcm
+from .sources.yamaha import controls, fmx, pfm
 from .report import APPROXIMATED, Block, DROPPED, add
 
 PLUGIN_ID = "org.oscairn.fm"

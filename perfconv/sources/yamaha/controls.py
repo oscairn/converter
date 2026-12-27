@@ -52,9 +52,9 @@ import os
 import re
 
 from . import pfm
-from .effects import DAMPER_PARAM, Off, boxes_offsets, return_gain, send_gain as effects_send_gain
 from .levels import pan
-from .report import APPROXIMATED, CONVERTED, DROPPED, Block, add
+from ...effects import DAMPER_PARAM, Off, boxes_offsets, return_gain, send_gain as effects_send_gain
+from ...report import APPROXIMATED, CONVERTED, DROPPED, Block, add
 
 PART_VOLUME = 55  # box destination
 RIBBON = 6  # box source
@@ -293,7 +293,7 @@ def rest_state(rests, effect, text, patch=None):
             v = min(hi, max(lo, values[0] if len(values) == 1 else stored + sum(v - stored for v in values)))
             out[param] = float(math.floor(v + 0.5) if stepped else v)
     if isinstance(text, bytes):
-        from .effects import oscs_patch
+        from ...effects import oscs_patch
         return oscs_patch(text, out)
     for param, v in out.items():
         text = re.sub(rf"^{param}=.*$", f"{param}={v!r}", text, flags=re.M)
@@ -326,7 +326,8 @@ class Part:
         # destination): its wheel assignment then passes CC 1 on to the engine
         self.wheel_engine = False
         self.pedal = False  # the sustain pedal also moves an effect (pedal_target)
-        from . import lfo, pcm  # here: pcm imports awm2, which imports this module
+        from . import lfo
+        from ... import pcm  # here: pcm imports awm2, which imports this module
         self.level = level_of(self.volume)  # with the boxes at rest
         volume_boxes = []
         for s in lfos:  # a slot is a box whose curve is the wave, resting at nothing; its ratio / 64 of the values at the top is depth / 128
@@ -366,7 +367,7 @@ class Part:
                     continue
                 if fx_params[dst][0] == "vcm-speed":  # the VCM Rotary's Speed Control: Speed and Stop as tables
                     _, effect, stored = fx_params[dst]
-                    from .effects import vcm_speed_states
+                    from ...effects import vcm_speed_states
                     points = self._points(curve, b)
                     states = vcm_speed_states(stored, ratio, bipolar, points)
                     add(section, CONVERTED, b.label, "box")
@@ -379,7 +380,7 @@ class Part:
                     continue
                 if fx_params[dst][0] == "vcm-param":  # another VCM Rotary parameter: its value as a table
                     _, effect, n, raw = fx_params[dst]
-                    from .effects import VCM_BOX_PARAMS, vcm_boxed
+                    from ...effects import VCM_BOX_PARAMS, vcm_boxed
                     pid, lo, hi, law = VCM_BOX_PARAMS[n]
                     points = self._points(curve, b)
                     norm = lambda v: min(1.0, max(0.0, (law(v) - lo) / (hi - lo)))  # noqa: E731
@@ -564,7 +565,7 @@ class Part:
             _, effect, stored = spec
             targets = [("effect-table", effect, pid, float(stored == on), grid_points(steps, lambda v, on=on: float(v == on))) for pid, on in ((24, 2), (25, 1))]
         elif spec[0] == "vcm-param":
-            from .effects import VCM_BOX_PARAMS, VCM_PARAM_SPAN
+            from ...effects import VCM_BOX_PARAMS, VCM_PARAM_SPAN
             _, effect, n, raw = spec
             pid, lo, hi, law = VCM_BOX_PARAMS[n]
             stored = raw[n - 1]
@@ -684,7 +685,7 @@ def _used_knobs(p):
 def _system_targets(section, c2, boxes, fx, fx_params, own):
     """The Performance's boxes {destination: [as by_control takes them]} on system effects and returns: their targets into `own` {source:
     [target]}, naming the effect (its node's) or the bus until those exist, and their offsets at rest into `fx` (they act at load: measured)."""
-    from . import pcm  # as in Part
+    from ... import pcm  # as in Part
     rests = {}
     for dst, on in boxes.items():
         if dst in RETURNS:

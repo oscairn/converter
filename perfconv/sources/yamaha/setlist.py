@@ -1,7 +1,8 @@
 """A Live Set as an Oscairn setlist (docs/setlist-format.md, version 2 in the Oscairn host's repository)."""
 import os
 
-from . import liveset, oscairn
+from . import liveset
+from ... import oscairn
 
 # The instrument's 16 slot colours by index, as "#rrggbb" chosen to read as their names. Not measured
 # against the instrument's screen.

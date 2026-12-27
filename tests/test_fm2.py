@@ -7,7 +7,7 @@ import unittest
 
 from perfconv import fm2, performance, pfm, report
 from perfconv.report import Block
-from perfconv.waves import Waves
+from perfconv.sources.yamaha.waves import Waves
 from tests import fixtures as fx
 
 # the engine's offline tool (a scratch build of fm_clap::state), when there is one: PERFCONV_FM2TOOL

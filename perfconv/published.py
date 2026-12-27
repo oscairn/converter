@@ -28,7 +28,7 @@ import sys
 import urllib.request
 import zipfile
 
-from . import clapinfo, ed25519, oscairn, performance
+from . import clapinfo, ed25519, oscairn, plugins as plugin_catalog
 
 OFFICIAL = "https://packages.oscairn.org"
 # Oscairn's official repository's root key (github.com/oscairn/packages, repository-config.json).
@@ -96,8 +96,8 @@ def version_key(version):
 
 
 def supported(plugin_id, version):
-    """Whether the converter writes states this version reads: one in the series performance.SUPPORTED names."""
-    series = performance.SUPPORTED.get(plugin_id)
+    """Whether the converter writes states this version reads: one in the series plugins.SUPPORTED names."""
+    series = plugin_catalog.SUPPORTED.get(plugin_id)
     return bool(series) and (version == series or version.startswith(series + "."))
 
 
@@ -385,7 +385,7 @@ class Repository:
                 seen.append(entry["version"])
                 if entry["version"] == pinned if pinned else newest or supported(plugin_id, entry["version"]):
                     return p, v, release, entry
-        want = f"version {pinned}" if pinned else f"version in {performance.SUPPORTED.get(plugin_id, 'no series')}.x (the series the converter writes)"
+        want = f"version {pinned}" if pinned else f"version in {plugin_catalog.SUPPORTED.get(plugin_id, 'no series')}.x (the series the converter writes)"
         raise (Unavailable if seen else NotPublished)(f"{plugin_id}: {self.address} publishes no {want}"
                                                       + (f" (published: {', '.join(seen)})" if seen else " (no release holds it)"))
 
@@ -583,8 +583,8 @@ class Choice:
         self.package, self.version, self.release, self.entry, self.builds = package, version, release, entry, builds
 
 
-class Plugins(performance.Plugins):
-    """performance.Plugins from a repository: each plugin's release chosen when a node first
+class Plugins(plugin_catalog.Plugins):
+    """plugins.Plugins from a repository: each plugin's release chosen when a node first
     needs it (`pins`: {plugin ID: version})."""
 
     def __init__(self, repository, pins=None, no_carry=(), newest=False, devices=None):

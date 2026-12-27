@@ -27,8 +27,9 @@ Value Mode (measured on a sample Part: both modes recall the same). A scene that
 The offsets of a Part whose engine has no parameters for them are reported. A
 Performance with no memorize switch on gets no scenes: selecting one changes nothing.
 """
-from . import arp, effects, levels, oscairn, pcm, pfm
-from .report import APPROXIMATED, DROPPED, Block, add
+from . import arp, levels, pfm
+from ... import effects, oscairn, pcm
+from ...report import APPROXIMATED, DROPPED, Block, add
 
 KINDS = {"mix": "Scene Mixing Memorize Switch", "arp": "Scene Arpeggio Memorize Switch",
          "fx": "Scene Arp/MS FX Memorize Switch", "sk": "Scene Super Knob Memorize Switch",

@@ -21,7 +21,7 @@ rows = [[int(m.group(1)), int(m.group(2)), int(m.group(3)), [int(v) for v in m.g
 assert rows and all(len(r[3]) == 128 for r in rows), "unexpected curves.rs layout"
 head = {"source": "oscairn/sampler crates/sample-voice/src/curves.rs (AGPL-3.0-or-later)", "commit": commit, "plugin": version,
         "sha256": hashlib.sha256(data).hexdigest()}
-dest = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "perfconv", "box_curves.json")
+dest = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "perfconv", "sources", "yamaha", "box_curves.json")
 with open(dest, "w") as f:
     f.write(json.dumps(head)[:-1] + ', "curves": [\n' + ",\n".join(json.dumps(r) for r in rows) + "\n]}\n")
 print(len(rows), "curves")

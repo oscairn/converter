@@ -6,7 +6,7 @@ import sys
 import unittest
 
 from perfconv import controls, effects, levels, performance, pfm, va
-from perfconv.waves import Waves
+from perfconv.sources.yamaha.waves import Waves
 from tests import fixtures as fx
 
 

@@ -76,7 +76,7 @@ class UserWaves(unittest.TestCase):
         self.assertIn("pan=-100", sfz)
 
     def test_index_feeds_the_wave_provider(self):
-        from perfconv.waves import Waves
+        from perfconv.sources.yamaha.waves import Waves
         index, _ = userwaves.extract(self.root, os.path.join(self.root, "out"))
         regions, why = Waves(indexes=[index]).regions(25, 3)
         self.assertEqual(why, "")

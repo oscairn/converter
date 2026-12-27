@@ -5,9 +5,9 @@ import shutil
 import sys
 
 from . import Target, register
-from .. import clapinfo, fm2, oscairn, pcm, performance, published, va
+from .. import clapinfo, fm2, oscairn, pcm, plugins as plugin_catalog, published, va
 
-PLUGIN_FILES = performance.PLUGIN_FILES
+PLUGIN_FILES = plugin_catalog.PLUGIN_FILES
 CLAP_DIRS = ["~/Library/Audio/Plug-Ins/CLAP", "/Library/Audio/Plug-Ins/CLAP", "~/.clap", "/usr/lib/clap", "/usr/local/lib/clap"]
 
 
@@ -191,7 +191,7 @@ class OscairnTarget(Target):
             print(LOCAL_WARNING, file=sys.stderr)
             found = find_plugins(args.plugin_dir)
             versions, contexts, outputs, params = plugin_versions(found, args.plugin_version)
-            return performance.Plugins(found, versions, packed=args.pack_plugins, contexts=contexts, outputs=outputs, params=params)
+            return plugin_catalog.Plugins(found, versions, packed=args.pack_plugins, contexts=contexts, outputs=outputs, params=params)
         return published.Plugins(published.Repository(args.repository, args.repository_key, args.package_cache),
                                  pins(args.plugin_version), no_carry=args.no_carry, newest=args.pin_newest,
                                  devices=platforms(args.device))

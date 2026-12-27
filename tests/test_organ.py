@@ -8,7 +8,7 @@ import unittest
 from contextlib import redirect_stdout
 
 from perfconv import cli, organ, performance, pfm, report
-from perfconv.waves import Waves
+from perfconv.sources.yamaha.waves import Waves
 from tests import fixtures as fx
 
 

@@ -10,9 +10,10 @@ import subprocess
 import sys
 import tempfile
 
-from . import Prepared, Source, register
-from .. import arp, liveset, performance, report, setlist, userwaves
-from ..waves import Waves
+from .. import Prepared, Source, register
+from . import arp, liveset, performance, setlist, userwaves
+from .waves import Waves
+from ... import report
 
 COMPONENT = "/Library/Audio/Plug-Ins/Components/Expanded Softsynth Plugin for MONTAGE M.component"
 CONTENTS = "Contents/Resources/contents"

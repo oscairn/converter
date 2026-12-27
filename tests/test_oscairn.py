@@ -211,7 +211,7 @@ class Documents(unittest.TestCase):
         # Oscairn wraps an instrument without its sound contexts (draft 5) in a pool, whose
         # snapshot is `pool 1`; note effects and audio effects keep their own `state 1`.
         from perfconv import performance, pfm
-        from perfconv.waves import Waves
+        from perfconv.sources.yamaha.waves import Waves
         from tests import fixtures as fx
         builds = {"org.oscairn.fm": True, "org.oscairn.sampler": False}  # as builds might declare them
         waves = Waves(preset=fx.write_waves(self.tmp.name, 6))

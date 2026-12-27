@@ -17,7 +17,7 @@ import math
 import os
 import tempfile
 
-from . import fm2, oscairn, performance
+from ... import fm2, oscairn, plugins as plugin_catalog
 
 VCED_PAYLOAD_SIZE = 155
 VCED_SYSEX_SIZE = 163
@@ -404,7 +404,7 @@ def to_fm_params(voice):
 
 def voice_to_items(voice, source_id, index, *, plugin_version=None, plugin_hint=None):
     """Build `((sound_doc, sound_states), (perf_doc, perf_states))` for one DX7 `Voice`."""
-    version = plugin_version or performance.RELEASED[fm2.PLUGIN_ID]
+    version = plugin_version or plugin_catalog.RELEASED[fm2.PLUGIN_ID]
     hint = plugin_hint or fm2.PLUGIN_FILE
     values = to_fm_params(voice)
     text = fm2.sound_text(values)

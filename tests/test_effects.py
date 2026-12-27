@@ -4,7 +4,7 @@ import tempfile
 import unittest
 
 from perfconv import controls, effects, fm2, levels, oscairn, pcm, performance, pfm, published, va
-from perfconv.waves import Waves
+from perfconv.sources.yamaha.waves import Waves
 from tests import fixtures as fx
 
 

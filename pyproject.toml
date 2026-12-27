@@ -13,8 +13,9 @@ requires-python = ">=3.10"
 [project.scripts]
 performance-converter = "perfconv.cli:main"
 
-[tool.setuptools]
-packages = ["perfconv"]
+[tool.setuptools.packages.find]
+include = ["perfconv*"]
 
 [tool.setuptools.package-data]
 perfconv = ["*.json"]
+"perfconv.sources.yamaha" = ["*.json"]

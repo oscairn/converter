@@ -15,7 +15,8 @@ import struct
 import sys
 import tempfile
 
-from . import pcm, piano_sfz
+from ... import pcm
+from . import sfz as piano_sfz
 
 # Standard SoundFont 2 generator operators (SF2.01 / SF2.04 spec section 8.1.2)
 GEN_START_ADDRS_OFFSET = 0

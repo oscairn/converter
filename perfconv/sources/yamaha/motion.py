@@ -15,8 +15,9 @@ import math
 import struct
 from collections import namedtuple
 
-from . import controls, oscairn, pcm, pfm
-from .effects import COMP_A_RELEASE_MS, oscs_state
+from . import controls, pfm
+from ... import oscairn, pcm
+from ...effects import COMP_A_RELEASE_MS, oscs_state
 
 # Bundled with the host, as Oscairn LFO is (lfo.py): in no package repository.
 PLUGIN_ID, PLUGIN_FILE, VERSION = "org.oscairn.motion-sequencer", "oscairn-motion-sequencer.clap", "0.1.1"
