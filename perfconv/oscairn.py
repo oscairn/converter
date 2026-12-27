@@ -352,6 +352,7 @@ MODEL_PACKAGES = {
     "org.oscairn.sampler.yamaha": "0.1.1",
     "org.oscairn.sampler.roland": "0.1.0",
     "org.oscairn.va.yamaha": "0.1.1",
+    "org.oscairn.va.roland": "0.1.0",
     "org.oscairn.organ.hammond": "0.1.1",
     "org.oscairn.organ.nord": "0.1.1",
     "org.oscairn.organ.roland": "0.1.1",

@@ -200,14 +200,15 @@ class TestSvdEndToEnd(unittest.TestCase):
             bank = svd.parse_svd(raw, source_name=svd_path)
             conv_rep, (doc, states), sounds, assets = roland_convert.convert_bank(bank, svd_path, plugins)
 
-            # 4 Sounds emitted: ZEN-Core + VTW + V-Piano + SN-EP
-            self.assertEqual(len(sounds), 4)
+            # 5 Sounds emitted: ZEN-Core + VTW + V-Piano + SN-EP + ABM/VA (JUPITER-8)
+            self.assertEqual(len(sounds), 5)
             sound_plugins = [sdoc["nodes"][0]["plugin"]["id"] for sdoc, _ in sounds]
             self.assertEqual(sound_plugins, [
                 pcm.PLUGIN_ID,
                 organ.PLUGIN_ID,
                 plugin_catalog.PIANO_PLUGIN_ID,
                 plugin_catalog.EP_PLUGIN_ID,
+                "org.oscairn.va",
             ])
 
             # Mixed-engine Performance has 4 player parts + 2 shared Scene buses (Chorus + Reverb)

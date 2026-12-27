@@ -275,7 +275,7 @@ class RolandCliDryRunTests(unittest.TestCase):
         text2 = out2.getvalue()
         self.assertIn("ZEN-Core coverage (2 .svz files): 2 tones", text2)
         self.assertIn("6/8 active partials", text2)
-        self.assertIn("1 Model Expansions (deferred to Phase 2)", text2)
+        self.assertIn("1 Model Expansions (MDLa)", text2)
         self.assertIn("SuperSAW: 1", text2)
         self.assertIn("Ring: 1", text2)
         self.assertIn("XMOD: 1", text2)
