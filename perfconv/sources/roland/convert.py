@@ -1,4 +1,4 @@
-"""Roland ZEN-Core Tone & Scene -> Oscairn Sampler / Effects Sound & Performance converter (Milestone 1B).
+"""Roland ZEN-Core Tone & Scene -> Oscairn Sampler / Effects Sound & Performance converter.
 
 Converts parsed :class:`zencore.SvzBank` objects into real Oscairn Format 9 Sounds
 (``.osound``), Format 14 Performances (``.oscairn``), and canonical ``.osp`` / ``.owf``
@@ -7,16 +7,21 @@ sample/waveform assets suitable for Format 4 ``.olib`` archives.
 Architecture:
 - Each ZEN-Core 4-partial Tone maps 1:1 to an ``org.oscairn.sampler`` Sound (``OSMP`` v1)
   plus an optional ``org.oscairn.effects.*`` MFX node in its chain.
-- Basic VA partials (Saw, Square, Triangle, Sine, Ramp) and Noise bridge cleanly via
-  compact generated band-limited single-cycle waveforms packed into ``.owf`` / ``.osp``.
-- Embedded ``WAVE`` chunks and ``--waves`` folder SFZ/WAV files pack directly into
-  ``.owf`` / ``.osp``.
-- Matrix Control 1–4 routes map to Sampler Controller Boxes (``box1..16`` + ``box_sw1..16``)
-  and direct element velocity/keyfollow/LFO1 depths; MFX Control routes map to Oscairn
-  Performance ``controls`` and ``assignments``.
-- Milestone 1C features (``SuperSAW``, ``PWM``, ``PCM-Sync``, ``Ring``, ``XMOD``,
-  ``PKG``/``LPF2``/``LPF3``, ``LFO2``, multi-partial ``StepLFO``) are explicitly tracked
-  in the conversion report (``zencore_blocked`` + ``TODO`` items).
+- When targeting ``org.oscairn.sampler >= 0.15.0`` (Milestone 1C):
+  - VA (Saw/Square/PWM/Triangle/Sine), SuperSAW, and White/Pink Noise partials emit native
+    ``osc_type`` / ``osc_pw`` / ``osc_detune`` / ``osc_mix`` parameters instead of
+    single-cycle VA bridge samples.
+  - Paired-element structures emit native ``pair01_structure`` / ``pair01_depth`` and
+    ``pair23_structure`` / ``pair23_depth`` for Sync/PCM-Sync, Ring, XMOD, and Booster.
+  - Roland TVF modes emit native ``fil_type`` values (22 ``PKG``, 23 ``LPF2``, 24 ``LPF3``).
+  - Second per-partial LFO (``elfo2_*``) and independent per-partial 16-step LFO
+    (``estep_*``) are emitted natively.
+  - Sounds reference ``org.oscairn.sampler.model:org.oscairn.sampler.roland-zencore``
+    (from ``org.oscairn.sampler.roland``) so Sampler's responsive Elements widget displays
+    ``Partials 1-4``.
+- When targeting ``org.oscairn.sampler < 0.15.0`` (Milestone 1B fallback), basic VA and
+  Noise partials bridge via compact band-limited single-cycle waveforms and Milestone 1C
+  features are tracked in ``zencore_blocked``.
 """
 import base64
 import hashlib
@@ -82,12 +87,32 @@ _TVF_TO_FIL_TYPE = {
     ("BPF", "-12dB"): 11,  # Band1
     ("HPF", "-24dB"): 6,   # HighHigh
     ("HPF", "-12dB"): 7,   # High
-    ("LPF2", "-12dB"): 1,  # approximated (flagged for Milestone 1C)
+    ("LPF2", "-12dB"): 1,  # approximated (flagged for Milestone 1C on sampler < 0.15.0)
     ("LPF2", "-24dB"): 0,
     ("LPF3", "-12dB"): 0,
     ("LPF3", "-24dB"): 0,
-    ("PKG", "-12dB"): 18,  # Thru fallback (flagged for Milestone 1C)
+    ("PKG", "-12dB"): 18,  # Thru fallback (flagged for Milestone 1C on sampler < 0.15.0)
     ("PKG", "-24dB"): 18,
+}
+
+# Native Roland TVF filter modes in org.oscairn.sampler >= 0.15.0
+_TVF_TO_FIL_TYPE_1C = {
+    **_TVF_TO_FIL_TYPE,
+    ("PKG", "-12dB"): 22,
+    ("PKG", "-24dB"): 22,
+    ("LPF2", "-12dB"): 23,
+    ("LPF2", "-24dB"): 23,
+    ("LPF3", "-12dB"): 24,
+    ("LPF3", "-24dB"): 24,
+}
+
+# Paired-element structure name -> Sampler pair01_structure / pair23_structure (>= 0.15.0)
+_PAIR_STRUCT_TO_ID = {
+    "Normal": 0,
+    "Sync": 1,
+    "Ring": 2,
+    "XMOD": 3,
+    "Booster": 4,
 }
 
 # LFO1 waveform -> Sampler elfo_wave (0=Saw, 1=Tri/Sin, 2=Sqr)
@@ -102,6 +127,44 @@ _LFO_WAVE_TO_ELFO = {
     "RND": 1,
     "STEP": 1,
 }
+
+# LFO2 waveform -> Sampler elfo2_wave (>= 0.15.0: 0 Sine, 1 Tri, 2 SawUp, 3 SawDown, 4 Square, 5 Trapezoid, 6 S&H, 7 Random, 8 Step16)
+_LFO_WAVE_TO_ELFO2 = {
+    "SIN": 0,
+    "TRI": 1,
+    "SAW-UP": 2,
+    "SAW-DW": 3,
+    "SQR": 4,
+    "TRP": 5,
+    "S&H": 6,
+    "RND": 7,
+    "STEP": 8,
+}
+
+
+def _native_osc_type(osc: zencore.OscillatorBlock) -> int:
+    """Map a ZEN-Core OscillatorBlock to Sampler >= 0.15.0 ``osc_type`` (0..7)."""
+    if osc.osc_type == "SuperSAW":
+        return 5
+    if osc.osc_type == "Noise":
+        return 7 if osc.va_wave == "PinkNoise" else 6
+    if osc.osc_type == "VA":
+        return {
+            "Saw": 1,
+            "Ramp": 1,
+            "Square": 2,
+            "Triangle": 3,
+            "Sine": 4,
+            "SuperSAW": 5,
+            "Noise": 6,
+            "PinkNoise": 7,
+        }.get(osc.va_wave, 1)
+    return 0  # PCM or PCM-Sync
+
+
+def _silent_trigger_wav() -> bytes:
+    """Tiny 64-frame silent mono WAV used as a zero-overhead key/vel trigger bank for native VA/Noise partials."""
+    return _encode_wav_pcm16([0] * 64, _VA_SR, 1)
 
 
 def _clamp(v: int, lo: int, hi: int) -> int:
@@ -320,20 +383,22 @@ def _resolve_wave_from_dir(waves_dir: str | None, wave_id: int, store: WaveStore
     return None
 
 
-def _sampler_state_bytes(snd: dict, name: str, version: str, pooled: bool) -> bytes:
-    """Serialize an ``org.oscairn.sampler`` state/snapshot WITHOUT the Yamaha AWM2 model token.
+def _sampler_state_bytes(snd: dict, name: str, version: str, pooled: bool, model_id: str | None = None) -> bytes:
+    """Serialize an ``org.oscairn.sampler`` state/snapshot.
 
-    Uses Oscairn Sampler's built-in default model so Roland Sounds never pull in
-    ``org.oscairn.sampler.yamaha``.
+    Uses ``model=org.oscairn.sampler.roland-zencore`` when targeting Sampler >= 0.15.0
+    (never Yamaha AWM2), and Sampler's built-in default model on older versions.
     """
     knobs = [snd["part"].get(f"knob{n}", 512) for n in range(1, 9)]
     v011 = pcm._v0_11(version)
     v4 = pcm._v4(version)
     levels = pcm.ELEMENT_LEVELS + (pcm.EXTRA_DESTINATIONS if v011 else 0) if v4 else 0
     precision = 9 if pooled else 17
+    tail = f" model={model_id}" if model_id else ""
     patch = (
         f'{pcm._shell(knobs, precision, 0.0, levels)} {oscairn._quoted("")} {oscairn._quoted("")} '
         + base64.b64encode(snd["blob"]).decode()
+        + tail
     )
     if pooled:
         hdr = pcm.HEADER6 if v011 else pcm.HEADER if v4 else pcm.HEADER3
@@ -344,10 +409,15 @@ def _sampler_state_bytes(snd: dict, name: str, version: str, pooled: bool) -> by
 
 def _resolve_partial_waveform(p: zencore.Partial, embedded_by_id: dict[int, svz.WaveHeader],
                               embedded_pcm: dict[int, bytes], waves_dir: str | None,
-                              store: WaveStore, part_report: dict) -> str:
+                              store: WaveStore, part_report: dict, native_1c: bool = False) -> str:
     """Resolve a ZEN-Core partial's oscillator into a packed ``.owf`` waveform ID."""
     osc = p.osc
     if osc.osc_type in ("VA", "SuperSAW", "Noise"):
+        if native_1c:
+            # Native osc_type handles synthesis in sample-voice; attach one shared silent trigger bank (root=60, tune=0).
+            sid = store.pack_wav_bytes(_silent_trigger_wav())
+            bank = (0, 127, 1, 127, 60, 0, 0, bytes.fromhex(sid), 0, 0, 0, 0, 0, 0, 0)
+            return store.pack_waveform([bank])
         wave_kind = "Noise" if osc.osc_type == "Noise" else osc.va_wave
         pw = osc.pulse_width if wave_kind == "Square" else 64
         wav_bytes, frames, root, tune = _synth_va_wav(wave_kind, pw)
@@ -409,6 +479,10 @@ def convert_tone(tone: zencore.ZenCoreTone, embedded_by_id: dict[int, svz.WaveHe
             blocked.append(feature)
         report.add(part_report, report.TODO, block, param, note, value)
 
+    sampler_version = plugins.version(pcm.PLUGIN_ID)
+    pooled = plugins.pooled(pcm.PLUGIN_ID)
+    native_1c = pcm._v0_15_0(sampler_version)
+
     comm = tone.common
     part_params: dict[str, int] = {
         "bend_up": _clamp(comm.bend_up, -48, 24),
@@ -422,9 +496,26 @@ def convert_tone(tone: zencore.ZenCoreTone, embedded_by_id: dict[int, svz.WaveHe
     for k in range(1, 9):
         part_params[f"knob{k}"] = 512
 
+    active_partials = [p for p in tone.partials if p.enabled]
+    if not active_partials:
+        # Fallback: include Partial 1 so the Sound is always structurally valid
+        active_partials = [tone.partials[0] if tone.partials else zencore.Partial(index=1, enabled=True)]
+
     # Paired structures (1-2 and 3-4)
-    for label, struct_name in (("Structure 1-2", comm.structure_12), ("Structure 3-4", comm.structure_34)):
-        if struct_name in zencore._PHASE1C_STRUCTURES:
+    for label, struct_name, boost_db, pair_prefix, pair_indices in (
+        ("Structure 1-2", comm.structure_12, comm.booster_12, "pair01", (1, 2)),
+        ("Structure 3-4", comm.structure_34, comm.booster_34, "pair23", (3, 4)),
+    ):
+        if native_1c:
+            pair_id = _PAIR_STRUCT_TO_ID.get(struct_name, 0)
+            if pair_id == 0 and any(p.index in pair_indices and p.osc.osc_type == "PCM-Sync" for p in active_partials):
+                pair_id = 1  # Sync
+            if pair_id:
+                part_params[f"{pair_prefix}_structure"] = pair_id
+                if pair_id == 4:  # Booster: 0..24 dB -> 0..127
+                    part_params[f"{pair_prefix}_depth"] = _clamp(round(boost_db * 127 / 24.0), 0, 127)
+            report.add(part_report, report.CONVERTED, "ToneCommon", label)
+        elif struct_name in zencore._PHASE1C_STRUCTURES:
             _flag_1c(f"Structure:{struct_name}", "ToneCommon", label,
                      f"{struct_name} paired-partial routing awaits Milestone 1C sample-voice extension", struct_name)
         else:
@@ -436,23 +527,22 @@ def convert_tone(tone: zencore.ZenCoreTone, embedded_by_id: dict[int, svz.WaveHe
     used_wids: list[str] = []
     step_lfo_mapped = False
 
-    active_partials = [p for p in tone.partials if p.enabled]
-    if not active_partials:
-        # Fallback: include Partial 1 so the Sound is always structurally valid
-        active_partials = [tone.partials[0] if tone.partials else zencore.Partial(index=1, enabled=True)]
-
     for p in active_partials:
         pblk = f"Partial[{p.index}]"
-        if p.osc.osc_type in zencore._PHASE1C_OSCS:
-            _flag_1c(f"Osc:{p.osc.osc_type}", pblk, "OscType",
-                     f"{p.osc.osc_type} bridged via single-cycle wave; native DSP awaits Milestone 1C", p.osc.osc_type)
-        else:
+        if native_1c:
             report.add(part_report, report.CONVERTED, pblk, "OscType")
-        if p.osc.osc_type == "VA" and p.osc.pw_mod_depth != 0:
-            _flag_1c("Osc:PWM", pblk, "PWModDepth",
-                     "Dynamic pulse-width modulation awaits Milestone 1C VA oscillator mode", p.osc.pw_mod_depth)
+        else:
+            if p.osc.osc_type in zencore._PHASE1C_OSCS:
+                _flag_1c(f"Osc:{p.osc.osc_type}", pblk, "OscType",
+                         f"{p.osc.osc_type} bridged via single-cycle wave; native DSP awaits Milestone 1C", p.osc.osc_type)
+            else:
+                report.add(part_report, report.CONVERTED, pblk, "OscType")
+            if p.osc.osc_type == "VA" and p.osc.pw_mod_depth != 0:
+                _flag_1c("Osc:PWM", pblk, "PWModDepth",
+                         "Dynamic pulse-width modulation awaits Milestone 1C VA oscillator mode", p.osc.pw_mod_depth)
 
-        wid = _resolve_partial_waveform(p, embedded_by_id, embedded_pcm, waves_dir, store, part_report)
+        wid = _resolve_partial_waveform(p, embedded_by_id, embedded_pcm, waves_dir, store, part_report,
+                                        native_1c=native_1c)
         if wid not in used_wids:
             used_wids.append(wid)
         wf_num = used_wids.index(wid) + 1
@@ -465,17 +555,18 @@ def convert_tone(tone: zencore.ZenCoreTone, embedded_by_id: dict[int, svz.WaveHe
             vlo, vhi = vhi, vlo
 
         # TVF mapping
-        fil_type = _TVF_TO_FIL_TYPE.get((p.tvf.filter_type, p.tvf.slope), 0)
-        if p.tvf.filter_type in zencore._PHASE1C_TVFS:
+        tvf_table = _TVF_TO_FIL_TYPE_1C if native_1c else _TVF_TO_FIL_TYPE
+        fil_type = tvf_table.get((p.tvf.filter_type, p.tvf.slope), 0)
+        if not native_1c and p.tvf.filter_type in zencore._PHASE1C_TVFS:
             _flag_1c(f"TVF:{p.tvf.filter_type}", pblk, "TVFType",
                      f"{p.tvf.filter_type} filter topology awaits Milestone 1C; approximated", p.tvf.filter_type)
         else:
             report.add(part_report, report.CONVERTED, pblk, "TVFType")
 
-        # Booster structure -> Element EQ Boost
+        # Booster structure -> native pair*_structure=4 on >= 0.15.0, else Element EQ Boost
         pair_struct = comm.structure_12 if p.index in (1, 2) else comm.structure_34
         pair_boost = comm.booster_12 if p.index in (1, 2) else comm.booster_34
-        eq_type = _booster_eq_type(pair_boost) if pair_struct == "Booster" and pair_boost > 0 else 0
+        eq_type = 0 if native_1c else (_booster_eq_type(pair_boost) if pair_struct == "Booster" and pair_boost > 0 else 0)
 
         el: dict[str, int] = {
             "element_number": _clamp(p.index, 1, 128),
@@ -543,9 +634,34 @@ def convert_tone(tone: zencore.ZenCoreTone, embedded_by_id: dict[int, svz.WaveHe
             "elfo_amp_depth": _clamp(abs(p.lfo1.tva_depth), 0, 127),
         }
 
-        # 16-Step LFO -> Part User LFO (plfo_wave=12) for the first step-LFO partial
+        # Native Milestone 1C per-element VA / SuperSAW / Noise oscillator (>= 0.15.0)
+        if native_1c:
+            osc_id = _native_osc_type(p.osc)
+            if osc_id != 0:
+                el["osc_type"] = osc_id
+                if osc_id == 2:  # Square / PWM
+                    el["osc_pw"] = _clamp(p.osc.pulse_width, 0, 127)
+                elif osc_id == 5:  # SuperSAW
+                    el["osc_detune"] = _clamp(p.osc.supersaw_detune, 0, 127)
+                    el["osc_mix"] = _clamp(p.osc.supersaw_mix, 0, 127)
+
+        # 16-Step LFO: native per-element estep_* on >= 0.15.0, else Part User LFO (plfo_wave=12) for 1st partial
         if p.step_lfo_enabled:
-            if not step_lfo_mapped:
+            if native_1c:
+                el["estep_mode"] = 1
+                el["estep_speed"] = _clamp(p.lfo1.rate, 0, 127)
+                el["estep_tempo_sync"] = 1 if p.lfo1.tempo_sync else 0
+                el["estep_slope"] = 0
+                el["estep_cycle"] = 16
+                el["estep_pitch_depth"] = _clamp(p.lfo1.pitch_depth, -64, 63)
+                el["estep_filter_depth"] = _clamp(p.lfo1.tvf_depth, -64, 63)
+                el["estep_amp_depth"] = _clamp(p.lfo1.tva_depth, -64, 63)
+                curves = p.lfo1.step_curves or (0,) * 16
+                for s_i in range(16):
+                    raw_step = curves[s_i] if s_i < len(curves) else 0
+                    el[f"estep_step{s_i + 1}"] = _clamp(round((raw_step - 18) * 3.5), -64, 63)
+                report.add(part_report, report.CONVERTED, pblk, "StepLFO")
+            elif not step_lfo_mapped:
                 step_lfo_mapped = True
                 part_params["plfo_wave"] = 12
                 part_params["plfo_tempo_sync"] = 1 if p.lfo1.tempo_sync else 0
@@ -570,7 +686,19 @@ def convert_tone(tone: zencore.ZenCoreTone, embedded_by_id: dict[int, svz.WaveHe
                          "Independent per-partial 16-step LFOs await Milestone 1C")
 
         if p.lfo2.active:
-            _flag_1c("LFO2", pblk, "LFO2", "Second per-partial LFO (LFO2) awaits Milestone 1C")
+            if native_1c:
+                el["elfo2_wave"] = _LFO_WAVE_TO_ELFO2.get(p.lfo2.waveform, 0)
+                el["elfo2_speed"] = _clamp(p.lfo2.rate, 0, 127)
+                el["elfo2_tempo_sync"] = 1 if p.lfo2.tempo_sync else 0
+                el["elfo2_delay"] = _clamp(p.lfo2.delay_time, 0, 127)
+                el["elfo2_fade"] = _clamp(p.lfo2.fade_time, 0, 127)
+                el["elfo2_pitch_depth"] = _clamp(p.lfo2.pitch_depth, -64, 63)
+                el["elfo2_filter_depth"] = _clamp(p.lfo2.tvf_depth, -64, 63)
+                el["elfo2_amp_depth"] = _clamp(p.lfo2.tva_depth, -64, 63)
+                el["elfo2_pan_depth"] = _clamp(p.lfo2.pan_depth, -64, 63)
+                report.add(part_report, report.CONVERTED, pblk, "LFO2")
+            else:
+                _flag_1c("LFO2", pblk, "LFO2", "Second per-partial LFO (LFO2) awaits Milestone 1C")
 
         partial_idx_to_el[p.index] = len(elements)
         elements.append(el)
@@ -631,8 +759,6 @@ def convert_tone(tone: zencore.ZenCoreTone, embedded_by_id: dict[int, svz.WaveHe
                      "Matrix destination/source awaits Milestone 1C", route.depth)
 
     # Assemble OSMP v1 binary blob + state
-    sampler_version = plugins.version(pcm.PLUGIN_ID)
-    pooled = plugins.pooled(pcm.PLUGIN_ID)
     snd = {
         "part": part_params,
         "elements": elements,
@@ -640,7 +766,12 @@ def convert_tone(tone: zencore.ZenCoreTone, embedded_by_id: dict[int, svz.WaveHe
         "waveform_ids": used_wids,
     }
     snd["blob"] = pcm.blob(snd, [], version=sampler_version)
-    sampler_state = _sampler_state_bytes(snd, comm.name, sampler_version, pooled)
+    model_id = pcm.MODEL_ROLAND_ZENCORE if native_1c else None
+    sampler_state = _sampler_state_bytes(snd, comm.name, sampler_version, pooled, model_id=model_id)
+    sampler_assets = (
+        [oscairn.model_asset(pcm.MODEL_ITEM_TYPE, pcm.MODEL_ROLAND_ZENCORE, pcm.MODEL_ROLAND_ZENCORE_SHA256)]
+        if native_1c else []
+    )
 
     # Convert Tone MFX
     mapped_mfx = roland_mfx.convert_mfx(tone.mfx, plugins, part_report, role="insertion-a") if with_effects else None
@@ -666,6 +797,7 @@ def convert_tone(tone: zencore.ZenCoreTone, embedded_by_id: dict[int, svz.WaveHe
         "level": _clamp(comm.level, 0, 127) / 127.0,
         "pan": max(-1.0, min(1.0, comm.pan / 63.0)),
         "sampler_state": sampler_state,
+        "sampler_assets": sampler_assets,
         "sampler_version": sampler_version,
         "pooled": pooled,
         "waveform_ids": used_wids,
@@ -682,7 +814,8 @@ def _build_sound_item(tone_res: dict, source_path: str, tone_index: int, plugins
     skey = "node-1"
     snodes.append(oscairn.node(
         skey, tone_res["name"], pcm.PLUGIN_ID, tone_res["sampler_version"],
-        plugins.hint(pcm.PLUGIN_ID), outputs=plugins.outputs.get(pcm.PLUGIN_ID),
+        plugins.hint(pcm.PLUGIN_ID), assets=tone_res["sampler_assets"],
+        outputs=plugins.outputs.get(pcm.PLUGIN_ID),
     ))
     sstates[skey] = oscairn.NodeState(pcm.PLUGIN_ID, tone_res["sampler_state"],
                                       pool=tone_res["pooled"], name=tone_res["name"])
@@ -816,7 +949,8 @@ def _convert_bank_inner(bank: zencore.SvzBank, path: str, plugins, store: WaveSt
             skey = f"node-{len(nodes) + 1}"
             nodes.append(oscairn.node(
                 skey, _unique(tone_res["name"], nodes), pcm.PLUGIN_ID, tone_res["sampler_version"],
-                plugins.hint(pcm.PLUGIN_ID), outputs=plugins.outputs.get(pcm.PLUGIN_ID),
+                plugins.hint(pcm.PLUGIN_ID), assets=tone_res["sampler_assets"],
+                outputs=plugins.outputs.get(pcm.PLUGIN_ID),
             ))
             states[skey] = oscairn.NodeState(pcm.PLUGIN_ID, tone_res["sampler_state"],
                                              pool=tone_res["pooled"], name=tone_res["name"])
@@ -888,7 +1022,8 @@ def _convert_bank_inner(bank: zencore.SvzBank, path: str, plugins, store: WaveSt
         skey = "node-1"
         nodes.append(oscairn.node(
             skey, primary["name"], pcm.PLUGIN_ID, primary["sampler_version"],
-            plugins.hint(pcm.PLUGIN_ID), outputs=plugins.outputs.get(pcm.PLUGIN_ID),
+            plugins.hint(pcm.PLUGIN_ID), assets=primary["sampler_assets"],
+            outputs=plugins.outputs.get(pcm.PLUGIN_ID),
         ))
         states[skey] = oscairn.NodeState(pcm.PLUGIN_ID, primary["sampler_state"],
                                          pool=primary["pooled"], name=primary["name"])

@@ -350,6 +350,7 @@ MODEL_PACKAGES = {
     "org.oscairn.effects.roland": "0.1.0",
     "org.oscairn.fm.yamaha": "0.1.1",
     "org.oscairn.sampler.yamaha": "0.1.1",
+    "org.oscairn.sampler.roland": "0.1.0",
     "org.oscairn.va.yamaha": "0.1.1",
     "org.oscairn.organ.hammond": "0.1.1",
     "org.oscairn.organ.nord": "0.1.1",
@@ -357,11 +358,16 @@ MODEL_PACKAGES = {
     "org.oscairn.organ.setbfree": "0.1.1",
 }
 
+_VENDOR_PACKAGE_ALIAS = {
+    "boss": "roland",  # Boss pedals (OD-1, DS-1) ship in org.oscairn.effects.roland
+}
+
 
 def model_package_for(item_type, item_id):
     """The model-pack package ID providing `(item_type, item_id)`, or None if built-in or unknown."""
     leaf = item_id.rsplit(".", 1)[-1]
     vendor = leaf.split("-", 1)[0]
+    vendor = _VENDOR_PACKAGE_ALIAS.get(vendor, vendor)
     if item_type.startswith("org.oscairn.effects.") and item_type.endswith("-model"):
         candidate = f"org.oscairn.effects.{vendor}"
     elif item_type in ("org.oscairn.fm.model", "org.oscairn.sampler.model", "org.oscairn.va.model"):

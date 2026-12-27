@@ -39,6 +39,54 @@ ROLAND_MODELS = {
         "model",
         "a1e3a3b59f000616cd1f20928e08dac064ae3eb5e51329341bcae7a7e80a39ce",
     ),
+    "sbf325": (
+        effects.CHORUS,
+        3,
+        "org.oscairn.chorus.roland-sbf-325",
+        "org.oscairn.effects.chorus-model",
+        "model",
+        "1180e11cce2dd0899d4b6d97eccc380b28724bba98f653a5a87b987bce34bb03",
+    ),
+    "ph1": (
+        effects.CHORUS,
+        4,
+        "org.oscairn.chorus.roland-ph-1",
+        "org.oscairn.effects.chorus-model",
+        "model",
+        "13ad55c3095cccf041aedcc782dbec0d4506783579bb9e3a8f329a269e32bcc5",
+    ),
+    "re201": (
+        effects.DELAY,
+        4,
+        "org.oscairn.delay.roland-re-201-space-echo",
+        "org.oscairn.effects.delay-model",
+        "model",
+        "4c7bea70ef2440105d76a0a0199ff4cfa8ad6fa8742b71a055d090e15b186804",
+    ),
+    "jc120": (
+        effects.AMP_CHAIN_PLUGIN,
+        1,
+        "org.oscairn.amp.roland-jc-120-clean",
+        "org.oscairn.effects.amp-model",
+        "model",
+        "99e049a1021b732b810b228ebe16f4db972b12ba81a849df8792aa018e2069bb",
+    ),
+    "od1": (
+        effects.AMP_CHAIN_PLUGIN,
+        10,
+        "org.oscairn.amp.boss-od-1",
+        "org.oscairn.effects.amp-model",
+        "model",
+        "b863951049f3e0fcc98d3e694d3cbea1b8fc9bbce02ebe0f406521331d8ca03d",
+    ),
+    "ds1": (
+        effects.AMP_CHAIN_PLUGIN,
+        10,
+        "org.oscairn.amp.boss-ds-1",
+        "org.oscairn.effects.amp-model",
+        "model",
+        "419ce490a1d20412859dcd931af2a08a2023a4c7f76094fdc42484810d0dd609",
+    ),
     "vk_rotary": (
         effects.ROTARY,
         0,
@@ -91,7 +139,8 @@ def _text_state(plugin_id: str, mode: int, values: list[float]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def _roland_model_state(model_key: str, mode: int, values: list[float], plugins) -> tuple[bytes | str, list[dict], list[dict]]:
+def _roland_model_state(model_key: str, mode: int, values: list[float], plugins,
+                        type_only: bool = False) -> tuple[bytes | str, list[dict], list[dict]]:
     """Build state + RFC 0052 model refs for a shipped `org.oscairn.effects.roland` model."""
     plugin_id, effect_type, model_id, item_type, picker_id, sha256 = ROLAND_MODELS[model_key]
     model_assets = [oscairn.model_asset(item_type, model_id, sha256)]
@@ -105,7 +154,7 @@ def _roland_model_state(model_key: str, mode: int, values: list[float], plugins)
     # Mode-based effects plugin (>= 0.5.0 uses OSCS v2 + MDL2; older falls back to text state)
     ver = tuple(int(x) for x in plugins.version(plugin_id).split(".")[:3])
     if ver >= (0, 5, 0):
-        params = {effects.MODE_PARAM_ID: mode, effects.TYPE_PARAM_ID: effect_type}
+        params = {effects.TYPE_PARAM_ID: effect_type} if type_only else {effects.MODE_PARAM_ID: mode, effects.TYPE_PARAM_ID: effect_type}
         for i, v in enumerate(values):
             params[(mode << 8) | i] = float(v)
         st = effects.oscs_state(
@@ -171,6 +220,28 @@ def map_mfx(mfx_type: int, params: tuple[int, ...] = (), plugins=None, role: str
                             [], [], role, (effects.TWO_BAND << 8) | 1, (20.0, 20000.0))
 
     # --- Overdrive, Distortion & Amp Sim (org.oscairn.effects.amp-chain) ---
+    if mfx_type == 21 and plugins is not None:  # JC-120 Jazz Chorus -> Clean Combo + org.oscairn.amp.roland-jc-120-clean
+        vol = _lin(_p(params, 0, 64), 0, 127, 0.0, 10.0)
+        dist = _lin(_p(params, 1, 16), 0, 127, 0.0, 10.0)
+        treble = _lin(_p(params, 2, 64), 0, 127, 0.0, 10.0)
+        hi_treble = _lin(_p(params, 3, 64), 0, 127, 0.0, 10.0)
+        out_lvl = float(_clamp(_p(params, 4, 100), 0, 127))
+        vals = [5.0, vol, dist, 5.0, 5.0, treble, hi_treble, 1.0, 0.0, 0.0, 1.0, 5.0, 5.0, out_lvl]
+        st, m_assets, m_choices = _roland_model_state("jc120", effects.CLEAN_COMBO_SET, vals, plugins, type_only=True)
+        return MappedEffect(effects.AMP_CHAIN_PLUGIN, name, st, m_assets, m_choices, role,
+                            (effects.CLEAN_COMBO_SET << 8) | 1, (0.0, 10.0))
+
+    if mfx_type in (17, 18) and plugins is not None:  # OD-1 Overdrive / DS-1 Distortion -> Comp Distortion + Boss models
+        model_key = "od1" if mfx_type == 17 else "ds1"
+        od = _lin(_p(params, 0, 64 if mfx_type == 17 else 76), 0, 127, 0.0, 100.0)
+        edge = float(_clamp(_p(params, 1, 64), 0, 127))
+        out_lvl = _lin(_p(params, 2, 100), 0, 127, 0.0, 100.0)
+        low_hz, mid_hz, lp_hz = (220.0, 800.0, 4200.0) if mfx_type == 17 else (140.0, 900.0, 5200.0)
+        vals = [od, edge, -12.0, 2.0, 10.0, 100.0, low_hz, 0.0, mid_hz, 0.0, 1.0, lp_hz, out_lvl, 63.0]
+        st, m_assets, m_choices = _roland_model_state(model_key, effects.COMP_DISTORTION_SET, vals, plugins, type_only=True)
+        return MappedEffect(effects.AMP_CHAIN_PLUGIN, name, st, m_assets, m_choices, role,
+                            (effects.COMP_DISTORTION_SET << 8) | 0, (0.0, 100.0))
+
     if mfx_type in (15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 77):
         dist_mode = 0.0 if mfx_type in (21, 22, 26) else (1.0 if mfx_type in (15, 17, 20, 23, 27, 28) else 2.0)
         speaker = 0.0 if mfx_type in (15, 16, 17, 18, 19, 27, 28, 77) else (1.0 if mfx_type in (20, 21, 22, 26) else 2.0)
@@ -205,7 +276,18 @@ def map_mfx(mfx_type: int, params: tuple[int, ...] = (), plugins=None, role: str
                             [], [], role, (effects.CIRCUIT_COMPRESSOR << 8) | 0, (-139.0, 0.0))
 
     # --- Chorus / Flanger / Phaser (org.oscairn.effects.chorus) ---
-    if mfx_type in (40, 41, 45, 46):  # Stereo Chorus, CE-1 Chorus, Stereo Flanger, SBF-325 Flanger
+    if mfx_type == 46 and plugins is not None:  # SBF-325 Flanger -> Flanger + org.oscairn.chorus.roland-sbf-325
+        speed = _log(_p(params, 0, 32), 0, 127, 0.05, 12.0)
+        depth = float(_clamp(_p(params, 1, 64), 0, 127))
+        fb = float(_clamp(_p(params, 2, 42), -100, 100))
+        delay_ms = _lin(_p(params, 3, 24), 0, 127, 0.35, 14.5)
+        mix = 63.0 if wet_only else float(_clamp(_p(params, 4, 64) - 64, -63, 63))
+        vals = [speed, depth, 0.0, 0.0, delay_ms, fb, 0.6, 4.0, 100.0, 0.0, 8000.0, 0.0, 1000.0, 0.0, 1.0, mix]
+        st, m_assets, m_choices = _roland_model_state("sbf325", effects.CLASSIC_FLANGER_SET, vals, plugins, type_only=True)
+        return MappedEffect(effects.CHORUS, name, st, m_assets, m_choices, role,
+                            (effects.CLASSIC_FLANGER_SET << 8) | 1, (0.0, 127.0))
+
+    if mfx_type in (40, 41, 45, 46):  # Stereo Chorus, CE-1 Chorus, Stereo Flanger, SBF-325 Flanger (fallback)
         is_flanger = mfx_type in (45, 46)
         rate = _log(_p(params, 0, 32), 0, 127, 0.05, 10.0)
         depth = _clamp(_p(params, 1, 64), 0, 127)
@@ -251,7 +333,17 @@ def map_mfx(mfx_type: int, params: tuple[int, ...] = (), plugins=None, role: str
         return MappedEffect(effects.CHORUS, name, _text_state(effects.CHORUS, effects.ENSEMBLE_DETUNE_MODE, vals),
                             [], [], role, (effects.ENSEMBLE_DETUNE_MODE << 8) | 0, (-50.0, 50.0))
 
-    if mfx_type in (49, 50, 52, 53, 54):  # Dual Chorus, Phaser, PH-1 Phaser, Bi-Phase, Tremolo Chorus
+    if mfx_type == 52 and plugins is not None:  # PH-1 Phaser -> Phaser + org.oscairn.chorus.roland-ph-1
+        speed = _log(_p(params, 0, 30), 0, 127, 0.08, 9.5)
+        manual = float(_clamp(_p(params, 1, 64), 0, 127))
+        depth = float(_clamp(_p(params, 2, 72), 0, 127))
+        fb = float(_clamp(_p(params, 3, 40), 0, 127))
+        vals = [speed, manual, depth, fb, 4.0, 1.0, 0.0, 64.0]
+        st, m_assets, m_choices = _roland_model_state("ph1", effects.PHASER_STEREO_SET, vals, plugins, type_only=True)
+        return MappedEffect(effects.CHORUS, name, st, m_assets, m_choices, role,
+                            (effects.PHASER_STEREO_SET << 8) | 0, (0.08, 9.5))
+
+    if mfx_type in (49, 50, 52, 53, 54):  # Dual Chorus, Phaser, PH-1 Phaser (fallback), Bi-Phase, Tremolo Chorus
         rate = _log(_p(params, 0, 30), 0, 127, 0.05, 12.0)
         am_depth = _clamp(_p(params, 1, 64 if mfx_type == 54 else 32), 0, 127)
         pm_depth = _clamp(_p(params, 2, 72), 0, 127)
@@ -306,7 +398,18 @@ def map_mfx(mfx_type: int, params: tuple[int, ...] = (), plugins=None, role: str
         return MappedEffect(effects.DELAY, name, _text_state(effects.DELAY, effects.CROSS, vals),
                             [], [], role, (effects.CROSS << 8) | 5, (-63.0, 63.0))
 
-    if mfx_type in (69, 71, 72):  # Mod Delay, Stereo Delay, Tape Echo (RE-201) -> L/R Delay (mode 4)
+    if mfx_type == 72 and plugins is not None:  # Tape Echo (RE-201) -> Analog Delay + org.oscairn.delay.roland-re-201-space-echo
+        time_ms = _lin(_p(params, 0, 48), 0, 127, 60.0, 680.0)
+        inp = float(_clamp(_p(params, 1, 90), 0, 127))
+        fb = float(_clamp(_p(params, 2, 56), 0, 127))
+        mix = 63.0 if wet_only else float(_clamp(_p(params, 3, 52) - 64, -63, 63))
+        voicing = float(_clamp(_p(params, 4, 4), 0, 4))
+        vals = [time_ms, fb, inp, voicing, mix]
+        st, m_assets, m_choices = _roland_model_state("re201", effects.ANALOG_DELAY_SET, vals, plugins, type_only=True)
+        return MappedEffect(effects.DELAY, name, st, m_assets, m_choices, role,
+                            (effects.ANALOG_DELAY_SET << 8) | 4, (-63.0, 63.0))
+
+    if mfx_type in (69, 71, 72):  # Mod Delay, Stereo Delay, Tape Echo (RE-201 fallback) -> L/R Delay (mode 4)
         time_l = _lin(_p(params, 0, 44), 0, 127, 10.0, 1200.0)
         time_r = _lin(_p(params, 1, 56), 0, 127, 10.0, 1200.0)
         fb = _clamp(_p(params, 2, 34 if mfx_type == 72 else 28), -63, 63)
