@@ -201,7 +201,7 @@ def _main(argv=None):
     target.check(args, c)
     if not args.dry_run and not args.out:
         c.error("the following arguments are required: --out")
-    options = target.options(args)
+    options = target.options(args) if getattr(source, "needs_target_tools", True) else {}
     args.content = [*args.content, *args.inputs]
     tmp_dry = tempfile.TemporaryDirectory(prefix="perfconv-dry-run-") if args.dry_run else None
     try:

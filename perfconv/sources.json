@@ -179,20 +179,21 @@
     },
     {
       "id": "roland-zenology",
-      "aliases": [],
+      "aliases": ["roland-fantom"],
       "maker": "Roland",
-      "instrument": "ZENOLOGY",
-      "status": "planned",
+      "instrument": "ZENOLOGY / FANTOM (ZEN-Core)",
+      "status": "experimental",
       "command": "perfconv convert --from roland-zenology",
-      "summary": "Roland ZENOLOGY tones (.svz) with --zenology-app",
+      "summary": "Roland ZEN-Core / ZENOLOGY / FANTOM tones and scenes (.svz)",
       "formats": [
-        {"extension": ".svz", "container": "SVZ sound bank", "description": "ZEN-Core / ZENOLOGY tone bank"}
+        {"extension": ".svz", "container": "SVZa chunked sound bank", "description": "ZEN-Core 4-partial tones (ZCOR), 16-part scenes (SCEN), embedded waves (WAVE), and Model Expansion detection (MDLa)"}
       ],
       "targets": [
-        {"source_engine": "ZEN-Core", "oscairn_engine": "Oscairn VA / Sampler", "plugin_id": "org.oscairn.va"}
+        {"source_engine": "ZEN-Core", "oscairn_engine": "Oscairn Sampler", "plugin_id": "org.oscairn.sampler"},
+        {"source_engine": "MFX / Scene Effects", "oscairn_engine": "Oscairn Effects", "plugin_id": "org.oscairn.effects"}
       ],
-      "not_carried": "Not implemented yet",
-      "tests": []
+      "not_carried": "Milestone 1A covers .svz parsing and --dry-run coverage reporting; full Tone/Scene conversion lands in Milestone 1B and MDLa Model Expansions are deferred to Phase 2",
+      "tests": ["tests/test_roland_svz.py"]
     }
   ]
 }
