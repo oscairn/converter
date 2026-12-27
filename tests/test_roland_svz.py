@@ -304,13 +304,15 @@ class RolandCliDryRunTests(unittest.TestCase):
                       "--content", svz_path, "--zenology-app", os.path.join(self.tmp.name, "missing")])
         self.assertIn("--zenology-app: no such file or folder", str(ctx.exception))
 
-    def test_non_dry_run_refuses_cleanly_in_milestone_1a(self):
+    def test_non_dry_run_converts_cleanly_in_milestone_1b(self):
         svz_path = self._write_svz("one.svz", [("ZCOR", zencore.pack_zcor(_pcm_tone()))])
         out_dir = os.path.join(self.tmp.name, "out")
-        with self.assertRaises(SystemExit) as ctx:
-            cli.main(["convert", "--from", "roland-zenology", "--content", svz_path, "--out", out_dir])
-        self.assertIn("Milestone 1B", str(ctx.exception))
-        self.assertFalse(os.path.exists(out_dir))
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = cli.main(["convert", "--from", "roland-zenology", "--plugin-dir", self.tmp.name,
+                           "--content", svz_path, "--out", out_dir])
+        self.assertEqual(rc, 0)
+        self.assertTrue(os.path.isfile(os.path.join(out_dir, "Converted Performances.olib")))
 
     def test_source_registration_and_listing(self):
         src = sources.get("roland-zenology")

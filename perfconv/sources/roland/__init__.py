@@ -3,6 +3,7 @@ import glob
 import hashlib
 import os
 import plistlib
+import shutil
 
 from .. import Prepared, Source, register
 from ... import oscairn, report
@@ -129,15 +130,30 @@ def _report_for_bank(bank: zencore.SvzBank, path: str) -> report.Report:
 
 
 class RolandPrepared(Prepared):
-    def __init__(self, files, reference=None):
+    def __init__(self, files, reference=None, dry_run=False, packs=None, waves_dir=None,
+                 with_effects=True, key_assign="source"):
         self.files = files
         self.reference = reference
+        self.dry_run = dry_run
+        self.packs = packs
+        self.waves_dir = waves_dir
+        self.with_effects = with_effects
+        self.key_assign = key_assign
 
     def convert(self, data, path, plugins, options):
         bank = zencore.parse_svz(data, source_name=path)
-        rep = _report_for_bank(bank, path)
-        doc = {"info": {"id": oscairn.stable_id("roland-svz", os.path.abspath(path)), "name": rep.name}, "nodes": []}
-        return rep, (doc, {}), [], {}
+        if self.dry_run:
+            rep = _report_for_bank(bank, path)
+            doc = {"info": {"id": oscairn.stable_id("roland-svz", os.path.abspath(path)), "name": rep.name}, "nodes": []}
+            return rep, (doc, {}), [], {}
+        from . import convert as roland_convert
+        return roland_convert.convert_bank(
+            bank, path, plugins,
+            packs=self.packs,
+            waves_dir=self.waves_dir,
+            with_effects=self.with_effects,
+            key_assign=self.key_assign,
+        )
 
 
 class RolandZenology(Source):
@@ -154,14 +170,16 @@ class RolandZenology(Source):
         "and SHA-256."
     )
     converts = (
-        "Milestone 1A: parses .svz containers (SVZa, ZCOR 4-partial ZEN-Core Tones, SCEN 16-part Scenes, WAVE embedded "
-        "multisample headers) and prints a --dry-run coverage report covering oscillators (PCM/VA/SuperSAW/PCM-Sync/Noise), "
-        "paired structures (Sync/Ring/XMOD/Booster), TVF/TVA/Pitch/LFO/Matrix/MFX usage, and MDLa Model Expansions. "
-        "Full Oscairn Sampler/Effects archive emission lands in Milestone 1B."
+        "Parses .svz containers (SVZa, ZCOR 4-partial ZEN-Core Tones, SCEN 16-part Scenes, WAVE embedded multisamples) "
+        "and converts Tones to org.oscairn.sampler Sounds (OSMP v1), Matrix Control 1-4 to Sampler Controller Boxes, "
+        "55+ Roland MFX algorithms to org.oscairn.effects.* (with org.oscairn.effects.roland models for CE-1, Juno-106, "
+        "SDD-320 Dimension D, and VK Rotary), and 16-part Scenes to multi-zone Oscairn Performances and Format 4 .olib archives. "
+        "Basic VA partials (Saw, Square, Triangle, Sine, Ramp) and Noise bridge via generated band-limited single-cycle waveforms."
     )
     loses = (
         "MDLa Model Expansion tones (JUPITER-8, JUNO-106, JX-8P, SH-101, JD-800) are detected and deferred to Phase 2. "
-        "ROM wave resolution requires local reference material (Milestone 1C)."
+        "SuperSAW, PWM, PCM-Sync, Ring, XMOD, PKG/LPF2/LPF3, LFO2, and multi-partial Step LFO are flagged in the report "
+        "for Milestone 1C sample-voice extensions. Unresolved ROM wave IDs require --waves DIR (or Milestone 1C extraction)."
     )
 
     def add_flags(self, parser):
@@ -180,7 +198,7 @@ class RolandZenology(Source):
         parser.add_argument(
             "--waves",
             metavar="DIR",
-            help="optional folder of pre-extracted wave assets for ROM wave resolution (Milestone 1C)",
+            help="optional folder of pre-extracted SFZ/WAV wave assets for ROM wave resolution",
         )
 
     def prepare(self, args, out, staging, targets):
@@ -195,13 +213,22 @@ class RolandZenology(Source):
         if not files:
             raise SystemExit("roland-zenology: no .svz files found (pass --content FILE.svz or a folder of .svz files)")
 
+        packs = None
         if not args.dry_run:
-            raise SystemExit(
-                "roland-zenology: Milestone 1A implements .svz parsing and --dry-run coverage reporting; "
-                "pass --dry-run (full Oscairn archive conversion lands in Milestone 1B)"
-            )
+            tool = args.samplepack or os.environ.get("PERFCONV_SAMPLEPACK") or shutil.which("samplepack")
+            if tool:
+                from ... import pcm
+                packs = pcm.Packs(tool, args.package_cache, args.pcm_verify)
 
-        return RolandPrepared(files, reference=refs or None)
+        return RolandPrepared(
+            files,
+            reference=refs or None,
+            dry_run=args.dry_run,
+            packs=packs,
+            waves_dir=args.waves,
+            with_effects=not args.no_effects,
+            key_assign=args.key_assign,
+        )
 
 
 register(RolandZenology())
