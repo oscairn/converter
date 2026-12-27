@@ -1,5 +1,6 @@
 """The command line's sources: --from, --content, --esp, --device, --unlocked, the report's command line, flags a source refuses,
 a stub source (what a second source takes), and the per-source pages against the code."""
+import argparse
 import contextlib
 import io
 import json
@@ -15,7 +16,8 @@ from perfconv.sources import Prepared, Source, yamaha
 from tests import fixtures as fx
 from tests.test_published import REPOSITORY, ROOT_KEY, declared
 
-DOCS = os.path.join(os.path.dirname(__file__), "..", "docs", "sources")
+DOCS_ROOT = os.path.join(os.path.dirname(__file__), "..", "docs")
+DOCS = os.path.join(DOCS_ROOT, "sources")
 
 
 class Base(unittest.TestCase):
@@ -334,19 +336,49 @@ class StubSource(Base):
 
 
 class Pages(unittest.TestCase):
-    """docs/sources/<source>.md lists each source's flags, and the code accepts exactly those."""
+    """docs/supported-sources.md and docs/sources/<source>.md match perfconv/sources.json and the CLI parsers."""
+
+    @staticmethod
+    def _subparsers():
+        ap, _ = cli.build_parser(sources.get(cli.DEFAULT_SOURCE))
+        for action in ap._actions:
+            if isinstance(action, argparse._SubParsersAction):
+                return action.choices
+        return {}
+
+    def test_supported_sources_master_doc_matches_catalog(self):
+        with open(os.path.join(DOCS_ROOT, "supported-sources.md")) as f:
+            page = f.read()
+        self.assertEqual(page, sourcedocs.render_supported_sources(sources.catalog()),
+                         "run python3 tools/source_docs.py")
+        self.assertIn("## All Formats & Sources (by Maker & Format)", page)
+        self.assertIn("## Coverage by Target Oscairn Engine", page)
+        self.assertIn("## Adding a New Synth / Source", page)
 
     def test_every_source_has_a_page_that_matches_the_code(self):
-        for source in {s.name: s for s in sources.REGISTRY.values()}.values():
-            with self.subTest(source=source.name):
-                parser = cli.build_parser(source)[1]
-                with open(os.path.join(DOCS, source.name + ".md")) as f:
+        subs = self._subparsers()
+        for entry in sources.catalog():
+            if entry["status"] == "planned":
+                continue
+            sid = entry["id"]
+            with self.subTest(source=sid):
+                page_path = os.path.join(DOCS, sid + ".md")
+                self.assertTrue(os.path.isfile(page_path), f"missing docs/sources/{sid}.md; run tools/source_docs.py")
+                with open(page_path) as f:
                     page = f.read()
-                self.assertEqual(page, sourcedocs.render(source, parser), "run tools/source_docs.py")
+                if sid in sources.REGISTRY:
+                    source = sources.REGISTRY[sid]
+                    parser = cli.build_parser(source)[1]
+                    expected = sourcedocs.render(source, parser, entry=entry)
+                else:
+                    subcmd = entry["command"].split()[1]
+                    parser = subs[subcmd]
+                    expected = sourcedocs.render_catalog_source(entry, parser)
+                self.assertEqual(page, expected, "run python3 tools/source_docs.py")
                 self.assertEqual(sourcedocs.doc_flags(page), sourcedocs.flags_of(parser) - {"--help"})
-                if source.name == "yamaha-montage-m":
+                if sid == "yamaha-montage-m":
                     self.assertIn("--esp", page)
-                elif source.name == "roland-zenology":
+                elif sid == "roland-zenology":
                     self.assertIn("--zenology-app", page)
 
     def test_a_page_that_disagrees_is_caught(self):
@@ -387,11 +419,29 @@ class Pages(unittest.TestCase):
             self.assertEqual(entry["status"], source.status)
             self.assertEqual(entry["summary"], source.summary)
         for entry in entries.values():
-            if entry["status"] == "supported":
-                self.assertTrue(entry.get("tests"), f"supported source {entry['id']} must name its tests")
+            sid = entry["id"]
+            self.assertTrue(entry.get("formats"), f"{sid} must declare formats")
+            for fmt in entry["formats"]:
+                for key in ("extension", "container", "description"):
+                    self.assertTrue(fmt.get(key), f"{sid} format missing {key}")
+            self.assertTrue(entry.get("contains"), f"{sid} must declare contains")
+            self.assertIsInstance(entry["contains"], list)
+            conv = entry.get("converts_to")
+            self.assertIsInstance(conv, dict, f"{sid} must declare converts_to")
+            self.assertTrue(conv.get("plugins"), f"{sid} converts_to must declare plugins")
+            for p in conv["plugins"]:
+                for key in ("id", "name", "role"):
+                    self.assertTrue(p.get(key), f"{sid} converts_to.plugins entry missing {key}")
+            self.assertIsInstance(conv.get("models"), list, f"{sid} converts_to.models must be a list")
+            self.assertTrue(conv.get("artifacts"), f"{sid} converts_to must declare artifacts")
+            self.assertTrue(entry.get("targets"), f"{sid} must declare targets")
+            self.assertTrue(entry.get("command"), f"{sid} must declare command")
+            self.assertTrue(entry.get("not_carried"), f"{sid} must declare not_carried")
+            if entry["status"] in ("supported", "experimental"):
+                self.assertTrue(entry.get("tests"), f"{entry['status']} source {sid} must name its tests")
                 for test_path in entry["tests"]:
                     self.assertTrue(os.path.isfile(os.path.join(root, test_path)),
-                                    f"source {entry['id']} references missing test {test_path}")
+                                    f"source {sid} references missing test {test_path}")
 
     def test_multi_maker_packages_and_compat_aliases(self):
         import perfconv
