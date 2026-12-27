@@ -442,18 +442,17 @@ def convert(pb, perf, sec, library, add, approximated, dropped, drum=False):
             add(sec, approximated, "part.arp", name, f"{what} sums to {v}, beyond {lo}..{hi}; limited", v)
         return max(lo, min(hi, v))
 
+    # Measured on the reference (oscairn/arpeggiator#4, PR #16): Velocity Rate, Gate Rate and Quantize Strength
+    # sums are limited at the end of their range (0..200, 0..200, 0..100), so clamping them is exact.
     unit = a["Arp Unit Multiply"]
     v = {"Switch": int(bool(p1["Part Arp Switch"])), "Performance Arp Switch": int(bool(perf["master"])), "Hold": a["Arp Hold"], "Key Mode": a["Arp Key Mode"],
          "Velocity Mode": a["Arp Velocity Mode"], "Trigger": a["Arp Trigger Mode"], "Loop": p1["Arp Loop"],
          "Play Only": p1["Arp Play Only"], "Unit Multiply": perf["unit"] if unit == 10 else unit,
          "Quantize Value": max(0, min(6, a["Arp Quantize Value"] - 1)),
-         "Quantize Strength": summed("Arp Quantize Strength", a["Arp Quantize Strength"], perf["strength"], 0, 100,
-                                     "with the Common offset it"),
+         "Quantize Strength": max(0, min(100, a["Arp Quantize Strength"] + perf["strength"])),
          "Swing": summed("Swing", p2["Swing"] - 128, perf["swing"], -240, 240, "with the Common Swing Offset it"),
-         "Velocity Rate": summed("Arp Velocity Rate", a["Arp Velocity Rate"], perf["velocity"], 0, 200,
-                                 "with the Common offset it"),
-         "Gate Rate": summed("Arp Gate Time Rate", a["Arp Gate Time Rate"], perf["gate"], 0, 200,
-                             "with the Common offset it"),
+         "Velocity Rate": max(0, min(200, a["Arp Velocity Rate"] + perf["velocity"])),
+         "Gate Rate": max(0, min(200, a["Arp Gate Time Rate"] + perf["gate"])),
          "Octave Range": summed("Arp Octave Range", a["Arp Octave Range"] - 64, perf["octave"], -3, 3,
                                 "with the Common offset it"),
          "Output Octave": summed("Arp Output Octave Shift", a["Arp Output Octave Shift"] - 64, perf["shift"], -10, 10,

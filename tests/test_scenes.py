@@ -93,6 +93,22 @@ class Scenes(unittest.TestCase):
                 self.assertEqual(name in left, False, (arp_number, name))
             self.assertEqual(any(v["param"] == arp.PARAMS["Slot"] for v in doc["scenes"][0]["values"]), bool(arp_number))
 
+    def test_scene_rate_sums_clamp_without_approximated(self):
+        p = fx.part(2, "Lead")
+        fx.set_values(p, ("arp",), "part.arp", _={"Arp 1 Number": 7})
+        perf = fx.performance(p)
+        scene(perf, 0, s1={"Scene Arp/MS FX Memorize Switch": 1},
+              s2={"Arpeggio Velocity Rate Offset": 128 + 40, "Arpeggio Gate Time Rate Offset": 128 + 35})
+        fx.set_values(p, ("scenes", 0), "part.scene", _={"Arp Velocity Rate": 200, "Arp Gate Time Rate": 200})
+        rep, doc = self.convert(perf)
+        node = doc["parts"][0]["chain"][0]
+        vals = {(v["node"], v["param"]): v["value"] for v in doc["scenes"][0]["values"]}
+        self.assertEqual(vals[(node, arp.PARAMS["Velocity Rate"])], 200)
+        self.assertEqual(vals[(node, arp.PARAMS["Gate Rate"])], 200)
+        approx = [i["param"] for part in rep.parts for i in part["items"] if i["status"] == "approximated"]
+        self.assertNotIn("Velocity Rate", approx)
+        self.assertNotIn("Gate Rate", approx)
+
     def arp_chain(self, switch, master, scene_on=False, option=True, engine=2):
         p = fx.part(engine, "Lead")
         fx.set_values(p, ("arp",), "part.arp", _={"Arp 1 Number": 7})
