@@ -13,6 +13,7 @@ import tempfile
 import traceback
 
 from . import oscairn, published, report, sourcedocs, sources, targets, va
+from .sources import ep as ep_source
 from .sources import yamaha
 from .sources.piano import sfz as piano_sfz
 from .sources.roland import d50
@@ -84,6 +85,7 @@ def build_parser(source, target=None):
     d5 = sub.add_parser("d50", help="convert a Roland D-50 .syx bank or patch into an Oscairn LA Format 4 .olib archive")
     ps = sub.add_parser("piano-sfz", help="convert an SFZ, DecentSampler (.dspreset) or SoundFont 2 (.sf2) acoustic piano into an Oscairn Piano model (.olib)")
     pi = sub.add_parser("piano", help="convert an SFZ, DecentSampler (.dspreset) or SoundFont 2 (.sf2) acoustic piano into an Oscairn Piano model (.olib)")
+    ep_p = sub.add_parser("ep", help="convert an SFZ, DecentSampler (.dspreset) or SoundFont 2 (.sf2) electric piano into an Oscairn EP model (.olib)")
     sub.add_parser("sources", help="list the sources (--from values) with their status")
     pc.add_argument("inputs", nargs="+", help=".pfm files, folders, `factory` or `user`, or @FILE: a list of .pfm paths, one a line")
     pc.add_argument("--pcm-coverage", metavar="PCBENCH", help="the engine's pcbench (default: $PERFCONV_PCBENCH, or pcbench on the PATH)")
@@ -123,6 +125,17 @@ def build_parser(source, target=None):
         p.add_argument("--package-cache", default="~/.cache/performance-converter", metavar="DIR",
                        help="where packed samples are kept by their source file's hash")
         _v1_options(p)
+    ep_p.add_argument("file", help="the electric piano's .sfz, .dspreset, or .sf2 file; external samples (WAV or FLAC) are read where named")
+    ep_p.add_argument("-o", "--out", required=True, help="output Format 4 .olib archive path")
+    ep_p.add_argument("--name", help="the model's and library's name (default: input filename stem)")
+    ep_p.add_argument("--kind", choices=("tine", "reed", "clavinet"), default="tine",
+                      help="the electric piano type this model fits: tine (default), reed, or clavinet")
+    ep_p.add_argument("--mode", choices=("sampled", "hybrid"), default="sampled",
+                      help="source mode: sampled (default; recordings through preamp/cabinet/tremolo/damper) or hybrid (layers recordings with physical modes)")
+    ep_p.add_argument("--preset", help="SoundFont 2 (.sf2) preset to convert: 'bank:preset', preset number, or preset name (default: 0:0 or first melodic preset)")
+    ep_p.add_argument("--package-cache", default="~/.cache/performance-converter", metavar="DIR",
+                      help="where packed samples are kept by their source file's hash")
+    _v1_options(ep_p)
     return ap, c
 
 
@@ -176,6 +189,9 @@ def _main(argv=None):
     if args.cmd in ("piano", "piano-sfz"):
         return _convert_piano(args)
 
+    if args.cmd == "ep":
+        return _convert_ep(args)
+
     if args.cmd == "pcm-coverage":
         return pcm_coverage(args)
 
@@ -220,6 +236,22 @@ def _convert_piano(args):
             traceback.print_exc()
         raise SystemExit(f"performance-converter: cannot convert {args.file}: {e}")
     print(f"archive: {res['archive']} ({res['model']['source']} piano, {res['regions']} regions, {res['samples']} samples, "
+          f"{res['sample_bytes'] / (1 << 20):.1f} MiB decoded)")
+    for title, counts in (("left out", res["left_out"]), ("opcode not converted", res["ignored"])):
+        for what, n in sorted(counts.items()):
+            print(f"{title}: {what} ({n} regions)")
+    return 0
+
+
+def _convert_ep(args):
+    packs = _packs(args)
+    try:
+        res = ep_source.convert_ep(args.file, args.out, packs, name=args.name, kind=args.kind, mode=args.mode, preset=args.preset)
+    except (OSError, ValueError) as e:
+        if os.environ.get("PERFCONV_TRACE"):
+            traceback.print_exc()
+        raise SystemExit(f"performance-converter: cannot convert {args.file}: {e}")
+    print(f"archive: {res['archive']} ({res['model']['source']} {args.kind} EP, {res['regions']} regions, {res['samples']} samples, "
           f"{res['sample_bytes'] / (1 << 20):.1f} MiB decoded)")
     for title, counts in (("left out", res["left_out"]), ("opcode not converted", res["ignored"])):
         for what, n in sorted(counts.items()):

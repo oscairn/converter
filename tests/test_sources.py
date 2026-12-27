@@ -327,7 +327,8 @@ class StubSource(Base):
                 self.assertEqual(cli.main(argv), 0)
             text = out.getvalue()
             for name in ("yamaha-montage-m", "yamaha-modx-m", "yamaha-dx7", "roland-d50",
-                         "piano-sfz", "piano-dspreset", "piano-sf2", "stub-test"):
+                         "piano-sfz", "piano-dspreset", "piano-sf2",
+                         "ep-sfz", "ep-dspreset", "ep-sf2", "stub-test"):
                 self.assertIn(name, text)
         self.assertIn("invalid choice", self.refused("--from", "roland-zenology"))
 
