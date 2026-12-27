@@ -1,10 +1,10 @@
 """Roland ZEN-Core Tone, Scene, and Model Expansion parser and coverage analyzer.
 
 Decodes ``ZCOR`` (4-partial hybrid PCM/VA/SuperSAW/Noise ZEN-Core Tones), ``MDLa``
-(Roland Model Expansion Tones, detected and deferred to Phase 2), ``SCEN``
-(16-part Scenes), and ``WAVE`` (embedded user multisample headers) from ``.svz``
-containers into a typed Python IR, and computes structured ``--dry-run`` coverage
-reports.
+(Roland ABM/ACB Model Expansion Tones: JUNO-106, JUPITER-8, JX-8P, SH-101 ->
+``org.oscairn.va``), ``SCEN`` (16-part Scenes), and ``WAVE`` (embedded user
+multisample headers) from ``.svz`` containers into a typed Python IR, and
+computes structured ``--dry-run`` coverage reports.
 """
 from collections import Counter
 from dataclasses import dataclass, field
@@ -404,6 +404,7 @@ class ModelExpansionTone:
     model_id: int
     model_name: str
     chunk_size: int
+    abm_params: object | None = None
 
 
 @dataclass
@@ -810,16 +811,21 @@ def pack_zcor(tone: ZenCoreTone) -> bytes:
 
 
 def parse_mdla(data: bytes) -> ModelExpansionTone:
-    """Parse an ``MDLa`` Model Expansion Tone chunk (detected and deferred to Phase 2)."""
+    """Parse an ``MDLa`` Model Expansion Tone chunk (with optional ``ABM1`` parameter block)."""
     if len(data) < _MDLA_SIZE:
         raise svz.SvzFormatError(f"MDLa chunk too short ({len(data)} < {_MDLA_SIZE})")
     model_id, cat_id, _flags, raw_name = struct.unpack_from(_MDLA_FMT, data, 0)
+    abm_params = None
+    if len(data) > _MDLA_SIZE:
+        from . import abm
+        abm_params = abm.decode_abm_payload(data[_MDLA_SIZE:], model_id)
     return ModelExpansionTone(
         name=_ascii(raw_name) or "Model Tone",
         category=CATEGORIES.get(cat_id, f"Category #{cat_id}"),
         model_id=model_id,
         model_name=MODEL_EXPANSIONS.get(model_id, f"Model Expansion #{model_id}"),
         chunk_size=len(data),
+        abm_params=abm_params,
     )
 
 
@@ -1079,7 +1085,7 @@ def format_coverage(cov: dict) -> str:
         f"ZEN-Core coverage ({cov['files']} {file_label} files): "
         f"{cov['tones']} tones{extra_str}, {cov['scenes']} scenes, "
         f"{cov['partials_enabled']}/{cov['partials_total']} active partials, "
-        f"{cov['model_expansions_total']} Model Expansions (deferred to Phase 2)",
+        f"{cov['model_expansions_total']} Model Expansions (MDLa)",
         f"  Oscillators: {_pairs(cov['osc_types'])}",
         f"  Structures (pairs): {_pairs(cov['structures'])}",
         f"  TVF types: {_pairs(cov['tvf_types'])}",
@@ -1089,7 +1095,7 @@ def format_coverage(cov: dict) -> str:
         f"  Waves: {cov['embedded_waves']} embedded, {len(cov['rom_wave_ids'])} distinct ROM wave IDs",
     ]
     if cov["model_expansions"]:
-        lines.append(f"  Model Expansions (MDLa, Phase 2): {_pairs(cov['model_expansions'])}")
+        lines.append(f"  Model Expansions (MDLa): {_pairs(cov['model_expansions'])}")
     if cov["mfx_unmapped"]:
         lines.append(f"  MFX unmapped: {_pairs(cov['mfx_unmapped'])}")
     if cov["phase1c_needed"]:

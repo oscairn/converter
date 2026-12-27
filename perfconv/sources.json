@@ -181,23 +181,43 @@
       "id": "roland-zenology",
       "aliases": ["roland-fantom"],
       "maker": "Roland",
-      "instrument": "ZENOLOGY / FANTOM (ZEN-Core, VTW, V-Piano, SuperNATURAL)",
+      "instrument": "ZENOLOGY / FANTOM (ZEN-Core, VTW, V-Piano, SuperNATURAL, ABM/ACB)",
       "status": "experimental",
       "command": "perfconv convert --from roland-zenology",
       "summary": "Roland ZEN-Core / ZENOLOGY / FANTOM tones and scenes (.svz, .SVD)",
       "formats": [
-        {"extension": ".svz", "container": "SVZa chunked sound bank", "description": "ZEN-Core 4-partial tones (ZCOR), 16-part scenes (SCEN), embedded waves (WAVE), and Model Expansion detection (MDLa)"},
-        {"extension": ".SVD", "container": "FANTOM / FANTOM-0 Scene & User Backup", "description": "Mixed-engine Scenes (SCEN) with ZEN-Core (ZCOR), VTW Organ (VTW), V-Piano (VPN), SuperNATURAL Piano (SNAP), SuperNATURAL EP (SNEP), and MDLa"}
+        {"extension": ".svz", "container": "SVZa chunked sound bank", "description": "ZEN-Core 4-partial tones (ZCOR), ABM/ACB Model Expansions (MDLa), 16-part scenes (SCEN), and embedded waves (WAVE)"},
+        {"extension": ".SVD", "container": "FANTOM / FANTOM-0 Scene & User Backup", "description": "Mixed-engine Scenes (SCEN) with ZEN-Core (ZCOR), VTW Organ (VTW), V-Piano (VPN), SuperNATURAL Piano (SNAP), SuperNATURAL EP (SNEP), and ABM/ACB (MDLa)"}
       ],
       "targets": [
         {"source_engine": "ZEN-Core", "oscairn_engine": "Oscairn Sampler", "plugin_id": "org.oscairn.sampler"},
+        {"source_engine": "ABM / ACB Model Expansion (JUNO-106, JUPITER-8, JX-8P, SH-101)", "oscairn_engine": "Oscairn VA", "plugin_id": "org.oscairn.va"},
         {"source_engine": "VTW Organ", "oscairn_engine": "Oscairn Organ", "plugin_id": "org.oscairn.organ"},
         {"source_engine": "V-Piano / SuperNATURAL Piano", "oscairn_engine": "Oscairn Piano", "plugin_id": "org.oscairn.piano"},
         {"source_engine": "SuperNATURAL EP", "oscairn_engine": "Oscairn EP", "plugin_id": "org.oscairn.ep"},
-        {"source_engine": "MFX / VK Rotary / Scene Effects", "oscairn_engine": "Oscairn Effects / Rotary", "plugin_id": "org.oscairn.effects"}
+        {"source_engine": "MFX / VK Rotary / Juno-106 & CE-1 BBD Chorus / Scene Effects", "oscairn_engine": "Oscairn Effects / Rotary", "plugin_id": "org.oscairn.effects"}
       ],
-      "not_carried": "MDLa Model Expansions (JUPITER-8, JUNO-106, JX-8P, SH-101, JD-800) are detected and deferred to Phase 2; unresolved ROM wave IDs require --waves",
-      "tests": ["tests/test_roland_svz.py", "tests/test_roland_convert.py", "tests/test_roland_svd.py", "tests/test_roland_vtw_sn.py"]
+      "not_carried": "Non-analog MDLa Model Expansions (JD-800, n/zyme, Vocal Designer) are detected and deferred; unresolved ROM wave IDs require --waves",
+      "tests": ["tests/test_roland_svz.py", "tests/test_roland_convert.py", "tests/test_roland_svd.py", "tests/test_roland_vtw_sn.py", "tests/test_roland_abm.py"]
+    },
+    {
+      "id": "pianoteq-fxp",
+      "aliases": ["pianoteq"],
+      "maker": "Modartt",
+      "instrument": "Pianoteq (Acoustic & Electric Piano Presets)",
+      "status": "experimental",
+      "command": "perfconv convert --from pianoteq-fxp",
+      "summary": "Pianoteq physical-modeling presets (.fxp) to Oscairn Piano / Oscairn EP",
+      "formats": [
+        {"extension": ".fxp", "container": "Steinberg VST2 FXP (FPCh XML / key-value)", "description": "Parameter-only physical-modeling piano and electric piano presets"}
+      ],
+      "targets": [
+        {"source_engine": "Pianoteq Acoustic Piano", "oscairn_engine": "Oscairn Piano", "plugin_id": "org.oscairn.piano"},
+        {"source_engine": "Pianoteq Electric Piano (Rhodes, Wurlitzer, Clavinet)", "oscairn_engine": "Oscairn EP", "plugin_id": "org.oscairn.ep"},
+        {"source_engine": "Pianoteq Reverb", "oscairn_engine": "Oscairn Effects", "plugin_id": "org.oscairn.effects"}
+      ],
+      "not_carried": "Mic placement coordinates, custom per-note Scala/KBM tuning tables, and multi-effect chains beyond Reverb",
+      "tests": ["tests/test_pianoteq_fxp.py"]
     }
   ]
 }

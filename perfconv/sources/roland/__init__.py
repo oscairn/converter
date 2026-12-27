@@ -79,14 +79,16 @@ def resolve(selectors) -> list[str]:
 def _report_for_bank(bank: zencore.SvzBank, path: str) -> report.Report:
     if bank.scenes:
         name = bank.scenes[0].name
-    elif len(bank.tones) == 1 and not (bank.vtw_tones or bank.piano_tones or bank.ep_tones):
+    elif len(bank.tones) == 1 and not (bank.vtw_tones or bank.piano_tones or bank.ep_tones or bank.model_expansions):
         name = bank.tones[0].common.name
-    elif len(bank.vtw_tones) == 1 and not (bank.tones or bank.piano_tones or bank.ep_tones):
+    elif len(bank.vtw_tones) == 1 and not (bank.tones or bank.piano_tones or bank.ep_tones or bank.model_expansions):
         name = bank.vtw_tones[0].name
-    elif len(bank.piano_tones) == 1 and not (bank.tones or bank.vtw_tones or bank.ep_tones):
+    elif len(bank.piano_tones) == 1 and not (bank.tones or bank.vtw_tones or bank.ep_tones or bank.model_expansions):
         name = bank.piano_tones[0].name
-    elif len(bank.ep_tones) == 1 and not (bank.tones or bank.vtw_tones or bank.piano_tones):
+    elif len(bank.ep_tones) == 1 and not (bank.tones or bank.vtw_tones or bank.piano_tones or bank.model_expansions):
         name = bank.ep_tones[0].name
+    elif len(bank.model_expansions) == 1 and not (bank.tones or bank.vtw_tones or bank.piano_tones or bank.ep_tones):
+        name = bank.model_expansions[0].name
     else:
         name = os.path.basename(path)
     rep = report.Report(path, name)
@@ -147,11 +149,18 @@ def _report_for_bank(bank: zencore.SvzBank, path: str) -> report.Report:
         report.add(part, report.CONVERTED, "SN-EP", f"Electric Piano ({et.ep_type})")
 
     for me in bank.model_expansions:
-        part = rep.part(idx, me.name, "MDLa")
-        part["target"] = "deferred (Phase 2)"
-        idx += 1
-        report.add(part, report.TODO, "MDLa", me.model_name,
-                   f"Roland Model Expansion ({me.model_name}) is deferred to Phase 2", me.model_id)
+        from . import abm
+        if abm.is_supported_model(me.model_id):
+            part = rep.part(idx, me.name, f"MDLa ({me.model_name})")
+            part["target"] = "org.oscairn.va"
+            idx += 1
+            report.add(part, report.CONVERTED, "MDLa", me.model_name)
+        else:
+            part = rep.part(idx, me.name, "MDLa")
+            part["target"] = "deferred"
+            idx += 1
+            report.add(part, report.TODO, "MDLa", me.model_name,
+                       f"Roland Model Expansion ({me.model_name}) is not yet mapped", me.model_id)
 
     for scene in bank.scenes:
         part = rep.part(idx, scene.name, "ZEN-Core Scene")
@@ -209,21 +218,22 @@ class RolandZenology(Source):
     converts = (
         "Parses .svz and FANTOM / FANTOM-0 .SVD containers (SVZa/SVDa/SVD backup headers, ZCOR 4-partial ZEN-Core Tones, "
         "VTW Virtual Tone Wheel Organs, VPN V-Piano & SNAP SuperNATURAL Acoustic Pianos, SNEP SuperNATURAL Electric Pianos, "
-        "SCEN 16-part Scenes, and WAVE embedded multisamples). Converts ZEN-Core Tones to org.oscairn.sampler Sounds "
-        "(OSMP v1), Matrix Control 1-4 to Sampler Controller Boxes, 55+ Roland MFX algorithms to org.oscairn.effects.* "
-        "(with org.oscairn.effects.roland models for CE-1, Juno-106, SDD-320 Dimension D, SBF-325 Flanger, PH-1 Phaser, "
-        "VK Rotary, RE-201 Space Echo, JC-120 Clean, Boss OD-1, and Boss DS-1), VTW Organ Tones to org.oscairn.organ "
-        "(with org.oscairn.organ.roland-vtw voicing, tube overdrive, and VK Rotary), V-Piano / SuperNATURAL Acoustic "
-        "Piano Tones to org.oscairn.piano (with lid, resonance, hammer, stretch tuning, and per-note voicing models), "
+        "MDLa ABM/ACB Model Expansions, SCEN 16-part Scenes, and WAVE embedded multisamples). Converts ZEN-Core Tones to "
+        "org.oscairn.sampler Sounds (OSMP v1), Matrix Control 1-4 to Sampler Controller Boxes, 55+ Roland MFX algorithms to "
+        "org.oscairn.effects.* (with org.oscairn.effects.roland models for CE-1, Juno-106, SDD-320 Dimension D, SBF-325 "
+        "Flanger, PH-1 Phaser, VK Rotary, RE-201 Space Echo, JC-120 Clean, Boss OD-1, and Boss DS-1), VTW Organ Tones to "
+        "org.oscairn.organ (with org.oscairn.organ.roland-vtw voicing, tube overdrive, and VK Rotary), V-Piano / SuperNATURAL "
+        "Acoustic Piano Tones to org.oscairn.piano (with lid, resonance, hammer, stretch tuning, and per-note voicing models), "
         "SuperNATURAL EP Tones to org.oscairn.ep (tine/reed/clavinet, bell, bark/pickup, tremolo, drive, cabinet, and "
-        "per-note voicing models), and mixed-engine 16-part Scenes to multi-zone Oscairn Performances and Format 4 .olib "
-        "archives. When targeting org.oscairn.sampler >= 0.15.0, VA (Saw/Square/PWM/Triangle/Sine), SuperSAW, and "
-        "White/Pink Noise partials, paired-element Sync/PCM-Sync/Ring/XMOD/Booster structures, PKG/LPF2/LPF3 TVF modes, "
-        "LFO2, and per-element 16-step LFOs emit natively with the org.oscairn.sampler.roland-zencore model; older Sampler "
-        "builds fall back to single-cycle VA bridge waveforms."
+        "per-note voicing models), MDLa ABM/ACB Model Expansions (JUNO-106, JUPITER-8, JX-8P, SH-101) to org.oscairn.va "
+        "(referencing org.oscairn.va.roland models plus Juno-106/CE-1 BBD Chorus when enabled), and mixed-engine 16-part "
+        "Scenes to multi-zone Oscairn Performances and Format 4 .olib archives. When targeting org.oscairn.sampler >= 0.15.0, "
+        "VA (Saw/Square/PWM/Triangle/Sine), SuperSAW, and White/Pink Noise partials, paired-element Sync/PCM-Sync/Ring/XMOD/"
+        "Booster structures, PKG/LPF2/LPF3 TVF modes, LFO2, and per-element 16-step LFOs emit natively with the "
+        "org.oscairn.sampler.roland-zencore model; older Sampler builds fall back to single-cycle VA bridge waveforms."
     )
     loses = (
-        "MDLa Model Expansion tones (JUPITER-8, JUNO-106, JX-8P, SH-101, JD-800) are detected and deferred to Phase 2. "
+        "Non-analog MDLa Model Expansions (JD-800, n/zyme, Vocal Designer) are detected and deferred. "
         "When targeting org.oscairn.sampler < 0.15.0, SuperSAW, PWM, PCM-Sync, Ring, XMOD, PKG/LPF2/LPF3, LFO2, and "
         "multi-partial Step LFO are flagged in the report. Unresolved ROM wave IDs require --waves DIR."
     )

@@ -15,7 +15,7 @@ import traceback
 from . import oscairn, published, report, sourcedocs, sources, targets, va
 from .sources import ep as ep_source
 from .sources import yamaha
-from .sources.piano import sfz as piano_sfz
+from .sources.piano import pianoteq as piano_pianoteq, sfz as piano_sfz  # noqa: F401
 from .sources.roland import d50
 from .sources.yamaha import dx7, liveset, performance
 from .sources.yamaha.waves import Waves

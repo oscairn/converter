@@ -38,6 +38,14 @@ MODEL_ITEM_TYPE = "org.oscairn.va.model"
 MODEL_AN_X = "org.oscairn.va.yamaha-an-x"  # the Yamaha AN-X model ID (Models/*.ova-model)
 MODEL_AN_X_SHA256 = "d39971641323b680449bab70e69ee920705d44f699a494f17a1da7cbf7b44694"
 MODEL_AN_X_LEGACY = 1  # 0.13.0/0.14.0 numeric Yamaha AN-X model index
+MODEL_ROLAND_JUNO_106 = "org.oscairn.va.roland-juno-106"
+MODEL_ROLAND_JUNO_106_SHA256 = "36b3cefc0bf9023bc9f990d1f54bed4233d7b106ec3d260480e0acc0b50755c2"
+MODEL_ROLAND_JUPITER_8 = "org.oscairn.va.roland-jupiter-8"
+MODEL_ROLAND_JUPITER_8_SHA256 = "ec403e48574f1b24ee17ebfa068c0a7be9b2489e8248e1aa71b16aa989dd6cfb"
+MODEL_ROLAND_JX_8P = "org.oscairn.va.roland-jx-8p"
+MODEL_ROLAND_JX_8P_SHA256 = "55d1da4fa2ceb41aa8b46c6bdff866025face42cdb546b2416b0014269b8229f"
+MODEL_ROLAND_SH_101 = "org.oscairn.va.roland-sh-101"
+MODEL_ROLAND_SH_101_SHA256 = "e98711a77b7ea46c848c2ceea7613c6dc65f5811f6b620eda403659f03cbdb28"
 KNOB_PARAM = 3  # CLAP parameter ids 3-10 are Assignable Knobs 1-8, 0..1 = raw 0..1023 (the engine's docs/parameters.md)
 RIBBON_PARAM, SWITCH_PARAM = 11, 12  # the ribbon (0..1) and Assign Switches 1-2 (ids 12, 13: 0 or 1) as box sources
 OSC3_PW_LFO_DEPTH_PARAM = 78  # box destination 127 on oscillator 3 (0.18.2+)
@@ -139,31 +147,31 @@ def has_scene_offsets(version):
     return _version(version) >= SCENE_OFFSETS_FROM
 
 
-def model_assets(version):
+def model_assets(version, model_id=MODEL_AN_X, sha256=MODEL_AN_X_SHA256):
     """RFC 0052 model item asset reference(s) for a VA node of `version` (>= 0.16.0)."""
-    return [oscairn.model_asset(MODEL_ITEM_TYPE, MODEL_AN_X, MODEL_AN_X_SHA256)] if _version(version) >= MODEL_ITEMS_FROM else []
+    return [oscairn.model_asset(MODEL_ITEM_TYPE, model_id, sha256)] if _version(version) >= MODEL_ITEMS_FROM else []
 
 
-def _tail(version):
+def _tail(version, model_id=MODEL_AN_X):
     v = _version(version)
     if v >= MODEL_IDS_FROM:
-        return f" {MODEL_AN_X}"
+        return f" {model_id}"
     if v >= MODELS_FROM:
         return f" {MODEL_AN_X_LEGACY}"
     return ""
 
 
-def state(text, ribbon=0.0, version="0.11.6"):
+def state(text, ribbon=0.0, version="0.11.6", model_id=MODEL_AN_X):
     """The plugin's CLAP state with one sound: its shell values, then the patch text, then the Output Bus (0, Main: the host sets
     it), then (a VA with models) its model."""
-    return f'{HEADER}\n {_shell(text, 9, ribbon)} "{text}" 0{_tail(version)}\n'.encode()
+    return f'{HEADER}\n {_shell(text, 9, ribbon)} "{text}" 0{_tail(version, model_id)}\n'.encode()
 
 
-def snapshot(text, name, ribbon=0.0, version="0.11.6"):
+def snapshot(text, name, ribbon=0.0, version="0.11.6", model_id=MODEL_AN_X):
     """The plugin's sound-contexts snapshot as it saves one: the patch as its one sound, every channel on it, the other
     slots free."""
     from .oscairn import _quoted
-    return (f'{SNAPSHOT}\n1 {_quoted(name)} {_shell(text, 17, ribbon)} "{text}" 0{_tail(version)}\n' + "0\n" * (CONTEXTS - 1) + "0 " * 16 + "\n").encode()
+    return (f'{SNAPSHOT}\n1 {_quoted(name)} {_shell(text, 17, ribbon)} "{text}" 0{_tail(version, model_id)}\n' + "0\n" * (CONTEXTS - 1) + "0 " * 16 + "\n").encode()
 
 
 def engine_boxes(p):

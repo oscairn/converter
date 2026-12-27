@@ -34,7 +34,7 @@ import tempfile
 import wave
 
 from ... import oscairn, pcm, report
-from . import keys as roland_keys, mfx as roland_mfx, svz, vtw as roland_vtw, zencore
+from . import abm as roland_abm, keys as roland_keys, mfx as roland_mfx, svz, vtw as roland_vtw, zencore
 
 # Single-cycle VA bridge waveform parameters (256 frames at 44100 Hz -> 172.265625 Hz)
 _VA_SR = 44100
@@ -937,13 +937,14 @@ def convert_bank(bank: zencore.SvzBank, path: str, plugins, packs: pcm.Packs | N
 
 def _convert_bank_inner(bank: zencore.SvzBank, path: str, plugins, store: WaveStore,
                         waves_dir: str | None, with_effects: bool, key_assign: str):
-    total_non_zcor = len(bank.vtw_tones) + len(bank.piano_tones) + len(bank.ep_tones)
+    supported_mdla = [me for me in bank.model_expansions if roland_abm.is_supported_model(me.model_id)]
+    total_non_zcor = len(bank.vtw_tones) + len(bank.piano_tones) + len(bank.ep_tones) + len(supported_mdla)
     if bank.scenes:
         perf_name = bank.scenes[0].name
     elif len(bank.tones) == 1 and total_non_zcor == 0:
         perf_name = bank.tones[0].common.name
     elif len(bank.tones) == 0 and total_non_zcor == 1:
-        only = (bank.vtw_tones + bank.piano_tones + bank.ep_tones)[0]
+        only = (bank.vtw_tones + bank.piano_tones + bank.ep_tones + supported_mdla)[0]
         perf_name = only.name
     else:
         perf_name = os.path.splitext(os.path.basename(path))[0] or "Roland Bank"
@@ -1003,10 +1004,19 @@ def _convert_bank_inner(bank: zencore.SvzBank, path: str, plugins, store: WaveSt
             assets.setdefault(apath, ablob)
 
     for me in bank.model_expansions:
-        p_rep = rep.part(len(rep.parts), me.name, "MDLa")
-        p_rep["target"] = "deferred (Phase 2)"
-        report.add(p_rep, report.TODO, "MDLa", me.model_name,
-                   f"Roland Model Expansion ({me.model_name}) is deferred to Phase 2", me.model_id)
+        if roland_abm.is_supported_model(me.model_id):
+            p_rep = rep.part(len(rep.parts), me.name, f"MDLa ({me.model_name})")
+            res = roland_abm.convert_abm_tone(me, plugins, p_rep, with_effects=with_effects)
+            converted_tones.append(res)
+            sdoc, sstates = _build_sound_item(res, path, len(sounds), plugins)
+            sounds.append((sdoc, sstates))
+            for apath, ablob in res["archive_assets"].items():
+                assets.setdefault(apath, ablob)
+        else:
+            p_rep = rep.part(len(rep.parts), me.name, "MDLa")
+            p_rep["target"] = "deferred"
+            report.add(p_rep, report.TODO, "MDLa", me.model_name,
+                       f"Roland Model Expansion ({me.model_name}) is not yet mapped", me.model_id)
 
     for unk in bank.unknown_chunks:
         rep.items.append({"status": report.DROPPED, "block": "SVZ", "param": unk,
@@ -1111,6 +1121,8 @@ def _convert_bank_inner(bank: zencore.SvzBank, path: str, plugins, store: WaveSt
         tags.append("Piano")
     if bank.ep_tones:
         tags.append("EP")
+    if supported_mdla:
+        tags.append("VA")
     if bank.scenes:
         tags.append("Scene")
     ext_label = ".SVD" if bank.container_kind == "SVD" else ".svz"

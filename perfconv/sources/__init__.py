@@ -89,4 +89,4 @@ def listing():
     return "\n".join(rows[k] for k in sorted(rows))
 
 
-from . import roland, yamaha  # noqa: E402,F401  (registers the built-in sources)
+from . import piano, roland, yamaha  # noqa: E402,F401  (registers the built-in sources)
