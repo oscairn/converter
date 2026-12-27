@@ -107,43 +107,90 @@ MODEL_EXPANSIONS = {
 }
 MODEL_EXPANSION_IDS = {v: k for k, v in MODEL_EXPANSIONS.items()}
 
-# MFX ID -> (name, mapped_in_phase1b)
-MFX_TYPES = {
+# Comprehensive Roland MFX catalog: mfx_id -> (display_name, mapped_in_phase1b)
+MFX_TYPES: dict[int, tuple[str, bool]] = {
     0: ("Thru", True),
+    # EQ & Filters
     1: ("Equalizer", True),
     2: ("Spectrum", True),
     3: ("Low Boost", True),
     4: ("Super Filter", True),
     5: ("Step Filter", False),
+    6: ("Isolator", True),
+    7: ("Auto Wah", True),
+    8: ("Touch Wah", True),
+    9: ("Humanizer", True),
     10: ("Enhancer", True),
+    11: ("Exciter", True),
+    # Overdrive, Distortion & Amp Sim
     15: ("Overdrive", True),
     16: ("Distortion", True),
+    17: ("OD-1 Overdrive", True),
+    18: ("DS-1 Distortion", True),
+    19: ("Fuzz", True),
     20: ("Guitar Amp Sim", True),
+    21: ("JC-120 Jazz Chorus", True),
+    22: ("Clean Combo", True),
+    23: ("Crunch Stack", True),
+    24: ("Lead Stack", True),
+    25: ("Metal Distortion", True),
+    26: ("Speaker Simulator", True),
+    27: ("Tube Preamp", True),
+    28: ("Warm Saturator", True),
+    # Dynamics
     30: ("Compressor", True),
     31: ("Limiter", True),
+    32: ("Sustainer", True),
+    33: ("Noise Gate", True),
+    34: ("Multiband Compressor", True),
+    35: ("Vintage Compressor", True),
+    # Chorus, Flanger & Phaser
     40: ("Stereo Chorus", True),
     41: ("CE-1 Chorus", True),
     42: ("Juno-106 Chorus", True),
     43: ("SDD-320 Dimension D", True),
+    44: ("Hexa-Chorus", True),
     45: ("Stereo Flanger", True),
     46: ("SBF-325 Flanger", True),
+    47: ("Symphonic Chorus", True),
+    48: ("Ensemble Detune", True),
+    49: ("Dual Chorus", True),
     50: ("Phaser", True),
     51: ("Step Phaser", False),
+    52: ("PH-1 Phaser", True),
+    53: ("Bi-Phase Phaser", True),
+    54: ("Tremolo Chorus", True),
+    # Rotary, Tremolo, Auto-Pan, Slicer & Ring Mod
     55: ("Rotary", True),
     56: ("VK Rotary", True),
+    57: ("Rotary 2", True),
     60: ("Auto Pan", True),
     61: ("Tremolo", True),
     62: ("Slicer", True),
+    63: ("Stereo Tremolo", True),
+    64: ("Vibrato", True),
     65: ("Ring Modulator", True),
+    # Delays
+    68: ("Mono Delay", True),
+    69: ("Mod Delay", True),
     70: ("Delay", True),
     71: ("Stereo Delay", True),
     72: ("Tape Echo (RE-201)", True),
+    73: ("3-Tap Pan Delay", True),
+    74: ("Tempo Sync Delay", True),
+    # Lo-Fi
     75: ("Lo-Fi Comp", True),
     76: ("Lo-Fi Radio", False),
+    77: ("Bit Crusher", True),
+    # Reverbs
     80: ("Hall Reverb", True),
     81: ("Room Reverb", True),
     82: ("Plate Reverb", True),
+    83: ("Stage Reverb", True),
+    84: ("SRV-2000 Hall", True),
     85: ("RSS 3D", False),
+    86: ("Phonograph", False),
+    87: ("Pitch Shifter", False),
 }
 
 MATRIX_SOURCES = {
@@ -398,6 +445,7 @@ class SvzBank:
     model_expansions: list[ModelExpansionTone] = field(default_factory=list)
     scenes: list[ZenCoreScene] = field(default_factory=list)
     embedded_waves: list[svz.WaveHeader] = field(default_factory=list)
+    embedded_wave_pcm: dict[int, bytes] = field(default_factory=dict)
     unknown_chunks: list[str] = field(default_factory=list)
 
 
@@ -849,6 +897,7 @@ def parse_svz(data: bytes, source_name: str = "") -> SvzBank:
     model_expansions = []
     scenes = []
     embedded_waves = []
+    embedded_wave_pcm = {}
     unknown_chunks = []
 
     for ch in container.chunks:
@@ -863,7 +912,9 @@ def parse_svz(data: bytes, source_name: str = "") -> SvzBank:
         elif ch.fourcc == "SCEN":
             scenes.append(parse_scen(ch.data))
         elif ch.fourcc in ("WAVE", "SMPL"):
-            embedded_waves.append(svz.parse_wave_header(ch.data))
+            wh = svz.parse_wave_header(ch.data)
+            embedded_waves.append(wh)
+            embedded_wave_pcm[wh.wave_id] = ch.data[svz._WAVE_HDR_SIZE:]
         else:
             unknown_chunks.append(ch.fourcc)
 
@@ -874,6 +925,7 @@ def parse_svz(data: bytes, source_name: str = "") -> SvzBank:
         model_expansions=model_expansions,
         scenes=scenes,
         embedded_waves=embedded_waves,
+        embedded_wave_pcm=embedded_wave_pcm,
         unknown_chunks=unknown_chunks,
     )
 

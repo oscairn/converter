@@ -16,11 +16,11 @@ Default: `.`.
 
 ## What it converts
 
-Milestone 1A: parses .svz containers (SVZa, ZCOR 4-partial ZEN-Core Tones, SCEN 16-part Scenes, WAVE embedded multisample headers) and prints a --dry-run coverage report covering oscillators (PCM/VA/SuperSAW/PCM-Sync/Noise), paired structures (Sync/Ring/XMOD/Booster), TVF/TVA/Pitch/LFO/Matrix/MFX usage, and MDLa Model Expansions. Full Oscairn Sampler/Effects archive emission lands in Milestone 1B.
+Parses .svz containers (SVZa, ZCOR 4-partial ZEN-Core Tones, SCEN 16-part Scenes, WAVE embedded multisamples) and converts Tones to org.oscairn.sampler Sounds (OSMP v1), Matrix Control 1-4 to Sampler Controller Boxes, 55+ Roland MFX algorithms to org.oscairn.effects.* (with org.oscairn.effects.roland models for CE-1, Juno-106, SDD-320 Dimension D, and VK Rotary), and 16-part Scenes to multi-zone Oscairn Performances and Format 4 .olib archives. Basic VA partials (Saw, Square, Triangle, Sine, Ramp) and Noise bridge via generated band-limited single-cycle waveforms.
 
 ## What it loses
 
-MDLa Model Expansion tones (JUPITER-8, JUNO-106, JX-8P, SH-101, JD-800) are detected and deferred to Phase 2. ROM wave resolution requires local reference material (Milestone 1C).
+MDLa Model Expansion tones (JUPITER-8, JUNO-106, JX-8P, SH-101, JD-800) are detected and deferred to Phase 2. SuperSAW, PWM, PCM-Sync, Ring, XMOD, PKG/LPF2/LPF3, LFO2, and multi-partial Step LFO are flagged in the report for Milestone 1C sample-voice extensions. Unresolved ROM wave IDs require --waves DIR (or Milestone 1C extraction).
 
 ## Flags of this source
 
@@ -29,7 +29,7 @@ Accepted only with this source (or one that names them).
 | Flag | Required | Default | What |
 | --- | --- | --- | --- |
 | `--firmware` | no |  | optional local Roland FANTOM / ZEN-Core hardware backup or firmware path, read in place and never copied (fingerprinted in the report; used for ROM wave resolution in Milestone 1C) |
-| `--waves` | no |  | optional folder of pre-extracted wave assets for ROM wave resolution (Milestone 1C) |
+| `--waves` | no |  | optional folder of pre-extracted SFZ/WAV wave assets for ROM wave resolution |
 | `--zenology-app` | no |  | optional local Roland ZENOLOGY / ZENOLOGY Pro bundle or folder, read in place and never copied (fingerprinted in the report; used for ROM wave resolution in Milestone 1C) |
 
 ## Flags every source takes
