@@ -250,6 +250,13 @@ class Selection(unittest.TestCase):
         self.assertEqual([fm2.motion_lane_param(s, "0.7.0") for s in sources], [None, 267, 268, 269, 270, None])
         self.assertEqual([fm2.motion_lane_param(s, "0.6.16") for s in sources], [None] * 6)
 
+    def test_0_7_0_slfo_lane_version_gate(self):
+        self.assertEqual(fm2.SLFO_LANE, 0)
+        self.assertFalse(fm2.has_slfo_lane("0.6.16"))
+        self.assertFalse(fm2.has_slfo_lane("0.6.17"))
+        self.assertTrue(fm2.has_slfo_lane("0.7.0"))
+        self.assertTrue(fm2.has_slfo_lane("0.7.1"))
+
 
 class PerformanceOffsets(unittest.TestCase):
     def test_performance_offsets_add_to_the_parts(self):

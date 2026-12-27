@@ -99,10 +99,22 @@ class Source:
         self.label, self.name, self.state, self.value, self.points, self.slots = label, name, state, value, points, []
 
 
-def convert(sec, p, p1, tempo, taken, fx_params, modulators=()):
+def _engine_curve(wave):
+    """(control rest value, 128 curve points) for an engine's own Sound LFO param-target lane (OSCAIRN_PARAM_TARGET_MODULATE):
+    Triangle+ (1) and Saw Up (2) emit 0..1 around 0; Saw Down (3) emits -1..0 around 1; bipolar waves emit -1..1 around 0.5."""
+    if wave in (1, 2):
+        return 0.0, [v / 127 for v in range(128)]
+    if wave == 3:
+        return 1.0, [v / 127 - 1.0 for v in range(128)]
+    return 0.5, [2 * v / 127 - 1.0 for v in range(128)]
+
+
+def convert(sec, p, p1, tempo, taken, fx_params, modulators=(), engine_lfo=False):
     """The Part's Sources for the slots in `taken` (`slots`); what they lose is reported. `fx_params` (effects.box_params with the slots'
     destinations) gets the boxes on the LFO's speed and on those slots' depths: a slot with such a box has a node of its own, whose Depth the
-    box moves; the others share one. `modulators`: the box sources that are lanes and envelope followers."""
+    box moves; the others share one. When `engine_lfo` is True (Oscairn FM 0.7.0+, oscairn/fm#53), shared slots are driven directly by the
+    engine node's own Sound LFO param-target lane 0 (`state is None`), with no external Oscairn LFO node.
+    `modulators`: the box sources that are lanes and envelope followers."""
     lfo, boxes = pfm.decode(p["lfo"], "part.lfo"), _boxes(p)
     shape, unipolar, phase, wave, scales = _wave(lfo)
     top = 1.0 if unipolar else 0.5  # Depth at which the control runs over 0-1
@@ -112,6 +124,7 @@ def convert(sec, p, p1, tempo, taken, fx_params, modulators=()):
              DEPTH: top, PHASE: (phase + (0, 90, 120, 180, 240, 270)[lfo["LFO Phase"]] / 360) % 1,
              RETRIGGER: int(lfo["LFO Key On Reset"] != 0), POLARITY: int(unipolar)}
     points = [wave(v / 127) for v in range(128)]
+    engine_value, engine_points = _engine_curve(lfo["LFO Wave"])
     out = {}
     for n, dst in taken.items():
         spec, depth, box = fx_params[dst], lfo[f"LFO Depth {n}"], DEPTH_BOX + n
@@ -121,19 +134,24 @@ def convert(sec, p, p1, tempo, taken, fx_params, modulators=()):
                 add(sec, DROPPED, "part.lfo", f"LFO Destination {n}", f"{pcm.host_name(dst)}: {spec}", lfo[f"LFO Destination {n}"])
             continue
         moved = any(d == box and (src in controls.PHYSICAL or 0 <= src - controls.KNOB_FIRST < 8 or src in modulators) for d, src in boxes)
-        fx_params[box] = "the wave is a curve over one of Oscairn LFO's, which its Depth does not scale"
+        fx_params[box] = ("Oscairn FM's Sound LFO lane does not scale per-slot depth" if engine_lfo
+                          else "the wave is a curve over one of Oscairn LFO's, which its Depth does not scale")
         own = n if moved and scales else 0
         if scales:
             fx_params[box] = [(f"LFO {n}", DEPTH, 0.0, 1.0, False, lambda v: top * v / 127, depth, (0, 127))]
         if not (depth or own):
             continue
         if own not in out:
-            out[own] = Source(f"LFO {n}" if own else "LFO", f"Part LFO {n}" if own else "Part LFO",
-                              {**state, DEPTH: top * depth / 127} if own else state, 0.0 if unipolar else 0.5, points)
+            if own == 0 and engine_lfo:
+                out[0] = Source("Sound LFO", "Sound LFO", None, engine_value, engine_points)
+            else:
+                out[own] = Source(f"LFO {n}" if own else "LFO", f"Part LFO {n}" if own else "Part LFO",
+                                  {**state, DEPTH: top * depth / 127} if own else state, 0.0 if unipolar else 0.5, points)
         out[own].slots.append((dst, 127 if own else depth))
-    if out:
+    external = [s for s in out.values() if s.state is not None]
+    if external:
         fx_params[SPEED_BOX] = Off("the LFO follows the tempo") if beats else [
-            (s.label, RATE, 0.0, 1.0, False, lambda v: rate(hertz(v)), lfo["LFO Speed"], (0, 63)) for s in out.values()]
+            (s.label, RATE, 0.0, 1.0, False, lambda v: rate(hertz(v)), lfo["LFO Speed"], (0, 63)) for s in external]
         _report(sec, lfo, p1, beats, hz)
     return list(out.values())
 

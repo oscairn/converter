@@ -29,6 +29,8 @@ KEY_BOXES_FROM = (0, 6, 12)  # the first FM release with key controller sets 1-4
 MODEL_ITEMS_FROM = (0, 6, 13)  # the first FM release with RFC 0052 library-item models (org.oscairn.fm.yamaha)
 MOTION_LANES_FROM = (0, 6, 17)  # the first FM release with Motion Lanes 1-4 (ids 267-270)
 MOTION_LANE_PARAM = 267  # CLAP parameter ids 267-270 are Motion Lanes 1-4 (box sources 18-21, 0..1023 as a knob's)
+SLFO_LANE_FROM = (0, 7, 0)  # the first FM release exporting Sound LFO on param-target lane 0 (oscairn/fm#53)
+SLFO_LANE = 0
 MODEL_ITEM_TYPE = "org.oscairn.fm.model"
 MODEL_FM_X = "org.oscairn.fm.yamaha-fm-x"  # the Yamaha FM-X model ID (Models/*.ofm-model)
 MODEL_FM_X_SHA256 = "4795fe04c63d8ecc7977346340d45935607fc715476528d6c7eb5ed726f5340c"
@@ -168,6 +170,11 @@ def source_param(src):
 def motion_lane_param(src, version):
     """The engine's parameter id for Motion Lane box sources 18-21 (ids 267-270) in an Oscairn FM of `version`, or None."""
     return MOTION_LANE_PARAM + src - 18 if 18 <= src <= 21 and _version(version) >= MOTION_LANES_FROM else None
+
+
+def has_slfo_lane(version):
+    """Whether an Oscairn FM of `version` exports its Sound LFO on param-target lane 0 (0.7.0+, oscairn/fm#53)."""
+    return _version(version) >= SLFO_LANE_FROM
 
 
 _OFFSETS = {"common": fmx.COMMON, "filter": fmx.FILTER, "op": {**fmx.OPERATOR, **OPERATOR_OFFSETS}, "p2": fmx.PART_P2, "p3": fmx.PART_P3,

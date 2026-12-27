@@ -266,7 +266,9 @@ def convert(data, source, waves, plugins, arps=None, with_effects=True, arp_only
                              selects, arp=arps is not None and arp.has_arpeggio(pb["arp"])
                              and arp.can_sound(p1.peek("Part Arp Switch"), perf_arp["master"], c["scenes"]))
         modulators = motion.modulators(lanes, sequencing and part_sequencing, followers)
-        lfos = lfo.convert(sec, p, p1, tempo, lfo_slots, fx_params, {k for k, m in modulators.items() if m.live}) if lfo_slots else []
+        engine_lfo = p["engine"] == 2 and fm2.has_slfo_lane(plugins.version(fm2.PLUGIN_ID))
+        lfos = lfo.convert(sec, p, p1, tempo, lfo_slots, fx_params, {k for k, m in modulators.items() if m.live},
+                           engine_lfo=engine_lfo) if lfo_slots else []
 
         def engine_inputs(boxes, sources):
             """The lanes and followers among the box sources of the engine's sound drive its parameters for them."""
@@ -404,6 +406,8 @@ def convert(data, source, waves, plugins, arps=None, with_effects=True, arp_only
         snodes, sstates = [], {}
         fx_nodes = {}  # effect, or LFO, name -> its node (in the Performance, in the Sound)
         for s in boxes.lfos:  # first in the chain, where they hear the part's notes
+            if s.state is None:
+                continue  # engine node's own Sound LFO lane, bound once the engine node is created
             lkey, lskey = f"node-{len(nodes) + 1}", f"node-{len(snodes) + 1}"
             nodes.append(lfo.node(lkey, unique(f"{pname} LFO")))
             snodes.append(lfo.node(lskey, unique(f"{pname} LFO", snodes)))
@@ -478,6 +482,9 @@ def convert(data, source, waves, plugins, arps=None, with_effects=True, arp_only
             snodes.append(oscairn.node(skey, pname, plugin_id, plugins.version(plugin_id), plugins.hint(plugin_id),
                                        assets=node_assets, outputs=plugins.outputs.get(plugin_id)))
             sstates[skey] = ns
+            for s in boxes.lfos:
+                if s.state is None:
+                    fx_nodes[s.label] = (key, skey)
             sends = boxes.sends(sends, send_raw)  # before the controls: their send targets are based on these
             if with_effects:
                 for label, text, ename in effects.part(sec, p, pb, rotary_entry, rotary_ab=rotary_ab, mode_models=mode_models,
