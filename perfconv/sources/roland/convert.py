@@ -34,7 +34,7 @@ import tempfile
 import wave
 
 from ... import oscairn, pcm, report
-from . import mfx as roland_mfx, svz, zencore
+from . import keys as roland_keys, mfx as roland_mfx, svz, vtw as roland_vtw, zencore
 
 # Single-cycle VA bridge waveform parameters (256 frames at 44100 Hz -> 172.265625 Hz)
 _VA_SR = 44100
@@ -812,26 +812,92 @@ def _build_sound_item(tone_res: dict, source_path: str, tone_index: int, plugins
     snodes = []
     sstates = {}
     skey = "node-1"
-    snodes.append(oscairn.node(
-        skey, tone_res["name"], pcm.PLUGIN_ID, tone_res["sampler_version"],
-        plugins.hint(pcm.PLUGIN_ID), assets=tone_res["sampler_assets"],
-        outputs=plugins.outputs.get(pcm.PLUGIN_ID),
-    ))
-    sstates[skey] = oscairn.NodeState(pcm.PLUGIN_ID, tone_res["sampler_state"],
-                                      pool=tone_res["pooled"], name=tone_res["name"])
-    fx = tone_res["mfx"]
-    if fx is not None:
-        fkey = "node-2"
+    engine = tone_res.get("engine", "ZEN-Core")
+    if engine == "ZEN-Core":
+        snodes.append(oscairn.node(
+            skey, tone_res["name"], pcm.PLUGIN_ID, tone_res["sampler_version"],
+            plugins.hint(pcm.PLUGIN_ID), assets=tone_res["sampler_assets"],
+            outputs=plugins.outputs.get(pcm.PLUGIN_ID),
+        ))
+        sstates[skey] = oscairn.NodeState(pcm.PLUGIN_ID, tone_res["sampler_state"],
+                                          pool=tone_res["pooled"], name=tone_res["name"])
+        fx_list = [tone_res["mfx"]] if tone_res.get("mfx") is not None else []
+        desc = "Converted from Roland ZEN-Core .svz/.SVD"
+        tag_engine = "ZEN-Core"
+        id_ns = "roland-zencore-sound"
+    else:
+        pid = tone_res["plugin_id"]
+        snodes.append(oscairn.node(
+            skey, tone_res["name"], pid, tone_res["plugin_version"],
+            plugins.hint(pid), assets=tone_res.get("assets_refs", ()),
+            outputs=plugins.outputs.get(pid), item_choices=tone_res.get("item_choices"),
+        ))
+        sstates[skey] = oscairn.NodeState(pid, tone_res["state"],
+                                          pool=tone_res["pooled"], name=tone_res["name"])
+        fx_list = list(tone_res.get("fx_chain", ()))
+        desc = f"Converted from Roland {engine} .SVD/.svz"
+        tag_engine = engine
+        id_ns = f"roland-{engine.lower().replace(' ', '-')}-sound"
+
+    for fx in fx_list:
+        fkey = f"node-{len(snodes) + 1}"
         snodes.append(oscairn.effect_node(
             fkey, _unique(fx.display_name, snodes), fx.plugin_id, plugins.version(fx.plugin_id),
             plugins.hint(fx.plugin_id), role=fx.role, assets=fx.assets, item_choices=fx.item_choices,
         ))
         sstates[fkey] = oscairn.NodeState(fx.plugin_id, fx.state)
 
-    tags = [t for t in ("Roland", "ZEN-Core", tone_res["category"]) if t and t != "No Assign"]
-    sid = oscairn.stable_id("roland-zencore-sound", os.path.abspath(source_path), str(tone_index), tone_res["name"])
-    sdoc = oscairn.sound_doc(oscairn.info(sid, tone_res["name"], "Converted from Roland ZEN-Core .svz", tags), *snodes)
+    tags = [t for t in ("Roland", tag_engine, tone_res["category"]) if t and t != "No Assign"]
+    sid = oscairn.stable_id(id_ns, os.path.abspath(source_path), str(tone_index), tone_res["name"])
+    sdoc = oscairn.sound_doc(oscairn.info(sid, tone_res["name"], desc, tags), *snodes)
     return sdoc, sstates
+
+
+def _append_tone_chain(tone_res: dict, nodes: list[dict], states: dict, plugins,
+                       part_id: int, pending_controls: list) -> list[str]:
+    """Append instrument + effect nodes for one converted tone into a Performance and return the chain keys."""
+    chain = []
+    engine = tone_res.get("engine", "ZEN-Core")
+    skey = f"node-{len(nodes) + 1}"
+    if engine == "ZEN-Core":
+        nodes.append(oscairn.node(
+            skey, _unique(tone_res["name"], nodes), pcm.PLUGIN_ID, tone_res["sampler_version"],
+            plugins.hint(pcm.PLUGIN_ID), assets=tone_res["sampler_assets"],
+            outputs=plugins.outputs.get(pcm.PLUGIN_ID),
+        ))
+        states[skey] = oscairn.NodeState(pcm.PLUGIN_ID, tone_res["sampler_state"],
+                                         pool=tone_res["pooled"], name=tone_res["name"])
+        chain.append(skey)
+        fx = tone_res.get("mfx")
+        if fx is not None:
+            fkey = f"node-{len(nodes) + 1}"
+            nodes.append(oscairn.effect_node(
+                fkey, _unique(fx.display_name, nodes), fx.plugin_id, plugins.version(fx.plugin_id),
+                plugins.hint(fx.plugin_id), role=fx.role, assets=fx.assets, item_choices=fx.item_choices,
+            ))
+            states[fkey] = oscairn.NodeState(fx.plugin_id, fx.state)
+            chain.append(fkey)
+            if tone_res.get("mfx_controls"):
+                pending_controls.append((part_id, fkey, tone_res["mfx_controls"]))
+    else:
+        pid = tone_res["plugin_id"]
+        nodes.append(oscairn.node(
+            skey, _unique(tone_res["name"], nodes), pid, tone_res["plugin_version"],
+            plugins.hint(pid), assets=tone_res.get("assets_refs", ()),
+            outputs=plugins.outputs.get(pid), item_choices=tone_res.get("item_choices"),
+        ))
+        states[skey] = oscairn.NodeState(pid, tone_res["state"],
+                                         pool=tone_res["pooled"], name=tone_res["name"])
+        chain.append(skey)
+        for fx in tone_res.get("fx_chain", ()):
+            fkey = f"node-{len(nodes) + 1}"
+            nodes.append(oscairn.effect_node(
+                fkey, _unique(fx.display_name, nodes), fx.plugin_id, plugins.version(fx.plugin_id),
+                plugins.hint(fx.plugin_id), role=fx.role, assets=fx.assets, item_choices=fx.item_choices,
+            ))
+            states[fkey] = oscairn.NodeState(fx.plugin_id, fx.state)
+            chain.append(fkey)
+    return chain
 
 
 def _attach_mfx_controls(doc: dict, part_id: int, mfx_node_key: str, mfx_controls: list[dict]):
@@ -871,12 +937,16 @@ def convert_bank(bank: zencore.SvzBank, path: str, plugins, packs: pcm.Packs | N
 
 def _convert_bank_inner(bank: zencore.SvzBank, path: str, plugins, store: WaveStore,
                         waves_dir: str | None, with_effects: bool, key_assign: str):
+    total_non_zcor = len(bank.vtw_tones) + len(bank.piano_tones) + len(bank.ep_tones)
     if bank.scenes:
         perf_name = bank.scenes[0].name
-    elif len(bank.tones) == 1:
+    elif len(bank.tones) == 1 and total_non_zcor == 0:
         perf_name = bank.tones[0].common.name
+    elif len(bank.tones) == 0 and total_non_zcor == 1:
+        only = (bank.vtw_tones + bank.piano_tones + bank.ep_tones)[0]
+        perf_name = only.name
     else:
-        perf_name = os.path.splitext(os.path.basename(path))[0] or "ZEN-Core Bank"
+        perf_name = os.path.splitext(os.path.basename(path))[0] or "Roland Bank"
 
     rep = report.Report(path, perf_name)
     rep.zencore = zencore.bank_coverage(bank)
@@ -889,11 +959,12 @@ def _convert_bank_inner(bank: zencore.SvzBank, path: str, plugins, store: WaveSt
     assets: dict[str, bytes | str] = {}
 
     for idx, tone in enumerate(bank.tones):
-        p_rep = rep.part(idx, tone.common.name, "ZEN-Core")
+        p_rep = rep.part(len(rep.parts), tone.common.name, "ZEN-Core")
         res = convert_tone(tone, embedded_by_id, embedded_pcm, plugins, store, p_rep,
                            waves_dir=waves_dir, with_effects=with_effects, key_assign=key_assign)
+        res["engine"] = "ZEN-Core"
         converted_tones.append(res)
-        sdoc, sstates = _build_sound_item(res, path, idx, plugins)
+        sdoc, sstates = _build_sound_item(res, path, len(sounds), plugins)
         sounds.append((sdoc, sstates))
         for apath, ablob in res["assets"]:
             if apath not in assets:
@@ -903,6 +974,33 @@ def _convert_bank_inner(bank: zencore.SvzBank, path: str, plugins, store: WaveSt
                         assets[apath] = fh.read()
                 else:
                     assets[apath] = ablob
+
+    for vt in bank.vtw_tones:
+        p_rep = rep.part(len(rep.parts), vt.name, "VTW Organ")
+        res = roland_vtw.convert_vtw_tone(vt, plugins, p_rep, with_effects=with_effects)
+        converted_tones.append(res)
+        sdoc, sstates = _build_sound_item(res, path, len(sounds), plugins)
+        sounds.append((sdoc, sstates))
+        for apath, ablob in res["archive_assets"].items():
+            assets.setdefault(apath, ablob)
+
+    for pt in bank.piano_tones:
+        p_rep = rep.part(len(rep.parts), pt.name, pt.engine)
+        res = roland_keys.convert_piano_tone(pt, path, plugins, p_rep, with_effects=with_effects)
+        converted_tones.append(res)
+        sdoc, sstates = _build_sound_item(res, path, len(sounds), plugins)
+        sounds.append((sdoc, sstates))
+        for apath, ablob in res["archive_assets"].items():
+            assets.setdefault(apath, ablob)
+
+    for et in bank.ep_tones:
+        p_rep = rep.part(len(rep.parts), et.name, "SN-EP")
+        res = roland_keys.convert_ep_tone(et, path, plugins, p_rep, with_effects=with_effects)
+        converted_tones.append(res)
+        sdoc, sstates = _build_sound_item(res, path, len(sounds), plugins)
+        sounds.append((sdoc, sstates))
+        for apath, ablob in res["archive_assets"].items():
+            assets.setdefault(apath, ablob)
 
     for me in bank.model_expansions:
         p_rep = rep.part(len(rep.parts), me.name, "MDLa")
@@ -940,33 +1038,13 @@ def _convert_bank_inner(bank: zencore.SvzBank, path: str, plugins, store: WaveSt
                 z_rep = rep.part(len(rep.parts), init_tone.common.name, "ZEN-Core")
                 tone_res = convert_tone(init_tone, embedded_by_id, embedded_pcm, plugins, store, z_rep,
                                         waves_dir=waves_dir, with_effects=with_effects, key_assign=key_assign)
+                tone_res["engine"] = "ZEN-Core"
                 for apath, ablob in tone_res["assets"]:
                     if apath not in assets:
                         assets[apath] = ablob
 
             part_id = len(parts) + 1
-            chain = []
-            skey = f"node-{len(nodes) + 1}"
-            nodes.append(oscairn.node(
-                skey, _unique(tone_res["name"], nodes), pcm.PLUGIN_ID, tone_res["sampler_version"],
-                plugins.hint(pcm.PLUGIN_ID), assets=tone_res["sampler_assets"],
-                outputs=plugins.outputs.get(pcm.PLUGIN_ID),
-            ))
-            states[skey] = oscairn.NodeState(pcm.PLUGIN_ID, tone_res["sampler_state"],
-                                             pool=tone_res["pooled"], name=tone_res["name"])
-            chain.append(skey)
-
-            fx = tone_res["mfx"]
-            if fx is not None:
-                fkey = f"node-{len(nodes) + 1}"
-                nodes.append(oscairn.effect_node(
-                    fkey, _unique(fx.display_name, nodes), fx.plugin_id, plugins.version(fx.plugin_id),
-                    plugins.hint(fx.plugin_id), role=fx.role, assets=fx.assets, item_choices=fx.item_choices,
-                ))
-                states[fkey] = oscairn.NodeState(fx.plugin_id, fx.state)
-                chain.append(fkey)
-                if tone_res["mfx_controls"]:
-                    pending_controls.append((part_id, fkey, tone_res["mfx_controls"]))
+            chain = _append_tone_chain(tone_res, nodes, states, plugins, part_id, pending_controls)
 
             z_obj = oscairn.zone(keys=(z.key_low, z.key_high), velocities=(z.vel_low, z.vel_high), transpose=z.transpose)
             if 1 <= z.midi_channel <= 16:
@@ -1018,37 +1096,26 @@ def _convert_bank_inner(bank: zencore.SvzBank, path: str, plugins, store: WaveSt
     elif converted_tones:
         # Single-tone (or tone-bank) Performance hosting the primary Tone
         primary = converted_tones[0]
-        chain = []
-        skey = "node-1"
-        nodes.append(oscairn.node(
-            skey, primary["name"], pcm.PLUGIN_ID, primary["sampler_version"],
-            plugins.hint(pcm.PLUGIN_ID), assets=primary["sampler_assets"],
-            outputs=plugins.outputs.get(pcm.PLUGIN_ID),
-        ))
-        states[skey] = oscairn.NodeState(pcm.PLUGIN_ID, primary["sampler_state"],
-                                         pool=primary["pooled"], name=primary["name"])
-        chain.append(skey)
-        fx = primary["mfx"]
-        if fx is not None:
-            fkey = "node-2"
-            nodes.append(oscairn.effect_node(
-                fkey, _unique(fx.display_name, nodes), fx.plugin_id, plugins.version(fx.plugin_id),
-                plugins.hint(fx.plugin_id), role=fx.role, assets=fx.assets, item_choices=fx.item_choices,
-            ))
-            states[fkey] = oscairn.NodeState(fx.plugin_id, fx.state)
-            chain.append(fkey)
-            if primary["mfx_controls"]:
-                pending_controls.append((1, fkey, primary["mfx_controls"]))
+        chain = _append_tone_chain(primary, nodes, states, plugins, 1, pending_controls)
         parts.append(oscairn.part(1, primary["name"], chain, [oscairn.zone()],
                                   level=primary["level"], pan=primary["pan"]))
 
     wires = oscairn.part_wires(parts, nodes)
     perf_id = oscairn.stable_id("roland-zencore-perf", os.path.abspath(path), perf_name)
-    tags = ["Roland", "ZEN-Core"]
+    tags = ["Roland"]
+    if bank.tones:
+        tags.append("ZEN-Core")
+    if bank.vtw_tones:
+        tags.append("VTW")
+    if bank.piano_tones:
+        tags.append("Piano")
+    if bank.ep_tones:
+        tags.append("EP")
     if bank.scenes:
         tags.append("Scene")
+    ext_label = ".SVD" if bank.container_kind == "SVD" else ".svz"
     doc = oscairn.performance_doc(
-        oscairn.info(perf_id, perf_name, "Converted from Roland ZEN-Core .svz", tags),
+        oscairn.info(perf_id, perf_name, f"Converted from Roland {ext_label}", tags),
         tempo, nodes, wires, parts,
     )
     for pid, fkey, mfx_ctrls in pending_controls:
