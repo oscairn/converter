@@ -12,6 +12,39 @@
         {"extension": ".pfm", "container": "ESP performance file", "description": "Single performance (FM-X, AN-X, AWM2, Drum)"},
         {"extension": ".lst", "container": "ESP Live Set file", "description": "Live Set pages and slot references"}
       ],
+      "contains": [
+        "Performances (up to 16 Parts)",
+        "Scenes (8 per Performance)",
+        "FM-X, AN-X, AWM2 & Drum Parts",
+        "Arpeggios (.arp)",
+        "Motion Sequences & Envelope Followers",
+        "Insertion, System (Reverb/Variation) & Master Effects, Part & Master EQs",
+        "Controllers, Assignable Knobs & Super Knob",
+        "Live Sets / Setlists (.lst)",
+        "User & Library Waveforms (--user-content / --waves)"
+      ],
+      "converts_to": {
+        "plugins": [
+          {"id": "org.oscairn.fm", "name": "Oscairn FM", "role": "FM-X Parts"},
+          {"id": "org.oscairn.va", "name": "Oscairn VA", "role": "AN-X Parts"},
+          {"id": "org.oscairn.sampler", "name": "Oscairn Sampler", "role": "AWM2 & Drum Parts"},
+          {"id": "org.oscairn.organ", "name": "Oscairn Organ", "role": "AWM2 Drawbar Organ Parts (--drawbar-organ)"},
+          {"id": "org.oscairn.arpeggiator", "name": "Oscairn Arpeggiator", "role": "Part Arpeggios"},
+          {"id": "org.oscairn.effects.eq", "name": "Oscairn FX EQ", "role": "Insertion, Part & Master EQs"},
+          {"id": "org.oscairn.effects.delay", "name": "Oscairn FX Delay", "role": "Delay Insertions & Variation"},
+          {"id": "org.oscairn.effects.dynamics", "name": "Oscairn FX Dynamics", "role": "Compressors & Dynamics"},
+          {"id": "org.oscairn.effects.reverb", "name": "Oscairn FX Reverb", "role": "Reverb Bus & Insertions"},
+          {"id": "org.oscairn.effects.tremolo-rotary", "name": "Oscairn FX Tremolo & Rotary", "role": "Rotary, Tremolo & Auto Pan"},
+          {"id": "org.oscairn.effects.chorus", "name": "Oscairn FX Chorus", "role": "Chorus, Flanger & Phaser"},
+          {"id": "org.oscairn.effects.amp-chain", "name": "Oscairn FX Amp Chain", "role": "Amp & Distortion Insertions"},
+          {"id": "org.oscairn.rotary", "name": "Oscairn Rotary", "role": "VCM Rotary Speaker"},
+          {"id": "org.oscairn.lfo", "name": "Oscairn LFO", "role": "Part LFO to Insertion targets (bundled)"},
+          {"id": "org.oscairn.motion-sequencer", "name": "Oscairn Motion Sequencer", "role": "Motion Sequence lanes (bundled)"},
+          {"id": "org.oscairn.envelope-follower", "name": "Oscairn Envelope Follower", "role": "Envelope Followers (bundled)"}
+        ],
+        "models": [],
+        "artifacts": [".olib", ".oscairn", ".osound", ".osetlist", ".owf", ".osp"]
+      },
       "targets": [
         {"source_engine": "FM-X", "oscairn_engine": "Oscairn FM", "plugin_id": "org.oscairn.fm"},
         {"source_engine": "AN-X", "oscairn_engine": "Oscairn VA", "plugin_id": "org.oscairn.va"},
@@ -33,8 +66,19 @@
       "command": "perfconv dx7",
       "summary": "Yamaha DX7 / Dexed SysEx voice and bank dumps (.syx)",
       "formats": [
-        {"extension": ".syx", "container": "MIDI SysEx", "description": "32-voice VMEM bank or 1-voice VCED dump"}
+        {"extension": ".syx", "container": "MIDI SysEx", "description": "32-voice VMEM bank or 1-voice VCED dump (SysEx or raw headerless)"}
       ],
+      "contains": [
+        "DX7 6-operator FM Voices (1-voice VCED or 32-voice VMEM bank)",
+        "Algorithms 1–32, Operator Envelopes, Pitch EG, Key Scaling & LFO"
+      ],
+      "converts_to": {
+        "plugins": [
+          {"id": "org.oscairn.fm", "name": "Oscairn FM", "role": "DX7 6-op FM voices mapped onto 88 8-op routings"}
+        ],
+        "models": [],
+        "artifacts": [".olib", ".oscairn", ".osound"]
+      },
       "targets": [
         {"source_engine": "DX7 6-op FM", "oscairn_engine": "Oscairn FM", "plugin_id": "org.oscairn.fm"}
       ],
@@ -50,8 +94,20 @@
       "command": "perfconv d50",
       "summary": "Roland D-50 SysEx single patch and 64-patch bank dumps (.syx)",
       "formats": [
-        {"extension": ".syx", "container": "MIDI SysEx", "description": "Single edit-buffer patch or 64-patch bank dump"}
+        {"extension": ".syx", "container": "MIDI SysEx", "description": "Single edit-buffer patch or 64-patch bulk bank DT1 dump (SysEx or raw headerless)"}
       ],
+      "contains": [
+        "D-50 Patches (single edit buffer or 64-patch bank)",
+        "Upper & Lower Tones (4 Partials: WG, TVF, TVA)",
+        "Structures 1–7, Key Modes, Chase, Chorus & Reverb"
+      ],
+      "converts_to": {
+        "plugins": [
+          {"id": "org.oscairn.la", "name": "Oscairn LA", "role": "Linear Arithmetic (LA) patches"}
+        ],
+        "models": [],
+        "artifacts": [".olib", ".oscairn", ".osound"]
+      },
       "targets": [
         {"source_engine": "LA Synthesis", "oscairn_engine": "Oscairn LA", "plugin_id": "org.oscairn.la"}
       ],
@@ -69,6 +125,19 @@
       "formats": [
         {"extension": ".sfz", "container": "SFZ text + WAV/FLAC", "description": "SFZ acoustic piano instrument definition"}
       ],
+      "contains": [
+        "Acoustic Piano Multisample Regions (key/velocity splits, tuning, pan, amp_veltrack, loops)",
+        "Sustain Pedal Up/Down Layers (CC 64)",
+        "Damper Release Times (ampeg_release)",
+        "WAV/FLAC Audio Samples"
+      ],
+      "converts_to": {
+        "plugins": [
+          {"id": "org.oscairn.piano", "name": "Oscairn Piano", "role": "Hybrid or sampled acoustic piano model"}
+        ],
+        "models": ["org.oscairn.piano.model"],
+        "artifacts": [".olib", ".opiano-model", ".owf", ".osp"]
+      },
       "targets": [
         {"source_engine": "SFZ Piano", "oscairn_engine": "Oscairn Piano", "plugin_id": "org.oscairn.piano"}
       ],
@@ -86,6 +155,19 @@
       "formats": [
         {"extension": ".dspreset", "container": "DecentSampler XML + WAV/FLAC", "description": "DecentSampler acoustic piano preset"}
       ],
+      "contains": [
+        "Acoustic Piano Sample Groups & Regions (key/velocity splits, tuning, pan, ampVelTrack, loops)",
+        "Sustain Pedal Layers (loCC64/hiCC64)",
+        "Damper Release Times (release)",
+        "WAV/FLAC Audio Samples"
+      ],
+      "converts_to": {
+        "plugins": [
+          {"id": "org.oscairn.piano", "name": "Oscairn Piano", "role": "Hybrid or sampled acoustic piano model"}
+        ],
+        "models": ["org.oscairn.piano.model"],
+        "artifacts": [".olib", ".opiano-model", ".owf", ".osp"]
+      },
       "targets": [
         {"source_engine": "DecentSampler Piano", "oscairn_engine": "Oscairn Piano", "plugin_id": "org.oscairn.piano"}
       ],
@@ -103,6 +185,18 @@
       "formats": [
         {"extension": ".sf2", "container": "RIFF sfbk", "description": "SoundFont 2 bank with 16-bit PCM samples"}
       ],
+      "contains": [
+        "SoundFont 2 Presets & Instruments (key/velocity splits, root keys, coarse/fine tuning, loops)",
+        "Damper Release Envelopes (releaseVolEnv)",
+        "Embedded 16-bit PCM Samples (mono & stereo-linked)"
+      ],
+      "converts_to": {
+        "plugins": [
+          {"id": "org.oscairn.piano", "name": "Oscairn Piano", "role": "Hybrid or sampled acoustic piano model"}
+        ],
+        "models": ["org.oscairn.piano.model"],
+        "artifacts": [".olib", ".opiano-model", ".owf", ".osp"]
+      },
       "targets": [
         {"source_engine": "SoundFont 2 Piano", "oscairn_engine": "Oscairn Piano", "plugin_id": "org.oscairn.piano"}
       ],
@@ -120,6 +214,18 @@
       "formats": [
         {"extension": ".sfz", "container": "SFZ text + WAV/FLAC", "description": "SFZ electric piano instrument definition"}
       ],
+      "contains": [
+        "Electric Piano Multisample Regions (Tine, Reed, Clavinet: key/velocity splits, tuning, pan, loops)",
+        "Damper Release Times (ampeg_release)",
+        "WAV/FLAC Audio Samples"
+      ],
+      "converts_to": {
+        "plugins": [
+          {"id": "org.oscairn.ep", "name": "Oscairn EP", "role": "Sampled or hybrid electric piano model"}
+        ],
+        "models": ["org.oscairn.ep.model"],
+        "artifacts": [".olib", ".oep-model", ".owf", ".osp"]
+      },
       "targets": [
         {"source_engine": "SFZ Electric Piano", "oscairn_engine": "Oscairn EP", "plugin_id": "org.oscairn.ep"}
       ],
@@ -137,6 +243,18 @@
       "formats": [
         {"extension": ".dspreset", "container": "DecentSampler XML + WAV/FLAC", "description": "DecentSampler electric piano preset"}
       ],
+      "contains": [
+        "Electric Piano Sample Groups & Regions (Tine, Reed, Clavinet: key/velocity splits, tuning, pan, loops)",
+        "Damper Release Times (release)",
+        "WAV/FLAC Audio Samples"
+      ],
+      "converts_to": {
+        "plugins": [
+          {"id": "org.oscairn.ep", "name": "Oscairn EP", "role": "Sampled or hybrid electric piano model"}
+        ],
+        "models": ["org.oscairn.ep.model"],
+        "artifacts": [".olib", ".oep-model", ".owf", ".osp"]
+      },
       "targets": [
         {"source_engine": "DecentSampler Electric Piano", "oscairn_engine": "Oscairn EP", "plugin_id": "org.oscairn.ep"}
       ],
@@ -154,6 +272,18 @@
       "formats": [
         {"extension": ".sf2", "container": "RIFF sfbk", "description": "SoundFont 2 bank with 16-bit PCM samples"}
       ],
+      "contains": [
+        "SoundFont 2 Electric Piano Presets & Instruments (key/velocity splits, tuning, loops)",
+        "Damper Release Envelopes (releaseVolEnv)",
+        "Embedded 16-bit PCM Samples (mono & stereo-linked)"
+      ],
+      "converts_to": {
+        "plugins": [
+          {"id": "org.oscairn.ep", "name": "Oscairn EP", "role": "Sampled or hybrid electric piano model"}
+        ],
+        "models": ["org.oscairn.ep.model"],
+        "artifacts": [".olib", ".oep-model", ".owf", ".osp"]
+      },
       "targets": [
         {"source_engine": "SoundFont 2 Electric Piano", "oscairn_engine": "Oscairn EP", "plugin_id": "org.oscairn.ep"}
       ],
@@ -164,13 +294,25 @@
       "id": "yamaha-montage",
       "aliases": ["yamaha-modx"],
       "maker": "Yamaha",
-      "instrument": "MONTAGE / MODX",
+      "instrument": "MONTAGE / MODX (and MONTAGE M Library Archives)",
       "status": "planned",
       "command": "perfconv convert --from yamaha-montage",
-      "summary": "Yamaha MONTAGE / MODX performances (.X7L/.X7U/.X8L/.X8U) with --firmware",
+      "summary": "Yamaha MONTAGE / MODX performances (.X7L/.X7U/.X8L/.X8U/.Y2L/.Y2U) with --firmware",
       "formats": [
-        {"extension": ".X7L/.X7U/.X8L/.X8U", "container": "Yamaha library/user archive", "description": "MONTAGE / MODX library and user files"}
+        {"extension": ".X7L/.X7U/.X8L/.X8U", "container": "Yamaha MONTAGE / MODX archive", "description": "MONTAGE / MODX library and user files"},
+        {"extension": ".Y2L/.Y2U", "container": "Yamaha MONTAGE M / MODX M archive", "description": "MONTAGE M / MODX M library and user files"}
       ],
+      "contains": [
+        "Performances, Live Sets, Arpeggios, Motion Sequences & User Waveforms"
+      ],
+      "converts_to": {
+        "plugins": [
+          {"id": "org.oscairn.fm", "name": "Oscairn FM", "role": "FM-X Parts"},
+          {"id": "org.oscairn.sampler", "name": "Oscairn Sampler", "role": "AWM2 & Drum Parts"}
+        ],
+        "models": [],
+        "artifacts": [".olib", ".oscairn", ".osound", ".osetlist", ".owf", ".osp"]
+      },
       "targets": [
         {"source_engine": "FM-X / AWM2", "oscairn_engine": "Oscairn FM / Sampler", "plugin_id": "org.oscairn.fm"}
       ],
@@ -189,6 +331,39 @@
         {"extension": ".svz", "container": "SVZa chunked sound bank", "description": "ZEN-Core 4-partial tones (ZCOR), ABM/ACB Model Expansions (MDLa), 16-part scenes (SCEN), and embedded waves (WAVE)"},
         {"extension": ".SVD", "container": "FANTOM / FANTOM-0 Scene & User Backup", "description": "Mixed-engine Scenes (SCEN) with ZEN-Core (ZCOR), VTW Organ (VTW), V-Piano (VPN), SuperNATURAL Piano (SNAP), SuperNATURAL EP (SNEP), and ABM/ACB (MDLa)"}
       ],
+      "contains": [
+        "ZEN-Core 4-Partial Tones (ZCOR: PCM, VA, SuperSAW, Noise, Structures, TVF, LFO2, Step LFO, Matrix Control 1–4)",
+        "ABM / ACB Model Expansions (MDLa: JUNO-106, JUPITER-8, JX-8P, SH-101)",
+        "VTW Virtual Tone Wheel Organs (VTW)",
+        "V-Piano (VPN) & SuperNATURAL Acoustic Pianos (SNAP)",
+        "SuperNATURAL Electric Pianos (SNEP)",
+        "16-Part Mixed-Engine Scenes (SCEN)",
+        "55+ Roland MFX & Scene Effects",
+        "Embedded Multisamples / Waveforms (WAVE)"
+      ],
+      "converts_to": {
+        "plugins": [
+          {"id": "org.oscairn.sampler", "name": "Oscairn Sampler", "role": "ZEN-Core 4-partial Tones"},
+          {"id": "org.oscairn.va", "name": "Oscairn VA", "role": "ABM / ACB Model Expansions (JUNO-106, JUPITER-8, JX-8P, SH-101)"},
+          {"id": "org.oscairn.organ", "name": "Oscairn Organ", "role": "VTW Virtual Tone Wheel Organs"},
+          {"id": "org.oscairn.piano", "name": "Oscairn Piano", "role": "V-Piano & SuperNATURAL Acoustic Pianos"},
+          {"id": "org.oscairn.ep", "name": "Oscairn EP", "role": "SuperNATURAL Electric Pianos"},
+          {"id": "org.oscairn.effects.eq", "name": "Oscairn FX EQ", "role": "EQ & Filter MFX"},
+          {"id": "org.oscairn.effects.delay", "name": "Oscairn FX Delay", "role": "Delay & RE-201 Space Echo MFX"},
+          {"id": "org.oscairn.effects.dynamics", "name": "Oscairn FX Dynamics", "role": "Compressor & Limiter MFX"},
+          {"id": "org.oscairn.effects.reverb", "name": "Oscairn FX Reverb", "role": "Reverb MFX & Scene Reverb"},
+          {"id": "org.oscairn.effects.chorus", "name": "Oscairn FX Chorus", "role": "CE-1, Juno-106, SDD-320, SBF-325 & PH-1 MFX"},
+          {"id": "org.oscairn.effects.amp-chain", "name": "Oscairn FX Amp Chain", "role": "JC-120, Boss OD-1, Boss DS-1 & Drive MFX"},
+          {"id": "org.oscairn.rotary", "name": "Oscairn Rotary", "role": "VK Rotary Speaker"}
+        ],
+        "models": [
+          "org.oscairn.sampler.roland-zencore",
+          "org.oscairn.va.roland",
+          "org.oscairn.organ.roland-vtw",
+          "org.oscairn.effects.roland"
+        ],
+        "artifacts": [".olib", ".oscairn", ".osound", ".owf", ".osp"]
+      },
       "targets": [
         {"source_engine": "ZEN-Core", "oscairn_engine": "Oscairn Sampler", "plugin_id": "org.oscairn.sampler"},
         {"source_engine": "ABM / ACB Model Expansion (JUNO-106, JUPITER-8, JX-8P, SH-101)", "oscairn_engine": "Oscairn VA", "plugin_id": "org.oscairn.va"},
@@ -211,6 +386,19 @@
       "formats": [
         {"extension": ".fxp", "container": "Steinberg VST2 FXP (FPCh XML / key-value)", "description": "Parameter-only physical-modeling piano and electric piano presets"}
       ],
+      "contains": [
+        "Acoustic Piano Physical-Modeling Presets (hammer hardness, strike point, unison, impedance, stretch tuning, lid, resonance, damper, EQ, reverb)",
+        "Electric Piano Physical-Modeling Presets (Rhodes/Tine, Wurlitzer/Reed, Clavinet: bell, bark/pickup, symmetry, tremolo, drive, cabinet, damper, EQ, reverb)"
+      ],
+      "converts_to": {
+        "plugins": [
+          {"id": "org.oscairn.piano", "name": "Oscairn Piano", "role": "Acoustic piano physical-modeling presets"},
+          {"id": "org.oscairn.ep", "name": "Oscairn EP", "role": "Rhodes/Tine, Wurlitzer/Reed & Clavinet presets"},
+          {"id": "org.oscairn.effects.reverb", "name": "Oscairn FX Reverb", "role": "Pianoteq Reverb"}
+        ],
+        "models": [],
+        "artifacts": [".olib", ".oscairn", ".osound"]
+      },
       "targets": [
         {"source_engine": "Pianoteq Acoustic Piano", "oscairn_engine": "Oscairn Piano", "plugin_id": "org.oscairn.piano"},
         {"source_engine": "Pianoteq Electric Piano (Rhodes, Wurlitzer, Clavinet)", "oscairn_engine": "Oscairn EP", "plugin_id": "org.oscairn.ep"},

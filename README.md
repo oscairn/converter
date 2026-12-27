@@ -1,9 +1,16 @@
 # performance-converter
 
-Converts MONTAGE M / MODX M performances (`.pfm` files: the factory set and your own, as the
-instrument's software installs them) into content for [Oscairn](https://github.com/oscairn/oscairn):
-a library archive (`.olib`) holding one Oscairn Performance per performance and one Sound per
-converted Part, and a report of what converted, what was approximated and what was lost.
+Converts synth performances, patches, scenes, and sampled instrument libraries into content for
+[Oscairn](https://github.com/oscairn/oscairn): library archives (`.olib`) holding Oscairn
+Performances (`.oscairn`), Sounds (`.osound`), Setlists (`.osetlist`), Piano/EP models
+(`.opiano-model`, `.oep-model`), and sample packs (`.owf`/`.osp`), plus a report of what
+converted, what was approximated, and what was lost.
+
+> **Supported formats & engines:** see [**`docs/supported-sources.md`**](docs/supported-sources.md)
+> for the complete table of every input format (`.pfm`, `.lst`, `.syx`, `.svz`, `.SVD`, `.sfz`,
+> `.dspreset`, `.sf2`, `.fxp`), what each format contains, which Oscairn plugins/models/artifacts
+> it converts to, and per-source CLI references in [docs/sources/](docs/sources/) (also via
+> `python3 -m perfconv sources` or `python3 -m perfconv --list-sources`).
 
 This repository holds the converter only. It contains no instrument data: it reads your own
 installed files when it runs, and its tests build their own synthetic files from the format
