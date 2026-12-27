@@ -224,11 +224,13 @@ def bank(r, sid, info):
 
 
 def damper_time(regions):
-    """`damper.time` from ampeg_release, or None when no region sets it. A release of t seconds falls by e^-9 in that time
-    (as sfizz plays it), the damper's time is the one for 60 dB."""
+    """`damper.time` from `release_60db` (seconds to -60 dB) or SFZ `ampeg_release`, or None when no region sets it.
+    An SFZ release of t seconds falls by e^-9 in that time (as sfizz plays it), the damper's time is the one for 60 dB."""
     at = {}
     for r in regions:
-        if "ampeg_release" in r:
+        if "release_60db" in r:
+            at.setdefault(sum(r["keys"]) / 2, round(min(max(float(r["release_60db"]), 0.01), 10), 4))
+        elif "ampeg_release" in r:
             at.setdefault(sum(r["keys"]) / 2, round(min(max(float(r["ampeg_release"]) * math.log(1000) / 9, 0.01), 10), 4))
     points = [[k, at[k]] for k in sorted(at)]
     points = [p for i, p in enumerate(points) if i in (0, len(points) - 1) or not points[i - 1][1] == p[1] == points[i + 1][1]]
@@ -237,10 +239,10 @@ def damper_time(regions):
     return points or None
 
 
-def model_doc(name, item_id, waveform, regions, pedal="up"):
+def model_doc(name, item_id, waveform, regions, pedal="up", *, tag="SFZ"):
     """The model.json document. The recordings carry their own levels and stretched tuning, so the built-in model's are zeroed; the
     strings and soundboard left out are the built-in model's."""
-    doc = {"format": MODEL_TYPE, "version": 1, "info": oscairn.info(item_id, name, "", ("Piano", "SFZ")),
+    doc = {"format": MODEL_TYPE, "version": 1, "info": oscairn.info(item_id, name, "", ("Piano", tag)),
            "source": "sampled" if pedal == "down" else "hybrid", "notes": {"waveform": waveform, "pedal": pedal},
            "level": [[60, 0.0]], "tuning": {"stretch": [[60, 0.0]]}}
     time = damper_time(regions)
@@ -249,11 +251,46 @@ def model_doc(name, item_id, waveform, regions, pedal="up"):
     return doc
 
 
-def convert_sfz(path, out_path, packs, *, name=None, pedal="up"):
-    """Converts one SFZ piano into an `.olib` archive of one model with its samples; `packs`: a pcm.Packs. Returns a summary dict."""
-    name = name or os.path.splitext(os.path.basename(path))[0]
+def check_name(name):
+    """Validates a model/library name against Oscairn's item-info rules."""
     if not 1 <= len(name) <= 128 or len(name.encode()) > 256 or any(ord(c) < 32 or 127 <= ord(c) < 160 for c in name):
         raise ValueError("the name is not 1 to 128 characters of text")
+    return name
+
+
+def emit_model(name, out_path, packs, banks, samples, sizes, kept, *, pedal="up", id_prefix="piano-sfz", tag="SFZ",
+               left_out=None, ignored=None):
+    """Writes one `.opiano-model`, its `.owf` key map and `.osp` samples as a Format 4 `.olib` archive."""
+    try:
+        wid, owf = pcm.waveform_file(banks)
+    except pcm.Refused as e:
+        raise ValueError(f"the key map is refused: {e}") from None
+    packs.check(wid, owf)
+
+    item_id = oscairn.stable_id(id_prefix, name, pedal, wid)
+    item = MODELS + oscairn.folder_name(name, item_id, ".opiano-model")
+    assets = [f"{oscairn.SAMPLES}{s}.osp" for s in samples] + [f"{oscairn.WAVEFORMS}{wid}.owf"]
+    with tempfile.TemporaryDirectory() as staging:
+        library = os.path.join(staging, "library")
+        for a in (oscairn.SAMPLES, oscairn.WAVEFORMS):
+            os.makedirs(os.path.join(library, a))
+        for a, osp in zip(assets, samples.values()):
+            shutil.copyfile(osp, os.path.join(library, a))
+        with open(os.path.join(library, assets[-1]), "wb") as f:
+            f.write(owf)
+        doc = oscairn.write_item(os.path.join(library, item), model_doc(name, item_id, wid, kept, pedal, tag=tag), {}, "model.json")
+        out_abs = os.path.abspath(out_path)
+        os.makedirs(os.path.dirname(out_abs), exist_ok=True)
+        lib_id = oscairn.stable_id(f"{id_prefix}-library", item_id)
+        oscairn.write_archive(out_abs, lib_id, name, library, [(MODEL_TYPE, item_id, name, item)], packs={item: assets},
+                              dependencies=lambda used, items: [dict(PIANO_PACKAGE)])
+    return {"archive": out_abs, "library_id": lib_id, "model": doc, "regions": len(kept), "samples": len(samples),
+            "sample_bytes": sum(sizes.values()), "left_out": dict(left_out or {}), "ignored": dict(ignored or {})}
+
+
+def convert_sfz(path, out_path, packs, *, name=None, pedal="up"):
+    """Converts one SFZ piano into an `.olib` archive of one model with its samples; `packs`: a pcm.Packs. Returns a summary dict."""
+    name = check_name(name or os.path.splitext(os.path.basename(path))[0])
     text = expand(path)
     control, regions = waves.parse_sfz(text)
     kept, left = select(control, regions, pedal)
@@ -276,27 +313,23 @@ def convert_sfz(path, out_path, packs, *, name=None, pedal="up"):
                 raise ValueError(f"the samples need more than {MAX_SAMPLE_BYTES >> 20} MiB decoded, which Oscairn Piano refuses; "
                                  "use an SFZ with fewer velocity layers or keys, or shorter samples")
             banks.append(bank(r, sid, info))
-        try:
-            wid, owf = pcm.waveform_file(banks)
-        except pcm.Refused as e:
-            raise ValueError(f"the key map is refused: {e}") from None
-        packs.check(wid, owf)
+    return emit_model(name, out_path, packs, banks, samples, sizes, kept, pedal=pedal, id_prefix="piano-sfz", tag="SFZ",
+                      left_out=left, ignored=ignored)
 
-        item_id = oscairn.stable_id("piano-sfz", name, pedal, wid)
-        item = MODELS + oscairn.folder_name(name, item_id, ".opiano-model")
-        assets = [f"{oscairn.SAMPLES}{s}.osp" for s in samples] + [f"{oscairn.WAVEFORMS}{wid}.owf"]
-        library = os.path.join(staging, "library")
-        for a in (oscairn.SAMPLES, oscairn.WAVEFORMS):
-            os.makedirs(os.path.join(library, a))
-        for a, osp in zip(assets, samples.values()):
-            shutil.copyfile(osp, os.path.join(library, a))
-        with open(os.path.join(library, assets[-1]), "wb") as f:
-            f.write(owf)
-        doc = oscairn.write_item(os.path.join(library, item), model_doc(name, item_id, wid, kept, pedal), {}, "model.json")
-        out_abs = os.path.abspath(out_path)
-        os.makedirs(os.path.dirname(out_abs), exist_ok=True)
-        lib_id = oscairn.stable_id("piano-sfz-library", item_id)
-        oscairn.write_archive(out_abs, lib_id, name, library, [(MODEL_TYPE, item_id, name, item)], packs={item: assets},
-                              dependencies=lambda used, items: [dict(PIANO_PACKAGE)])
-    return {"archive": out_abs, "library_id": lib_id, "model": doc, "regions": len(kept), "samples": len(samples),
-            "sample_bytes": sum(sizes.values()), "left_out": dict(left), "ignored": dict(ignored)}
+
+def convert_piano(path, out_path, packs, *, name=None, pedal="up", preset=None):
+    """Auto-detects `.sfz`, `.dspreset` or `.sf2` by extension and converts it to an Oscairn Piano `.olib` archive."""
+    ext = os.path.splitext(path)[1].lower()
+    if ext == ".sfz":
+        if preset is not None:
+            raise ValueError("--preset is only used with .sf2 files")
+        return convert_sfz(path, out_path, packs, name=name, pedal=pedal)
+    if ext == ".dspreset":
+        if preset is not None:
+            raise ValueError("--preset is only used with .sf2 files")
+        from . import piano_dspreset
+        return piano_dspreset.convert_dspreset(path, out_path, packs, name=name, pedal=pedal)
+    if ext == ".sf2":
+        from . import piano_sf2
+        return piano_sf2.convert_sf2(path, out_path, packs, name=name, pedal=pedal, preset=preset)
+    raise ValueError(f"unsupported piano format {ext!r} (expected .sfz, .dspreset, or .sf2)")
