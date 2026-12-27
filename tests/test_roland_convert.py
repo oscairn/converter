@@ -28,6 +28,8 @@ def _decode_osmp_from_state(state_bytes: bytes) -> tuple[dict, list[dict], list[
     # Second line holds the patch; last whitespace token is the base64 blob
     patch_line = [ln.strip() for ln in text.splitlines() if ln.strip()][1]
     tokens = patch_line.split()
+    while tokens and tokens[-1].startswith(("model=", "part_aeg_")):
+        tokens.pop()
     b64 = tokens[-1]
     raw = base64.b64decode(b64)
     assert raw[:4] == b"OSMP", f"bad OSMP magic: {raw[:4]!r}"
@@ -179,20 +181,32 @@ class RolandMfxTests(unittest.TestCase):
 
     def test_roland_models_emit_rfc0052_model_refs(self):
         plugins = plugin_catalog.Plugins()
-        for mid, expected_model in (
-            (41, "org.oscairn.chorus.roland-ce-1"),
-            (42, "org.oscairn.chorus.roland-juno-106-chorus"),
-            (43, "org.oscairn.chorus.roland-sdd-320"),
-            (56, "org.oscairn.rotary.roland-vk-rotary"),
+        for mid, expected_model, expected_plugin in (
+            (41, "org.oscairn.chorus.roland-ce-1", effects.CHORUS),
+            (42, "org.oscairn.chorus.roland-juno-106-chorus", effects.CHORUS),
+            (43, "org.oscairn.chorus.roland-sdd-320", effects.CHORUS),
+            (46, "org.oscairn.chorus.roland-sbf-325", effects.CHORUS),
+            (52, "org.oscairn.chorus.roland-ph-1", effects.CHORUS),
+            (56, "org.oscairn.rotary.roland-vk-rotary", effects.ROTARY),
+            (72, "org.oscairn.delay.roland-re-201-space-echo", effects.DELAY),
+            (21, "org.oscairn.amp.roland-jc-120-clean", effects.AMP_CHAIN_PLUGIN),
+            (17, "org.oscairn.amp.boss-od-1", effects.AMP_CHAIN_PLUGIN),
+            (18, "org.oscairn.amp.boss-ds-1", effects.AMP_CHAIN_PLUGIN),
         ):
-            with self.subTest(mfx_id=mid):
-                res = roland_mfx.map_mfx(mid, (40, 70, 20), plugins=plugins)
+            with self.subTest(mfx_id=mid, model=expected_model):
+                res = roland_mfx.map_mfx(mid, (40, 70, 20, 60, 80), plugins=plugins)
                 self.assertIsNotNone(res)
+                self.assertEqual(res.plugin_id, expected_plugin)
                 self.assertEqual(len(res.assets), 1)
                 self.assertIn(expected_model, res.assets[0]["path"])
                 self.assertEqual(res.item_choices[0]["id"], expected_model)
                 pkg = oscairn.model_package_for(res.item_choices[0]["type"], expected_model)
                 self.assertEqual(pkg, "org.oscairn.effects.roland")
+                if isinstance(res.state, bytes) and expected_plugin != effects.ROTARY:
+                    body = effects.decode_oscs_body(res.state)
+                    decoded = effects.decode_mode_model_body(body)
+                    self.assertIsNotNone(decoded)
+                    self.assertEqual(decoded[1], expected_model)
 
     def test_unmapped_exotic_mfx_bypasses_and_logs_to_report(self):
         plugins = plugin_catalog.Plugins()
@@ -310,6 +324,100 @@ class RolandConvertUnitTests(unittest.TestCase):
         self.assertIn("Step Filter", part_rep["fx_unmapped"])
         self.assertIn(303, part_rep["zencore_rom_waves_missing"])
         self.assertTrue(any(k.endswith(".owf") for k in assets))
+
+    def test_native_milestone_1c_wiring_on_sampler_0_15_0(self):
+        tone = _bridged_va_and_1c_tone("Native 1C Lead")
+        # Enable per-partial Step LFO on TWO partials to prove independent estep_* wiring
+        tone.partials[0].step_lfo_enabled = True
+        tone.partials[0].lfo1 = zencore.LfoBlock(
+            waveform="STEP", rate=72, tempo_sync=True, tvf_depth=24,
+            step_curves=(0, 8, 16, 24, 32, 24, 16, 8, 0, 8, 16, 24, 32, 24, 16, 8),
+        )
+        tone.partials[3].step_lfo_enabled = True
+        tone.partials[3].lfo1 = zencore.LfoBlock(
+            waveform="STEP", rate=48, tempo_sync=False, pitch_depth=-12,
+            step_curves=(32, 28, 24, 20, 16, 12, 8, 4, 0, 4, 8, 12, 16, 20, 24, 28),
+        )
+        # Also test Booster + Noise + Sine + Saw in a second tone
+        booster_tone = _four_partial_pcm_tone("Native Booster")
+        booster_tone.mfx = zencore.MfxBlock(mfx_type=72, mfx_name="Tape Echo (RE-201)", mapped_in_phase1b=True, params=(48, 90, 56, 52, 4))
+        wave_hdr = svz.WaveHeader(
+            wave_id=5001, name="Hammer", sample_rate=44100, channels=1, bit_depth=16,
+            frame_count=256, loop_start=0, loop_end=255, loop_mode=1, root_key=60,
+        )
+        raw = svz.pack_svz([
+            ("ZCOR", zencore.pack_zcor(tone)),
+            ("ZCOR", zencore.pack_zcor(booster_tone)),
+            ("WAVE", svz.pack_wave_header(wave_hdr, _sine_pcm16(256, 440.0))),
+        ])
+        bank = zencore.parse_svz(raw, "native1c.svz")
+        plugins = plugin_catalog.Plugins(versions={pcm.PLUGIN_ID: "0.15.0"})
+
+        rep, (doc, states), sounds, assets = roland_convert.convert_bank(
+            bank, os.path.join(self.tmp.name, "native1c.svz"), plugins,
+        )
+        self.assertEqual(len(sounds), 2)
+        sdoc0, sstates0 = sounds[0]
+        sdoc1, sstates1 = sounds[1]
+
+        # Sampler state carries model=org.oscairn.sampler.roland-zencore and RFC 0052 asset ref
+        state_text0 = sstates0["node-1"].state.decode("utf-8")
+        self.assertIn(f" model={pcm.MODEL_ROLAND_ZENCORE}", state_text0)
+        dep_ids0 = {d["id"] for d in sdoc0["dependencies"]["items"]}
+        self.assertIn(pcm.MODEL_ROLAND_ZENCORE, dep_ids0)
+        self.assertNotIn(pcm.MODEL_AWM2, dep_ids0)
+        self.assertEqual(
+            oscairn.model_package_for(pcm.MODEL_ITEM_TYPE, pcm.MODEL_ROLAND_ZENCORE),
+            "org.oscairn.sampler.roland",
+        )
+
+        # Decode OSMP v1 blob for Tone 0 (VA Square/PWM, SuperSAW, PCM-Sync, VA Triangle)
+        part0, els0, wids0 = _decode_osmp_from_state(sstates0["node-1"].state)
+        self.assertEqual(part0["pair01_structure"], 2)  # Ring
+        self.assertEqual(part0["pair23_structure"], 3)  # XMOD
+        # Partial 1: Square/PWM + LPF2 (23) + LFO2 + StepLFO
+        self.assertEqual(els0[0]["osc_type"], 2)
+        self.assertEqual(els0[0]["osc_pw"], 32)
+        self.assertEqual(els0[0]["fil_type"], 23)
+        self.assertEqual(els0[0]["elfo2_wave"], 1)  # TRI
+        self.assertEqual(els0[0]["elfo2_speed"], 20)
+        self.assertEqual(els0[0]["elfo2_pitch_depth"], 8)
+        self.assertEqual(els0[0]["estep_mode"], 1)
+        self.assertEqual(els0[0]["estep_speed"], 72)
+        self.assertEqual(els0[0]["estep_tempo_sync"], 1)
+        self.assertEqual(els0[0]["estep_filter_depth"], 24)
+        # Partial 2: SuperSAW + PKG (22)
+        self.assertEqual(els0[1]["osc_type"], 5)
+        self.assertEqual(els0[1]["osc_detune"], 64)
+        self.assertEqual(els0[1]["osc_mix"], 96)
+        self.assertEqual(els0[1]["fil_type"], 22)
+        # Partial 3: PCM-Sync (osc_type=0 default, omitted) + LPF3 (24)
+        self.assertNotIn("osc_type", els0[2])
+        self.assertEqual(els0[2]["fil_type"], 24)
+        # Partial 4: VA Triangle (3) + independent StepLFO
+        self.assertEqual(els0[3]["osc_type"], 3)
+        self.assertEqual(els0[3]["estep_mode"], 1)
+        self.assertEqual(els0[3]["estep_speed"], 48)
+        self.assertEqual(els0[3]["estep_pitch_depth"], -12)
+        # All 3 native VA/SuperSAW partials share a single silent trigger waveform (+ 1 PCM placeholder = 2 total)
+        self.assertEqual(len(wids0), 2)
+
+        # Milestone 1C features cleared from zencore_blocked!
+        blocked0 = set(rep.parts[0]["zencore_blocked"])
+        for cleared in ("Structure:Sync", "Structure:Ring", "Structure:XMOD", "Osc:SuperSAW",
+                        "Osc:PCM-Sync", "Osc:PWM", "TVF:PKG", "TVF:LPF2", "TVF:LPF3", "LFO2", "StepLFO"):
+            self.assertNotIn(cleared, blocked0)
+
+        # Decode Tone 1: native Booster (pair01_structure=4, pair01_depth=64 for 12 dB), VA Saw (1), Noise White (6), RE-201 model
+        part1, els1, _ = _decode_osmp_from_state(sstates1["node-1"].state)
+        self.assertEqual(part1["pair01_structure"], 4)  # Booster
+        self.assertEqual(part1["pair01_depth"], 64)     # 12 dB -> round(12*127/24) = 64
+        self.assertNotIn("eq_type", els1[0])            # no legacy EQ double-boost
+        self.assertEqual(els1[2]["osc_type"], 1)        # VA Saw
+        self.assertEqual(els1[3]["osc_type"], 6)        # White Noise
+        dep_ids1 = {d["id"] for d in sdoc1["dependencies"]["items"]}
+        self.assertIn("org.oscairn.delay.roland-re-201-space-echo", dep_ids1)
+        self.assertIn(pcm.MODEL_ROLAND_ZENCORE, dep_ids1)
 
     def test_multi_zone_scene_emits_parts_buses_and_wires(self):
         bass = _four_partial_pcm_tone("Synth Bass")

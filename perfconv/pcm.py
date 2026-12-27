@@ -47,15 +47,20 @@ MODEL_ITEMS_FROM = (0, 12, 0)  # the first Sampler release with RFC 0052 library
 V0_11_FROM = (0, 11, 0)  # the first Sampler release with drum kits, detune, pan_scaling, fine_keyfollow, key_assign, part_aeg_* offsets
 V0_11_2_FROM = (0, 11, 2)  # the first Sampler release with controller boxes 17-32 (box17..32_*, box_sw17..32)
 V0_11_3_FROM = (0, 11, 3)  # the first Sampler release with tuning_scale/root, el_pan_sw, key_box1..4, key_box_sw1..4, full bend range
+V0_15_0_FROM = (0, 15, 0)  # the first Sampler release with ZEN-Core 1C (VA/SuperSAW/Noise oscs, pair structures, PKG/LPF2/LPF3, elfo2, estep, roland-zencore model)
 MODEL_ITEM_TYPE = "org.oscairn.sampler.model"
 MODEL_AWM2 = "org.oscairn.sampler.yamaha-awm2"  # the Yamaha AWM2 model ID (Models/*.osampler-model)
 MODEL_AWM2_SHA256 = "3203fdce8476b80b08a7846ee15c1a17baf341ba44205419c63f74868de417be"
+MODEL_ROLAND_ZENCORE = "org.oscairn.sampler.roland-zencore"  # the Roland ZEN-Core model ID (Models-Roland/*.osampler-model)
+MODEL_ROLAND_ZENCORE_SHA256 = "cb533a454156a80d930f10f61721af809aba91e1ca9c638fe7a73a5d0f26bc09"
 PART_COUNT_0_10 = 185  # part parameters before 0.11.0 (0..184, ending with drum_kit)
 ELEMENT_COUNT_0_10 = 144  # element parameters before 0.11.0 (0..143, ending with key_output)
 PART_COUNT_0_11 = 186  # part parameters in 0.11.0-0.11.1 (0..185, ending with detune)
 ELEMENT_COUNT_0_11 = 147  # element parameters in 0.11.0-0.11.1 (0..146, ending with key_assign)
 PART_COUNT_0_11_2 = 314  # part parameters in 0.11.2 (0..313, ending with box32_p2)
 ELEMENT_COUNT_0_11_2 = 163  # element parameters in 0.11.2 (0..162, ending with box_sw32)
+PART_COUNT_0_11_3 = 345  # part parameters in 0.11.3-0.14.x (0..344, ending with key_box4_p2)
+ELEMENT_COUNT_0_11_3 = 167  # element parameters in 0.11.3-0.14.x (0..166, ending with key_box_sw4)
 V0_11_ELEMENT = frozenset({"pan_scaling", "fine_keyfollow", "key_assign"})
 V0_11_2_ELEMENT = frozenset(f"box_sw{n}" for n in range(17, 33))
 V0_11_3_ELEMENT = frozenset(f"key_box_sw{n}" for n in range(1, 5))
@@ -203,9 +208,15 @@ def _v0_13_4(version):
     return _version(version) >= V0_13_4_FROM
 
 
+def _v0_15_0(version):
+    return _version(version) >= V0_15_0_FROM
+
+
 def _param_counts(version):
-    if version is None or _v0_11_3(version):
+    if version is None or _v0_15_0(version):
         return len(PART), len(ELEMENT)
+    if _v0_11_3(version):
+        return PART_COUNT_0_11_3, ELEMENT_COUNT_0_11_3
     if _v0_11_2(version):
         return PART_COUNT_0_11_2, ELEMENT_COUNT_0_11_2
     if _v0_11(version):

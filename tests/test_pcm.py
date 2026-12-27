@@ -92,10 +92,19 @@ class Table(unittest.TestCase):
         ids = [k[2] for k in pcm.ELEMENT_KEYS]
         self.assertEqual(len(ids), len(set(ids)))
         self.assertEqual(set(ids) - set(pcm.ELEMENT), set())
-        # the rest are written by build() itself
+        # the rest are written by build() itself or belong to Sampler >= 0.15.0 ZEN-Core / pan-shape extensions
+        zen_1c = {
+            "pan_random_shape",
+            "osc_type", "osc_pw", "osc_detune", "osc_mix",
+            "elfo2_wave", "elfo2_speed", "elfo2_tempo_sync", "elfo2_delay", "elfo2_fade",
+            "elfo2_pitch_depth", "elfo2_filter_depth", "elfo2_amp_depth", "elfo2_pan_depth",
+            "estep_mode", "estep_speed", "estep_tempo_sync", "estep_slope", "estep_cycle",
+            "estep_pitch_depth", "estep_filter_depth", "estep_amp_depth",
+            *(f"estep_step{n}" for n in range(1, 17)),
+        }
         self.assertEqual(set(pcm.ELEMENT) - set(ids), {"element_number", "elfo_mode", "elfo_pitch_ratio", "elfo_amp_ratio",
                                                        "keyon_delay", "keyon_delay_note", "waveform", "key_lo", "key_hi", "vel_lo", "vel_hi",
-                                                       "coarse", "fine", "receive_note_off", "alternate_group", "key_output", "key_assign"})
+                                                       "coarse", "fine", "receive_note_off", "alternate_group", "key_output", "key_assign"} | zen_1c)
 
 
 class Portamento(Base):

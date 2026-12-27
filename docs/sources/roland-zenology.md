@@ -16,11 +16,11 @@ Default: `.`.
 
 ## What it converts
 
-Parses .svz containers (SVZa, ZCOR 4-partial ZEN-Core Tones, SCEN 16-part Scenes, WAVE embedded multisamples) and converts Tones to org.oscairn.sampler Sounds (OSMP v1), Matrix Control 1-4 to Sampler Controller Boxes, 55+ Roland MFX algorithms to org.oscairn.effects.* (with org.oscairn.effects.roland models for CE-1, Juno-106, SDD-320 Dimension D, and VK Rotary), and 16-part Scenes to multi-zone Oscairn Performances and Format 4 .olib archives. Basic VA partials (Saw, Square, Triangle, Sine, Ramp) and Noise bridge via generated band-limited single-cycle waveforms.
+Parses .svz containers (SVZa, ZCOR 4-partial ZEN-Core Tones, SCEN 16-part Scenes, WAVE embedded multisamples) and converts Tones to org.oscairn.sampler Sounds (OSMP v1), Matrix Control 1-4 to Sampler Controller Boxes, 55+ Roland MFX algorithms to org.oscairn.effects.* (with org.oscairn.effects.roland models for CE-1, Juno-106, SDD-320 Dimension D, SBF-325 Flanger, PH-1 Phaser, VK Rotary, RE-201 Space Echo, JC-120 Clean, Boss OD-1, and Boss DS-1), and 16-part Scenes to multi-zone Oscairn Performances and Format 4 .olib archives. When targeting org.oscairn.sampler >= 0.15.0, VA (Saw/Square/PWM/Triangle/Sine), SuperSAW, and White/Pink Noise partials, paired-element Sync/PCM-Sync/Ring/XMOD/Booster structures, PKG/LPF2/LPF3 TVF modes, LFO2, and per-element 16-step LFOs emit natively with the org.oscairn.sampler.roland-zencore model; older Sampler builds fall back to single-cycle VA bridge waveforms.
 
 ## What it loses
 
-MDLa Model Expansion tones (JUPITER-8, JUNO-106, JX-8P, SH-101, JD-800) are detected and deferred to Phase 2. SuperSAW, PWM, PCM-Sync, Ring, XMOD, PKG/LPF2/LPF3, LFO2, and multi-partial Step LFO are flagged in the report for Milestone 1C sample-voice extensions. Unresolved ROM wave IDs require --waves DIR (or Milestone 1C extraction).
+MDLa Model Expansion tones (JUPITER-8, JUNO-106, JX-8P, SH-101, JD-800) are detected and deferred to Phase 2. When targeting org.oscairn.sampler < 0.15.0, SuperSAW, PWM, PCM-Sync, Ring, XMOD, PKG/LPF2/LPF3, LFO2, and multi-partial Step LFO are flagged in the report. Unresolved ROM wave IDs require --waves DIR.
 
 ## Flags of this source
 
