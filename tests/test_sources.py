@@ -330,7 +330,7 @@ class StubSource(Base):
                          "piano-sfz", "piano-dspreset", "piano-sf2",
                          "ep-sfz", "ep-dspreset", "ep-sf2", "stub-test"):
                 self.assertIn(name, text)
-        self.assertIn("invalid choice", self.refused("--from", "roland-zenology"))
+        self.assertIn("invalid choice", self.refused("--from", "yamaha-montage"))
 
 
 class Pages(unittest.TestCase):
@@ -344,7 +344,10 @@ class Pages(unittest.TestCase):
                     page = f.read()
                 self.assertEqual(page, sourcedocs.render(source, parser), "run tools/source_docs.py")
                 self.assertEqual(sourcedocs.doc_flags(page), sourcedocs.flags_of(parser) - {"--help"})
-                self.assertIn("--esp", page)
+                if source.name == "yamaha-montage-m":
+                    self.assertIn("--esp", page)
+                elif source.name == "roland-zenology":
+                    self.assertIn("--zenology-app", page)
 
     def test_a_page_that_disagrees_is_caught(self):
         source = sources.get("yamaha-montage-m")

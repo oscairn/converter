@@ -21,6 +21,7 @@ class Source:
     converts = ""           # docs: what it converts
     loses = ""              # docs: what it loses
     reference = ""          # docs: the reference material it takes, in words
+    needs_target_tools = True  # whether convert requires external target coverage/packing tools
 
     def add_flags(self, parser):
         """Adds this source's own flags to the convert parser."""
@@ -88,4 +89,4 @@ def listing():
     return "\n".join(rows[k] for k in sorted(rows))
 
 
-from . import yamaha  # noqa: E402,F401  (registers the built-in sources)
+from . import roland, yamaha  # noqa: E402,F401  (registers the built-in sources)

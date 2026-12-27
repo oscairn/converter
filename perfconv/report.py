@@ -16,6 +16,7 @@ class Report:
         self.parts = []
         self.error = None
         self.outputs = []
+        self.zencore = None
 
     def part(self, index, name, engine):
         p = {"part": index + 1, "name": name, "engine": engine, "target": None, "converted": 0, "items": []}
@@ -23,8 +24,11 @@ class Report:
         return p
 
     def to_json(self):
-        return {"source": self.source, "name": self.name, "error": self.error, "outputs": self.outputs,
-                "items": self.items, "parts": self.parts}
+        out = {"source": self.source, "name": self.name, "error": self.error, "outputs": self.outputs,
+               "items": self.items, "parts": self.parts}
+        if self.zencore is not None:
+            out["zencore"] = self.zencore
+        return out
 
 
 def add(section, status, block, param, note="", value=None):
@@ -102,9 +106,12 @@ def summary(reports):
     fm2_boxes = {"played": Counter(), "not_played": Counter()}  # Oscairn FM's boxes, by destination number
     va_blocked, va_parts = Counter(), []  # features neutralised for Oscairn VA; each VA Part's reason set
     pcm, host, mute, v1 = [], [], [], []  # each sample Part's reasons for org.oscairn.sampler (none: covered), missing host targets, why muted
+    zencore_covs = []
     for r in reports:
         if r.error:
             errors.append({"source": r.source, "error": r.error})
+        if getattr(r, "zencore", None):
+            zencore_covs.append(r.zencore)
         for p in r.parts:
             parts[(p["engine"], p["target"] or "none")] += 1
             va_blocked.update({b["param"] for b in p.get("va_blocked", [])})
@@ -143,6 +150,7 @@ def summary(reports):
         "pcm": pcm_summary(pcm, host, mute) if pcm else None,
         "pcm_v1": pcm_v1_summary(v1) if v1 else None,
         "fm2_boxes": {k: sorted(c.items()) for k, c in fm2_boxes.items()} if any(fm2_boxes.values()) else None,
+        "zencore": _merge_zencore(zencore_covs) if zencore_covs else None,
     }
 
 
@@ -268,4 +276,12 @@ def summary_text(s, top=25):
             rows = s["fm2_boxes"][kind]
             lines.append(f"Oscairn FM boxes {kind.replace('_', ' ')}: {sum(n for _, n in rows)}; by destination number: "
                          + ", ".join(f"{d}: {n}" for d, n in rows))
+    if s.get("zencore"):
+        from .sources.roland import zencore as _zc
+        lines.append(_zc.format_coverage(s["zencore"]))
     return "\n".join(lines)
+
+
+def _merge_zencore(coverages):
+    from .sources.roland import zencore as _zc
+    return _zc.merge_coverage(coverages)
