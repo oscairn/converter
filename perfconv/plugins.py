@@ -14,6 +14,8 @@ PIANO_PLUGIN_ID = "org.oscairn.piano"
 PIANO_PLUGIN_FILE = "oscairn-piano.clap"
 EP_PLUGIN_ID = "org.oscairn.ep"
 EP_PLUGIN_FILE = "oscairn-ep.clap"
+CLASSICAL_ORGAN_PLUGIN_ID = "org.oscairn.classical-organ"
+CLASSICAL_ORGAN_PLUGIN_FILE = "oscairn-classical-organ.clap"
 
 DEFAULT_VERSION = "0.1.0"  # for an engine whose build is not here, or not loadable on this machine
 RELEASED = {
@@ -24,6 +26,7 @@ RELEASED = {
     organ.PLUGIN_ID: "0.2.6",  # engines whose current release is past DEFAULT_VERSION
     PIANO_PLUGIN_ID: "0.4.0",
     EP_PLUGIN_ID: "0.4.0",
+    CLASSICAL_ORGAN_PLUGIN_ID: "0.6.0",
     # the effect plugins as org.oscairn.effects 0.7.4 holds them
     effects.REVERB: "0.11.1",
     effects.EQ: "0.5.1",
@@ -44,6 +47,7 @@ SUPPORTED = {
     organ.PLUGIN_ID: "0.2",
     PIANO_PLUGIN_ID: "0.4",
     EP_PLUGIN_ID: "0.4",
+    CLASSICAL_ORGAN_PLUGIN_ID: "0.6",
     effects.EQ: "0.5",
     effects.DELAY: "0.6",
     effects.DYNAMICS: effects.DYNAMICS_SERIES,
@@ -61,6 +65,7 @@ PLUGIN_FILES = {
     organ.PLUGIN_ID: organ.PLUGIN_FILE,
     PIANO_PLUGIN_ID: PIANO_PLUGIN_FILE,
     EP_PLUGIN_ID: EP_PLUGIN_FILE,
+    CLASSICAL_ORGAN_PLUGIN_ID: CLASSICAL_ORGAN_PLUGIN_FILE,
     effects.EQ: effects.PLUGIN_FILE,
     effects.DELAY: effects.PLUGIN_FILE,
     effects.DYNAMICS: effects.PLUGIN_FILE,
@@ -77,6 +82,7 @@ ENGINE_NAMES = {
     organ.PLUGIN_ID: "Oscairn Organ",
     PIANO_PLUGIN_ID: "Oscairn Piano",
     EP_PLUGIN_ID: "Oscairn EP",
+    CLASSICAL_ORGAN_PLUGIN_ID: "Oscairn Classical Organ",
 }
 
 

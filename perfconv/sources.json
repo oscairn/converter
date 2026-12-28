@@ -406,6 +406,38 @@
       ],
       "not_carried": "Mic placement coordinates, custom per-note Scala/KBM tuning tables, and multi-effect chains beyond Reverb",
       "tests": ["tests/test_pianoteq_fxp.py"]
+    },
+    {
+      "id": "grandorgue",
+      "aliases": ["grandorgue-odf"],
+      "maker": "GrandOrgue",
+      "instrument": "GrandOrgue Pipe Organ Sample Sets (.organ ODF)",
+      "status": "experimental",
+      "command": "perfconv convert --from grandorgue",
+      "summary": "GrandOrgue pipe organ sample sets (.organ ODF) to Oscairn Classical Organ",
+      "formats": [
+        {"extension": ".organ", "container": "GrandOrgue ODF INI + WAV", "description": "Organ Definition File (manuals, stops, ranks, couplers, windchests, enclosures, tremulants, generals) and pipe WAV recordings"}
+      ],
+      "contains": [
+        "Manuals & Pedalboard (Manual000..ManualNNN -> Divisions)",
+        "Stops & Standalone/Inline Ranks (HarmonicNumber footage, PitchTuning, Gain/AmplitudeLevel, REF:MMM:SSS:PPP borrowed pipes)",
+        "Pipe WAV Recordings (smpl sustain loops, cue release markers, multi-attack MaxTimeSinceLastRelease, multi-release MaxKeyPressTime)",
+        "Couplers (intermanual, octave, sub-octave, UnisonOff)",
+        "Windchest Groups, Swell Enclosures (AmpMinimumLevel) & Tremulants (Period, AmpModDepth)",
+        "General Combinations (General001..General010)"
+      ],
+      "converts_to": {
+        "plugins": [
+          {"id": "org.oscairn.classical-organ", "name": "Oscairn Classical Organ", "role": "Sampled or modeled pipe organ (0.6.0 schema with generals and bassCouplerMode)"}
+        ],
+        "models": ["org.oscairn.classical-organ.model"],
+        "artifacts": [".olib", ".oscairn", ".osound", ".oorgan-model", ".osp"]
+      },
+      "targets": [
+        {"source_engine": "GrandOrgue ODF", "oscairn_engine": "Oscairn Classical Organ", "plugin_id": "org.oscairn.classical-organ"}
+      ],
+      "not_carried": "Console panels, logic switches, divisional pistons, generals beyond 10, recursive coupler chaining, and wave tremulant recordings (approximated as wind tremulants)",
+      "tests": ["tests/test_grandorgue.py"]
     }
   ]
 }
