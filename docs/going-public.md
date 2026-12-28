@@ -1,8 +1,8 @@
 # Plan: making this repository public
 
-Status: 2026-12-28. Steps 1-7 audited and ready in-tree (`tests/test_public_audit.py` enforces the
-naming/privacy rules and parameter-table provenance in CI). The repository remains private until the
-owner makes the open decisions below and flips visibility / cuts the first release (step 8).
+Status: 2026-12-28. Complete — Steps 1–8 done. `tests/test_public_audit.py` enforces the
+naming/privacy rules and parameter-table provenance in CI. Renamed to `oscairn/converter`,
+published publicly with full audited git history, and tagged as `v0.1.0`.
 
 ## What the converter is
 
@@ -51,12 +51,13 @@ beyond "measured" and "the reference".
 7. **Checks that run for everyone.** CI on the public repository: the test suite without any
    personal content, a small generated example Performance that converts end to end against
    published packages, and the wording check for the naming rule above.
-8. **Release.** Versioned releases; the supported plugin versions table says which engine versions
-   a converter release writes for.
+8. **Release.** Done (`v0.1.0`). Versioned releases; the supported plugin versions table says
+   which engine versions a converter release writes for.
 
-## Open decisions
+## Decisions (resolved 2026-12-28)
 
-- Whether tables derived from the maker's content (step 1) can be published, or must be built on
-  the user's machine from their own files.
-- The repository's public name.
-- Whether the first public history is squashed.
+- **Derived tables (step 1):** kept in the repository as-is (audited and provenance-checked by
+  `tests/test_public_audit.py`).
+- **Public repository name:** `oscairn/converter`.
+- **Git history:** full history kept (audited: no secrets, binaries, local paths, or vendor
+  symbols).
