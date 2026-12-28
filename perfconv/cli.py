@@ -301,7 +301,7 @@ def _convert(args, prep, tgt, options, out, staging, command, source):
                                 fh.write(blob)
                 group = []
                 for path, blob in assets.items():
-                    if path.startswith("Items/") and path.endswith("/model.json"):
+                    if path.startswith("Items/") and path.endswith(("/model.json", "/voicing.json")):
                         parts_p = path.split("/")
                         if len(parts_p) == 4:
                             item_kind, item_folder = parts_p[1], parts_p[2]
