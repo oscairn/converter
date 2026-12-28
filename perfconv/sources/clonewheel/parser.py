@@ -7,10 +7,15 @@ Supported input formats:
 - Standard Clonewheel MIDI SysEx dumps (``.syx``, open ``F0 7D`` tonewheel parameter dumps)
 """
 from dataclasses import dataclass, field
+import ast
 import json
 import os
 import re
-import tomllib
+
+try:
+    import tomllib
+except ModuleNotFoundError:  # Python 3.10 fallback
+    tomllib = None
 
 from . import models
 
@@ -491,12 +496,94 @@ def parse_json(data: bytes, source_name: str = "") -> ClonewheelBank:
     return _parse_structured_doc(doc, "json", source_name=source_name)
 
 
-def parse_toml(data: bytes, source_name: str = "") -> ClonewheelBank:
-    """Parse an Open Clonewheel TOML file using stdlib ``tomllib``."""
+def _parse_toml_value(raw: str):
+    """Minimal TOML scalar/array/inline-table value parser for Python 3.10 fallback."""
+    s = raw.strip()
+    if s in ("true", "false"):
+        return s == "true"
+    if s.startswith("{") and s.endswith("}"):
+        inner = s[1:-1].strip()
+        out = {}
+        if not inner:
+            return out
+        for part in inner.split(","):
+            if "=" not in part:
+                raise ClonewheelFormatError(f"invalid inline table entry {part!r}")
+            k, v = part.split("=", 1)
+            out[k.strip().strip('"').strip("'")] = _parse_toml_value(v)
+        return out
+    if s.startswith("[") and s.endswith("]"):
+        inner = s[1:-1].strip()
+        if not inner:
+            return []
+        return [_parse_toml_value(item) for item in inner.split(",") if item.strip()]
+    if (s.startswith('"') and s.endswith('"')) or (s.startswith("'") and s.endswith("'")):
+        return ast.literal_eval(s)
     try:
-        doc = tomllib.loads(_decode_text(data))
-    except tomllib.TOMLDecodeError as exc:
-        raise ClonewheelFormatError(f"invalid TOML: {exc}") from exc
+        return int(s.replace("_", ""))
+    except ValueError:
+        pass
+    try:
+        return float(s.replace("_", ""))
+    except ValueError as exc:
+        raise ClonewheelFormatError(f"invalid TOML value {raw!r}") from exc
+
+
+def _parse_toml_fallback(text: str) -> dict:
+    """Zero-dependency TOML subset parser used when stdlib ``tomllib`` is unavailable (Python 3.10)."""
+    root: dict = {}
+    current = root
+    for lineno, raw_line in enumerate(text.splitlines(), 1):
+        # Strip # comments outside quotes
+        in_str = None
+        buf = []
+        for ch in raw_line:
+            if ch in ('"', "'") and (not buf or buf[-1] != "\\"):
+                if in_str is None:
+                    in_str = ch
+                elif in_str == ch:
+                    in_str = None
+            elif ch == "#" and in_str is None:
+                break
+            buf.append(ch)
+        line = "".join(buf).strip()
+        if not line:
+            continue
+        if line.startswith("[[") and line.endswith("]]"):
+            path = [p.strip() for p in line[2:-2].split(".")]
+            target = root
+            for key in path[:-1]:
+                target = target.setdefault(key, {})
+            arr = target.setdefault(path[-1], [])
+            if not isinstance(arr, list):
+                raise ClonewheelFormatError(f"TOML line {lineno}: {path[-1]!r} is not an array of tables")
+            entry: dict = {}
+            arr.append(entry)
+            current = entry
+        elif line.startswith("[") and line.endswith("]"):
+            path = [p.strip() for p in line[1:-1].split(".")]
+            target = root
+            for key in path:
+                target = target.setdefault(key, {})
+            current = target
+        elif "=" in line:
+            key, val = line.split("=", 1)
+            current[key.strip().strip('"').strip("'")] = _parse_toml_value(val)
+        else:
+            raise ClonewheelFormatError(f"TOML line {lineno}: unexpected syntax {line!r}")
+    return root
+
+
+def parse_toml(data: bytes, source_name: str = "") -> ClonewheelBank:
+    """Parse an Open Clonewheel TOML file using stdlib ``tomllib`` (or Python 3.10 fallback)."""
+    text = _decode_text(data)
+    if tomllib is not None:
+        try:
+            doc = tomllib.loads(text)
+        except tomllib.TOMLDecodeError as exc:
+            raise ClonewheelFormatError(f"invalid TOML: {exc}") from exc
+    else:
+        doc = _parse_toml_fallback(text)
     return _parse_structured_doc(doc, "toml", source_name=source_name)
 
 

@@ -281,6 +281,11 @@ rotary_enabled = false
         self.assertEqual(vals[cw_convert.PARAM_COMBO_VOICING], 0)
         self.assertEqual(vals[cw_convert.PARAM_VIBRATO], 7)  # Pitch
         self.assertEqual(vals[cw_convert.PARAM_ROTARY_BYPASS], 0)
+        # Also exercise the Python 3.10 zero-dependency TOML fallback directly
+        fallback_doc = parser._parse_toml_fallback(toml_text)
+        self.assertEqual(fallback_doc["model"], "vox-continental")
+        self.assertEqual(fallback_doc["patch"]["drawbars"], [8, 0, 8, 6, 0, 4, 0, 0, 0])
+        self.assertFalse(fallback_doc["patch"]["rotary_enabled"])
 
     def test_syx_round_trip_and_bad_message_warning(self):
         p1 = parser.ClonewheelPatch(
