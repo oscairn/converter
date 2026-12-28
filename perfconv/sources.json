@@ -438,6 +438,42 @@
       ],
       "not_carried": "Console panels, logic switches, divisional pistons, generals beyond 10, recursive coupler chaining, and wave tremulant recordings (approximated as wind tremulants)",
       "tests": ["tests/test_grandorgue.py"]
+    },
+    {
+      "id": "clonewheel",
+      "aliases": ["clonewheel-organ", "setbfree"],
+      "maker": "Multi-Maker",
+      "instrument": "Clonewheel & Tonewheel Organs (Hammond, Nord, Roland, Korg, Crumar, setBfree, Vox, Farfisa)",
+      "status": "experimental",
+      "command": "perfconv convert --from clonewheel",
+      "summary": "Multi-maker clonewheel organ configs, banks & SysEx (.cfg, .pgm, .json, .toml, .syx) to Oscairn Organ 0.3.0",
+      "formats": [
+        {"extension": ".cfg", "container": "setBfree INI config", "description": "Tonewheel generator, crosstalk, key click, overdrive, and Leslie rotary configuration"},
+        {"extension": ".pgm", "container": "setBfree program bank", "description": "Multi-preset drawbar, percussion, vibrato/chorus, overdrive, and rotary speed program bank"},
+        {"extension": ".json", "container": "Open Clonewheel JSON", "description": "Structured multi-maker clonewheel voicing tables (91-wheel levels/leakage, 61-key taper, wave cycles, drawbar law, key click, tube amp, Leslie rotary) and presets"},
+        {"extension": ".toml", "container": "Open Clonewheel TOML", "description": "TOML multi-maker clonewheel voicing and preset bank definition"},
+        {"extension": ".syx", "container": "MIDI SysEx", "description": "Open clonewheel tonewheel registration and parameter SysEx dumps (F0 7D)"}
+      ],
+      "contains": [
+        "Multi-Maker Clonewheel Voicing Profiles (Hammond B-3/C-3/A-100/XK-SK, Nord C2D/Organ 3, Roland VTW, Korg CX-3/Mellow, Crumar Mojo, setBfree, Vox Continental, Farfisa Compact)",
+        "91-Wheel Levels & Leakage, 61-Key Taper, Custom Single-Cycle Waveforms & 9-Step Drawbar Laws",
+        "Key Click Contact Bounce & Transformer Resonance (key_click_model)",
+        "AO-28 / 6550 Tube Amp Overdrive, Sag & 9-Point Transfer Curve (amp)",
+        "Leslie 122 / 147 Rotary Speaker Crossover, Speeds, Ramps, Polar Pattern & Dual-Mic Cabinet (rotary)",
+        "9 Drawbars, Percussion (2nd/3rd, Fast/Slow, Soft/Normal, Single/Multi, 1' Cancel, Drop), Vibrato/Chorus (V1-V3, C1-C3, Pitch), Overdrive & Rotary Speed"
+      ],
+      "converts_to": {
+        "plugins": [
+          {"id": "org.oscairn.organ", "name": "Oscairn Organ", "role": "Tonewheel & transistor combo organ (0.3.0 schema, ORG1 v10 28-parameter state)"}
+        ],
+        "models": ["org.oscairn.organ.voicing"],
+        "artifacts": [".olib", ".oscairn", ".osound", ".ovoicing"]
+      },
+      "targets": [
+        {"source_engine": "Multi-Maker Clonewheel / setBfree", "oscairn_engine": "Oscairn Organ", "plugin_id": "org.oscairn.organ"}
+      ],
+      "not_carried": "Lower-manual and pedalboard drawbars in multi-manual .pgm banks, unrecognized setBfree .cfg keys, and non-matching SysEx manufacturer messages",
+      "tests": ["tests/test_clonewheel.py"]
     }
   ]
 }
