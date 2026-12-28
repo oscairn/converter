@@ -614,6 +614,40 @@
       ],
       "not_carried": "Unrecognized firmware SHA-256 hashes (refused by default; --allow-unverified is for explicit synthetic/local testing only), non-organ instrument voices, and unrecognized firmware container sections",
       "tests": ["tests/test_hammond.py"]
+    },
+    {
+      "id": "sample-lib",
+      "aliases": ["sfz-sampler", "sf2-sampler", "dspreset-sampler"],
+      "maker": "Generic",
+      "instrument": "General Sample Libraries (SFZ, SoundFont 2, DecentSampler)",
+      "status": "experimental",
+      "command": "perfconv convert --from sample-lib",
+      "summary": "General-purpose SFZ, SoundFont 2 & DecentSampler libraries (.sfz, .sf2, .dspreset) to Oscairn Sampler",
+      "formats": [
+        {"extension": ".sfz", "container": "SFZ text + WAV/FLAC", "description": "SFZ general-purpose multisample or drum kit definition"},
+        {"extension": ".sf2", "container": "RIFF sfbk", "description": "SoundFont 2 bank with embedded 16-bit mono/stereo PCM samples"},
+        {"extension": ".dspreset", "container": "DecentSampler XML + WAV/FLAC", "description": "DecentSampler general-purpose multisample or drum preset"}
+      ],
+      "contains": [
+        "Key & Velocity Multisample Zones (strings, brass, drums, synths, pads, guitars, percussion)",
+        "Root Keys, Coarse/Fine Tuning, Volume & Pan",
+        "Sample Start/End & Sustain Loop Points (loop_mode/loop_start/loop_end or WAV smpl fallback)",
+        "One-Shot Drum Playback (receive_note_off) & Mute/Choke Groups (alternate_group)",
+        "Filter Type, Cutoff & Resonance (LP/HP/BP/PKG)",
+        "Amp & Filter Envelopes (AEG/FEG attack, decay, sustain, release, filter EG depth)"
+      ],
+      "converts_to": {
+        "plugins": [
+          {"id": "org.oscairn.sampler", "name": "Oscairn Sampler", "role": "General-purpose multisample & drum instruments (0.15.1)"}
+        ],
+        "models": [],
+        "artifacts": [".olib", ".oscairn", ".osound", ".owf", ".osp"]
+      },
+      "targets": [
+        {"source_engine": "SFZ / SoundFont 2 / DecentSampler", "oscairn_engine": "Oscairn Sampler", "plugin_id": "org.oscairn.sampler"}
+      ],
+      "not_carried": "Release-triggered regions, round-robin sequences beyond the primary layer, SF2 ROM samples, DecentSampler UI/MIDI/modulators/non-filter effects, elements beyond 73, and sample paths escaping the instrument/--samples folder",
+      "tests": ["tests/test_sampler_open.py"]
     }
   ]
 }
