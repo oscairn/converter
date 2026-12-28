@@ -16,7 +16,7 @@ from dataclasses import dataclass
 import os
 import struct
 
-from . import keys, svz, vtw, zencore
+from . import drums, keys, sn_acoustic, svz, vtw, zencore
 
 
 class SvdFormatError(svz.SvzFormatError):
@@ -149,6 +149,8 @@ def parse_svd(data: bytes, source_name: str = "") -> zencore.SvzBank:
     format_version = container.format_version
 
     tones: list[zencore.ZenCoreTone] = []
+    drum_kits: list[drums.DrumKit] = []
+    sn_acoustic_tones: list[sn_acoustic.SuperNaturalAcousticTone] = []
     vtw_tones: list[vtw.VtwTone] = []
     piano_tones: list[keys.PianoTone] = []
     ep_tones: list[keys.EpTone] = []
@@ -166,6 +168,10 @@ def parse_svd(data: bytes, source_name: str = "") -> zencore.SvzBank:
             tones.append(zencore.parse_zcor(
                 ch.data, default_name=default_name, default_category=default_category, format_version=format_version,
             ))
+        elif ch.fourcc in ("DKIT", "DRUM"):
+            drum_kits.append(drums.parse_dkit(ch.data, default_name=default_name))
+        elif ch.fourcc in ("SNAC", "SNA "):
+            sn_acoustic_tones.append(sn_acoustic.parse_snac(ch.data, default_name=default_name))
         elif ch.fourcc in ("VTW ", "VTWa"):
             vtw_tones.append(vtw.parse_vtw(ch.data, default_name=default_name))
         elif ch.fourcc in ("VPN ", "VPNa"):
@@ -191,6 +197,8 @@ def parse_svd(data: bytes, source_name: str = "") -> zencore.SvzBank:
         container_kind="SVD",
         hardware_model=container.hardware_model,
         tones=tones,
+        drum_kits=drum_kits,
+        sn_acoustic_tones=sn_acoustic_tones,
         vtw_tones=vtw_tones,
         piano_tones=piano_tones,
         ep_tones=ep_tones,

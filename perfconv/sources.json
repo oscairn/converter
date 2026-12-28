@@ -328,22 +328,24 @@
       "command": "perfconv convert --from roland-zenology",
       "summary": "Roland ZEN-Core / ZENOLOGY / FANTOM tones and scenes (.svz, .SVD)",
       "formats": [
-        {"extension": ".svz", "container": "SVZa chunked sound bank", "description": "ZEN-Core 4-partial tones (ZCOR), ABM/ACB Model Expansions (MDLa), 16-part scenes (SCEN), and embedded waves (WAVE)"},
-        {"extension": ".SVD", "container": "FANTOM / FANTOM-0 Scene & User Backup", "description": "Mixed-engine Scenes (SCEN) with ZEN-Core (ZCOR), VTW Organ (VTW), V-Piano (VPN), SuperNATURAL Piano (SNAP), SuperNATURAL EP (SNEP), and ABM/ACB (MDLa)"}
+        {"extension": ".svz", "container": "SVZa chunked sound bank", "description": "ZEN-Core 4-partial tones (ZCOR), Drum Kits (DKIT/DRUM), SuperNATURAL Acoustic (SNAC/SNA), ABM/ACB Model Expansions (MDLa), 16-part scenes (SCEN), and embedded waves (WAVE)"},
+        {"extension": ".SVD", "container": "FANTOM / FANTOM-0 Scene & User Backup", "description": "Mixed-engine Scenes (SCEN) with ZEN-Core (ZCOR), Drum Kits (DKIT/DRUM), SuperNATURAL Acoustic (SNAC), VTW Organ (VTW), V-Piano (VPN), SuperNATURAL Piano (SNAP), SuperNATURAL EP (SNEP), and ABM/ACB (MDLa)"}
       ],
       "contains": [
-        "ZEN-Core 4-Partial Tones (ZCOR: PCM, VA, SuperSAW, Noise, Structures, TVF, LFO2, Step LFO, Matrix Control 1–4)",
+        "ZEN-Core 4-Partial Tones (ZCOR: PCM, VA, SuperSAW, Noise, Structures, TVF, TVA Bias, LFO2, Step LFO, Matrix Control 1–4)",
+        "ZEN-Core Drum Kits (DKIT/DRUM: up to 73 active drum keys, 4 velocity layers per key, mute groups, one-shot/gated, TVF/TVA, per-key EQ)",
+        "SuperNATURAL Acoustic Tones (SNAC/SNA: Strings, Brass, Woodwind, Guitar, Bass, Plucked, Mallet, Choir, Percussion, Piano, EP, Organ, Synth)",
         "ABM / ACB Model Expansions (MDLa: JUNO-106, JUPITER-8, JX-8P, SH-101)",
         "VTW Virtual Tone Wheel Organs (VTW)",
         "V-Piano (VPN) & SuperNATURAL Acoustic Pianos (SNAP)",
         "SuperNATURAL Electric Pianos (SNEP)",
         "16-Part Mixed-Engine Scenes (SCEN)",
-        "55+ Roland MFX & Scene Effects",
+        "65+ Roland MFX & Scene Effects",
         "Embedded Multisamples / Waveforms (WAVE)"
       ],
       "converts_to": {
         "plugins": [
-          {"id": "org.oscairn.sampler", "name": "Oscairn Sampler", "role": "ZEN-Core 4-partial Tones"},
+          {"id": "org.oscairn.sampler", "name": "Oscairn Sampler", "role": "ZEN-Core 4-partial Tones, Drum Kits & Orchestral SuperNATURAL Acoustic Tones"},
           {"id": "org.oscairn.va", "name": "Oscairn VA", "role": "ABM / ACB Model Expansions (JUNO-106, JUPITER-8, JX-8P, SH-101)"},
           {"id": "org.oscairn.organ", "name": "Oscairn Organ", "role": "VTW Virtual Tone Wheel Organs"},
           {"id": "org.oscairn.piano", "name": "Oscairn Piano", "role": "V-Piano & SuperNATURAL Acoustic Pianos"},
@@ -365,7 +367,8 @@
         "artifacts": [".olib", ".oscairn", ".osound", ".owf", ".osp"]
       },
       "targets": [
-        {"source_engine": "ZEN-Core", "oscairn_engine": "Oscairn Sampler", "plugin_id": "org.oscairn.sampler"},
+        {"source_engine": "ZEN-Core / Drum Kits", "oscairn_engine": "Oscairn Sampler", "plugin_id": "org.oscairn.sampler"},
+        {"source_engine": "SuperNATURAL Acoustic", "oscairn_engine": "Oscairn Sampler / Piano / EP / Organ / VA", "plugin_id": "org.oscairn.sampler"},
         {"source_engine": "ABM / ACB Model Expansion (JUNO-106, JUPITER-8, JX-8P, SH-101)", "oscairn_engine": "Oscairn VA", "plugin_id": "org.oscairn.va"},
         {"source_engine": "VTW Organ", "oscairn_engine": "Oscairn Organ", "plugin_id": "org.oscairn.organ"},
         {"source_engine": "V-Piano / SuperNATURAL Piano", "oscairn_engine": "Oscairn Piano", "plugin_id": "org.oscairn.piano"},
@@ -373,7 +376,7 @@
         {"source_engine": "MFX / VK Rotary / Juno-106 & CE-1 BBD Chorus / Scene Effects", "oscairn_engine": "Oscairn Effects / Rotary", "plugin_id": "org.oscairn.effects"}
       ],
       "not_carried": "Non-analog MDLa Model Expansions (JD-800, n/zyme, Vocal Designer) are detected and deferred; unresolved ROM wave IDs require --waves",
-      "tests": ["tests/test_roland_svz.py", "tests/test_roland_convert.py", "tests/test_roland_svd.py", "tests/test_roland_vtw_sn.py", "tests/test_roland_abm.py"]
+      "tests": ["tests/test_roland_svz.py", "tests/test_roland_convert.py", "tests/test_roland_svd.py", "tests/test_roland_vtw_sn.py", "tests/test_roland_abm.py", "tests/test_roland_calibration_drums_snac.py"]
     },
     {
       "id": "pianoteq-fxp",
