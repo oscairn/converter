@@ -89,4 +89,4 @@ def listing():
     return "\n".join(rows[k] for k in sorted(rows))
 
 
-from . import clonewheel, exs24, grandorgue, hammond, hauptwerk, piano, roland, stagekeys, yamaha  # noqa: E402,F401  (registers the built-in sources)
+from . import clonewheel, exs24, grandorgue, hammond, hauptwerk, piano, roland, sampler_open, stagekeys, yamaha  # noqa: E402,F401  (registers the built-in sources)
