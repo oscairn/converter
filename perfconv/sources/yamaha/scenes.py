@@ -4,7 +4,7 @@ A scene stores what its memorize switches name. Each becomes an Oscairn scene wh
 the kinds converted:
 
 * Mixing: each Part's level, pan and mute (scope `mix` and `mutes`), its level from the scene's
-  Part Volume, Dry Level and Pan by the same laws as the Part's own (perfconv/levels.py), with the
+  Part Volume, Dry Level and Pan by the same laws as the Part's own (perfconv/sources/yamaha/levels.py), with the
   Part's controller boxes at rest; its sends into built buses; the Reverb and Variation Return as their buses' levels; and a
   Part's cutoff, resonance and filter envelope depth offsets (Oscairn Sampler, FM and VA), which the reference recalls with the mix.
 * AEG: such a Part's attack, decay, sustain and release offsets.
@@ -12,7 +12,7 @@ the kinds converted:
   parameters, and the scene's Arpeggio Master Switch as the value of the Performance's arpeggio switch control.
 * Arp/MS FX: the arpeggiator's Swing, Unit Multiply, Gate Rate and Velocity Rate, the Part's and
   the Performance's scene values summed as the Part's own are.
-* Motion Sequence: the value of the Performance's switch for every lane, and the scene's sequence as the lanes' parameters (perfconv/motion.py).
+* Motion Sequence: the value of the Performance's switch for every lane, and the scene's sequence as the lanes' parameters (perfconv/sources/yamaha/motion.py).
   The Arp/MS FX memory moves the lanes' amplitude, smoothing and unit multiply too.
 * Super Knob: the Super Knob control's value.
 * Super Knob links: the links that are off, on the Super Knob's targets (controls.common); here only the scope `mappings`.
@@ -48,8 +48,8 @@ COMMON_KEYS = {"arp": ("Scene Arpeggio Select",), "sk": ("Scene Super Knob Value
 
 def convert(sec, c, master, parts, buses, on_bus, super_knob, arp_control=None, docs=None, lanes=(), motion_control=None):
     """`parts`: per Part {"id", "sec", "scenes" (its 8 raw scene blocks), "offset" (its controller boxes' Part Volume offset at rest), "arp" (the arpeggiator's node key
-    or None), "arp_switch", "inputs" (its note wires from the input), "own" (its offsets outside scenes: Part offset key -> value), "sampler"
-    (its node key and its sound's Part values, when it plays on the sample engine, else None), "shares" ({bus kind: what multiplies its send})}. `buses`: {"reverb"/"variation": bus part ID}
+    or None), "arp_switch", "inputs" (its note wires from the input), "own" (its offsets outside scenes: Part offset key -> value), "scene_offsets"
+    (its (node key, offset_map, sound dict) when the engine exposes scene offset parameters, else None), "shares" ({bus kind: what multiplies its send})}. `buses`: {"reverb"/"variation": bus part ID}
     for built buses. `on_bus`: {the same: the bus' own gain in its level (effects.bus_gain)}.
     `super_knob`: the Super Knob control's ID or None. `arp_control`: the ID of the Performance's arpeggio switch control or None. `master`: the Performance's (level, pan).
     `docs`: the Performance's parts by ID, for the buses' own pan, mute and sends. `lanes`: the motion sequence

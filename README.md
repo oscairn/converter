@@ -14,10 +14,10 @@ converted, what was approximated, and what was lost.
 
 This repository holds the converter only. It contains no instrument data: it reads your own
 installed files when it runs, and its tests build their own synthetic files from the format
-description in `perfconv/pfm.py` and `perfconv/layout.json`. Converted output is written where
+description in `perfconv/sources/yamaha/pfm.py` and `perfconv/sources/yamaha/layout.json`. Converted output is written where
 you ask and never belongs in this repository.
 
-The defaults in `perfconv/layout.json` are the printed defaults of the MIDI Data Table in the
+The defaults in `perfconv/sources/yamaha/layout.json` are the printed defaults of the MIDI Data Table in the
 MONTAGE M Data List. Where it prints one per element, oscillator or filter, the layout holds a
 list, one per instance (the last for the rest); where the default depends on a type, it is the
 one for that type's own default (EQ 1 Frequency: 2-band's). Only where nothing is printed
@@ -94,7 +94,7 @@ Piano models the open strings, soundboard and dampers around them.
 - Oscairn Piano holds at most 128 MiB of decoded samples, so a larger piano is refused: thin out its velocity layers first.
 
 `python3 -m perfconv liveset path/to/010000-LiveSet.lst` prints a Live Set (pages, slots, the performance
-each slot points at) as JSON; see `perfconv/liveset.py` for the file layout.
+each slot points at) as JSON; see `perfconv/sources/yamaha/liveset.py` for the file layout.
 
 `factory` (or `preset`) and `user` are the folders where the instrument's macOS plugin keeps its factory and
 user performances; any `.pfm` files or folders of them work too. Options:
