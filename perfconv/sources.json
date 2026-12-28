@@ -583,6 +583,37 @@
       ],
       "not_carried": "Release-triggered groups, EXS24 modulation matrix slots, round-robin group select chains, and sample paths outside the instrument/--samples folder",
       "tests": ["tests/test_exs24.py"]
+    },
+    {
+      "id": "hammond-firmware",
+      "aliases": ["hammond"],
+      "maker": "Hammond",
+      "instrument": "XK-4 / XK-7 / SK (import from your own firmware)",
+      "status": "experimental",
+      "command": "perfconv convert --from hammond-firmware",
+      "summary": "Hammond XK-4 / XK-7 / SK personal voicing importer (import from your own firmware) to Oscairn Organ 0.3.0",
+      "formats": [
+        {"extension": ".bin/.upd/.fw/.rom/.sys/.zip", "container": "Hammond Firmware Update (local personal copy)", "description": "User-supplied Hammond XK-4 / XK-7 / SK firmware update file verified by SHA-256; never distributed"}
+      ],
+      "contains": [
+        "Import from your own firmware (personal local use only; neither firmware nor built package is distributed)",
+        "SHA-256 Verified Firmware Container & Extensible Layout Descriptors (XK-4, XK-7, SK PRO, SKX PRO)",
+        "91-Wheel Tonewheel Levels & Leakage Tables, 61-Key Per-Note Taper & Single-Cycle Waveforms",
+        "Key-Click Model Parameters or 16-Bit PCM Key-Click Impulses, 9-Step Drawbar Law & Transistor-Organ Combo Models",
+        "Tube Amp Overdrive, Leslie Rotary Parameters & Registration Presets"
+      ],
+      "converts_to": {
+        "plugins": [
+          {"id": "org.oscairn.organ", "name": "Oscairn Organ", "role": "Personal tonewheel & transistor combo organ voicing (0.3.0 schema, ORG1 v10 28-parameter state)"}
+        ],
+        "models": ["org.oscairn.organ.voicing"],
+        "artifacts": [".olib", ".oscairn", ".osound", ".ovoicing"]
+      },
+      "targets": [
+        {"source_engine": "Hammond XK-4 / XK-7 / SK (import from your own firmware)", "oscairn_engine": "Oscairn Organ", "plugin_id": "org.oscairn.organ"}
+      ],
+      "not_carried": "Unrecognized firmware SHA-256 hashes (refused by default; --allow-unverified is for explicit synthetic/local testing only), non-organ instrument voices, and unrecognized firmware container sections",
+      "tests": ["tests/test_hammond.py"]
     }
   ]
 }
