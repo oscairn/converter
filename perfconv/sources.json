@@ -648,6 +648,40 @@
       ],
       "not_carried": "Release-triggered regions, round-robin sequences beyond the primary layer, SF2 ROM samples, DecentSampler UI/MIDI/modulators/non-filter effects, elements beyond 73, and sample paths escaping the instrument/--samples folder",
       "tests": ["tests/test_sampler_open.py"]
+    },
+    {
+      "id": "roland-analog-syx",
+      "aliases": ["juno106", "jx8p"],
+      "maker": "Roland",
+      "instrument": "JUNO-106 & JX-8P (Classic Analog SysEx)",
+      "status": "experimental",
+      "command": "perfconv convert --from roland-analog-syx",
+      "summary": "Classic Roland Analog SysEx (JUNO-106 & JX-8P .syx) to Oscairn VA 0.20.0",
+      "formats": [
+        {"extension": ".syx", "container": "MIDI SysEx (1984 JUNO-106)", "description": "Single patch or multi-patch bank (F0 41 30/31/32 <ch> [patch] <18 data bytes> F7)"},
+        {"extension": ".syx", "container": "MIDI SysEx (1985 JX-8P)", "description": "Single patch or multi-patch bank (F0 41 35/36 <ch> 21 20 01 [patch] <59 data bytes> F7)"}
+      ],
+      "contains": [
+        "JUNO-106 Patches (LFO rate/delay, DCO range 16'/8'/4', Saw/Pulse/Sub/Noise, PWM LFO/Manual, 4-step HPF, 24 dB VCF cutoff/resonance/ENV/LFO/key follow, VCA level/mode, ADSR, BBD Chorus I/II)",
+        "JX-8P Patches (10-char patch name, DCO 1/2 range/wave/tune/fine-tune/crossmod Sync/XMod/LFO/ENV, Mixer, 4-step HPF, 24 dB VCF, VCA level/mode/dynamics, LFO wave/delay/rate, dual ENV 1/2 ADSR, BBD Chorus I/II)"
+      ],
+      "converts_to": {
+        "plugins": [
+          {"id": "org.oscairn.va", "name": "Oscairn VA", "role": "JUNO-106 & JX-8P analog synthesis patches (0.20.0)"},
+          {"id": "org.oscairn.effects.chorus", "name": "Oscairn FX Chorus", "role": "BBD Chorus I/II when enabled"}
+        ],
+        "models": [
+          "org.oscairn.va.roland",
+          "org.oscairn.effects.roland"
+        ],
+        "artifacts": [".olib", ".oscairn", ".osound"]
+      },
+      "targets": [
+        {"source_engine": "JUNO-106 / JX-8P Analog SysEx", "oscairn_engine": "Oscairn VA", "plugin_id": "org.oscairn.va"},
+        {"source_engine": "BBD Chorus I / II", "oscairn_engine": "Oscairn FX Chorus", "plugin_id": "org.oscairn.effects.chorus"}
+      ],
+      "not_carried": "Standalone individual-parameter (IPR) SysEx messages, non-JUNO-106/JX-8P SysEx frames, JUNO-106 HPF step 0 bass boost (mapped to Thru), JX-8P DCO-2 mixer envelope modulation, and JX-8P envelope time key follow",
+      "tests": ["tests/test_roland_sysex.py"]
     }
   ]
 }
