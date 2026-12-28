@@ -1,4 +1,4 @@
-# performance-converter
+# oscairn/converter
 
 Converts synth performances, patches, scenes, and sampled instrument libraries into content for
 [Oscairn](https://github.com/oscairn/oscairn): library archives (`.olib`) holding Oscairn
