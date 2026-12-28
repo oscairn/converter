@@ -11,25 +11,27 @@ Roland ZEN-Core / ZENOLOGY / FANTOM tones and scenes (.svz, .SVD). Also `--from 
 
 | Extension | Container | Description |
 | --- | --- | --- |
-| `.svz` | SVZa chunked sound bank | ZEN-Core 4-partial tones (ZCOR), ABM/ACB Model Expansions (MDLa), 16-part scenes (SCEN), and embedded waves (WAVE) |
-| `.SVD` | FANTOM / FANTOM-0 Scene & User Backup | Mixed-engine Scenes (SCEN) with ZEN-Core (ZCOR), VTW Organ (VTW), V-Piano (VPN), SuperNATURAL Piano (SNAP), SuperNATURAL EP (SNEP), and ABM/ACB (MDLa) |
+| `.svz` | SVZa chunked sound bank | ZEN-Core 4-partial tones (ZCOR), Drum Kits (DKIT/DRUM), SuperNATURAL Acoustic (SNAC/SNA), ABM/ACB Model Expansions (MDLa), 16-part scenes (SCEN), and embedded waves (WAVE) |
+| `.SVD` | FANTOM / FANTOM-0 Scene & User Backup | Mixed-engine Scenes (SCEN) with ZEN-Core (ZCOR), Drum Kits (DKIT/DRUM), SuperNATURAL Acoustic (SNAC), VTW Organ (VTW), V-Piano (VPN), SuperNATURAL Piano (SNAP), SuperNATURAL EP (SNEP), and ABM/ACB (MDLa) |
 
 **What the input format contains:**
 
-- ZEN-Core 4-Partial Tones (ZCOR: PCM, VA, SuperSAW, Noise, Structures, TVF, LFO2, Step LFO, Matrix Control 1–4)
+- ZEN-Core 4-Partial Tones (ZCOR: PCM, VA, SuperSAW, Noise, Structures, TVF, TVA Bias, LFO2, Step LFO, Matrix Control 1–4)
+- ZEN-Core Drum Kits (DKIT/DRUM: up to 73 active drum keys, 4 velocity layers per key, mute groups, one-shot/gated, TVF/TVA, per-key EQ)
+- SuperNATURAL Acoustic Tones (SNAC/SNA: Strings, Brass, Woodwind, Guitar, Bass, Plucked, Mallet, Choir, Percussion, Piano, EP, Organ, Synth)
 - ABM / ACB Model Expansions (MDLa: JUNO-106, JUPITER-8, JX-8P, SH-101)
 - VTW Virtual Tone Wheel Organs (VTW)
 - V-Piano (VPN) & SuperNATURAL Acoustic Pianos (SNAP)
 - SuperNATURAL Electric Pianos (SNEP)
 - 16-Part Mixed-Engine Scenes (SCEN)
-- 55+ Roland MFX & Scene Effects
+- 65+ Roland MFX & Scene Effects
 - Embedded Multisamples / Waveforms (WAVE)
 
 ## Converts to
 
 | Oscairn Plugin | Plugin ID | Role |
 | --- | --- | --- |
-| Oscairn Sampler | `org.oscairn.sampler` | ZEN-Core 4-partial Tones |
+| Oscairn Sampler | `org.oscairn.sampler` | ZEN-Core 4-partial Tones, Drum Kits & Orchestral SuperNATURAL Acoustic Tones |
 | Oscairn VA | `org.oscairn.va` | ABM / ACB Model Expansions (JUNO-106, JUPITER-8, JX-8P, SH-101) |
 | Oscairn Organ | `org.oscairn.organ` | VTW Virtual Tone Wheel Organs |
 | Oscairn Piano | `org.oscairn.piano` | V-Piano & SuperNATURAL Acoustic Pianos |
@@ -57,7 +59,7 @@ Default: `.`.
 
 ## What it converts
 
-Parses .svz and FANTOM / FANTOM-0 .SVD containers (SVZa/SVDa/SVD backup headers, ZCOR 4-partial ZEN-Core Tones, VTW Virtual Tone Wheel Organs, VPN V-Piano & SNAP SuperNATURAL Acoustic Pianos, SNEP SuperNATURAL Electric Pianos, MDLa ABM/ACB Model Expansions, SCEN 16-part Scenes, and WAVE embedded multisamples). Converts ZEN-Core Tones to org.oscairn.sampler Sounds (OSMP v1), Matrix Control 1-4 to Sampler Controller Boxes, 55+ Roland MFX algorithms to org.oscairn.effects.* (with org.oscairn.effects.roland models for CE-1, Juno-106, SDD-320 Dimension D, SBF-325 Flanger, PH-1 Phaser, VK Rotary, RE-201 Space Echo, JC-120 Clean, Boss OD-1, and Boss DS-1), VTW Organ Tones to org.oscairn.organ (with org.oscairn.organ.roland-vtw voicing, tube overdrive, and VK Rotary), V-Piano / SuperNATURAL Acoustic Piano Tones to org.oscairn.piano (with lid, resonance, hammer, stretch tuning, and per-note voicing models), SuperNATURAL EP Tones to org.oscairn.ep (tine/reed/clavinet, bell, bark/pickup, tremolo, drive, cabinet, and per-note voicing models), MDLa ABM/ACB Model Expansions (JUNO-106, JUPITER-8, JX-8P, SH-101) to org.oscairn.va (referencing org.oscairn.va.roland models plus Juno-106/CE-1 BBD Chorus when enabled), and mixed-engine 16-part Scenes to multi-zone Oscairn Performances and Format 4 .olib archives. When targeting org.oscairn.sampler >= 0.15.0, VA (Saw/Square/PWM/Triangle/Sine), SuperSAW, and White/Pink Noise partials, paired-element Sync/PCM-Sync/Ring/XMOD/Booster structures, PKG/LPF2/LPF3 TVF modes, LFO2, and per-element 16-step LFOs emit natively with the org.oscairn.sampler.roland-zencore model; older Sampler builds fall back to single-cycle VA bridge waveforms.
+Parses .svz and FANTOM / FANTOM-0 .SVD containers (SVZa/SVDa/SVD backup headers, ZCOR 4-partial ZEN-Core Tones, DKIT/DRUM ZEN-Core Drum Kits, SNAC/SNA SuperNATURAL Acoustic Tones, VTW Virtual Tone Wheel Organs, VPN V-Piano & SNAP SuperNATURAL Acoustic Pianos, SNEP SuperNATURAL Electric Pianos, MDLa ABM/ACB Model Expansions, SCEN 16-part Scenes, and WAVE embedded multisamples). Converts ZEN-Core Tones & Drum Kits (up to 73 active drum keys with velocity-layered partials, mute groups, one-shot/gated note-off, TVF/TVA, and per-key EQ) to org.oscairn.sampler Sounds (OSMP v1) with hardware-calibrated filter, envelope, TVA bias, and LFO curves, Matrix Control 1-4 to Sampler Controller Boxes, 65+ Roland MFX algorithms to org.oscairn.effects.* (with org.oscairn.effects.roland models for CE-1, Juno-106, SDD-320 Dimension D, SBF-325 Flanger, PH-1 Phaser, VK Rotary, RE-201 Space Echo, JC-120 Clean, Boss OD-1, and Boss DS-1), SuperNATURAL Acoustic Tones across Strings/Brass/Woodwind/Guitar/Bass/Plucked/Mallet/Choir/Keyboard/Synth families to org.oscairn.sampler/piano/ep/organ/va, VTW Organ Tones to org.oscairn.organ (with org.oscairn.organ.roland-vtw voicing, tube overdrive, and VK Rotary), V-Piano / SuperNATURAL Acoustic Piano Tones to org.oscairn.piano (with lid, resonance, hammer, stretch tuning, and per-note voicing models), SuperNATURAL EP Tones to org.oscairn.ep (tine/reed/clavinet, bell, bark/pickup, tremolo, drive, cabinet, and per-note voicing models), MDLa ABM/ACB Model Expansions (JUNO-106, JUPITER-8, JX-8P, SH-101) to org.oscairn.va (referencing org.oscairn.va.roland models plus Juno-106/CE-1 BBD Chorus when enabled), and mixed-engine 16-part Scenes to multi-zone Oscairn Performances and Format 4 .olib archives. When targeting org.oscairn.sampler >= 0.15.0, VA (Saw/Square/PWM/Triangle/Sine), SuperSAW, and White/Pink Noise partials, paired-element Sync/PCM-Sync/Ring/XMOD/Booster structures, PKG/LPF2/LPF3 TVF modes, LFO2, and per-element 16-step LFOs emit natively with the org.oscairn.sampler.roland-zencore model; older Sampler builds fall back to single-cycle VA bridge waveforms.
 
 ## What it loses
 
@@ -111,6 +113,6 @@ The shared flags and the Oscairn target's (engines, plugins, packaging).
 
 ## Tests
 
-`tests/test_roland_svz.py`, `tests/test_roland_convert.py`, `tests/test_roland_svd.py`, `tests/test_roland_vtw_sn.py`, `tests/test_roland_abm.py`
+`tests/test_roland_svz.py`, `tests/test_roland_convert.py`, `tests/test_roland_svd.py`, `tests/test_roland_vtw_sn.py`, `tests/test_roland_abm.py`, `tests/test_roland_calibration_drums_snac.py`
 
 A flag a source does not accept is an error naming the source. Names this page can be run as: `--from roland-zenology`, `--from roland-fantom`.

@@ -34,7 +34,17 @@ import tempfile
 import wave
 
 from ... import oscairn, pcm, report
-from . import abm as roland_abm, keys as roland_keys, mfx as roland_mfx, svz, vtw as roland_vtw, zencore
+from . import (
+    abm as roland_abm,
+    calibration,
+    drums as roland_drums,
+    keys as roland_keys,
+    mfx as roland_mfx,
+    sn_acoustic as roland_sna,
+    svz,
+    vtw as roland_vtw,
+    zencore,
+)
 
 # Single-cycle VA bridge waveform parameters (256 frames at 44100 Hz -> 172.265625 Hz)
 _VA_SR = 44100
@@ -583,26 +593,26 @@ def convert_tone(tone: zencore.ZenCoreTone, embedded_by_id: dict[int, svz.WaveHe
             # Pitch EG
             "pitcheg_depth": _clamp(p.pitch.env_depth, -64, 63),
             "pitcheg_veldepth": _clamp(p.pitch.env_vel_sens, -64, 63),
-            "pitcheg_attack": _clamp(p.pitch.env_times[0], 0, 127),
-            "pitcheg_decay1": _clamp(p.pitch.env_times[1], 0, 127),
-            "pitcheg_decay2": _clamp(p.pitch.env_times[2], 0, 127),
-            "pitcheg_release": _clamp(p.pitch.env_times[3], 0, 127),
+            "pitcheg_attack": calibration.calibrate_env_time(p.pitch.env_times[0], native_1c=native_1c),
+            "pitcheg_decay1": calibration.calibrate_env_time(p.pitch.env_times[1], native_1c=native_1c),
+            "pitcheg_decay2": calibration.calibrate_env_time(p.pitch.env_times[2], native_1c=native_1c),
+            "pitcheg_release": calibration.calibrate_env_time(p.pitch.env_times[3], native_1c=native_1c),
             "pitcheg_hold_level": 128,
             "pitcheg_attack_level": _clamp(128 + p.pitch.env_levels[0] * 2, 0, 255),
             "pitcheg_decay1_level": _clamp(128 + p.pitch.env_levels[1] * 2, 0, 255),
             "pitcheg_decay2_level": _clamp(128 + p.pitch.env_levels[2] * 2, 0, 255),
             "pitcheg_release_level": _clamp(128 + p.pitch.env_levels[3] * 2, 0, 255),
-            # TVF & FEG
+            # TVF & FEG (calibrated to 48 kHz SVF bounds when targeting sampler < 0.15.0)
             "fil_type": fil_type,
-            "fil_cutoff": _clamp(p.tvf.cutoff, 0, 1023),
-            "fil_resonance": _clamp(round(p.tvf.resonance * 127 / 1023.0), 0, 127),
-            "fil_keyfollow": _clamp(round(64 + p.tvf.keyfollow * 63 / 100.0), 0, 127),
+            "fil_cutoff": calibration.calibrate_tvf_cutoff(p.tvf.cutoff, native_1c=native_1c),
+            "fil_resonance": calibration.calibrate_tvf_resonance(p.tvf.resonance, native_1c=native_1c),
+            "fil_keyfollow": calibration.calibrate_tvf_keyfollow(p.tvf.keyfollow),
             "fil_velsens": _clamp(p.tvf.vel_sens, -64, 63),
             "fileg_depth": _clamp(p.tvf.env_depth, -64, 63),
-            "fileg_attack": _clamp(p.tvf.env_times[0], 0, 127),
-            "fileg_decay1": _clamp(p.tvf.env_times[1], 0, 127),
-            "fileg_decay2": _clamp(p.tvf.env_times[2], 0, 127),
-            "fileg_release": _clamp(p.tvf.env_times[3], 0, 127),
+            "fileg_attack": calibration.calibrate_env_time(p.tvf.env_times[0], native_1c=native_1c),
+            "fileg_decay1": calibration.calibrate_env_time(p.tvf.env_times[1], native_1c=native_1c),
+            "fileg_decay2": calibration.calibrate_env_time(p.tvf.env_times[2], native_1c=native_1c),
+            "fileg_release": calibration.calibrate_env_time(p.tvf.env_times[3], native_1c=native_1c),
             "fileg_hold_level": 128,
             "fileg_attack_level": _clamp(128 + p.tvf.env_levels[0], 0, 255),
             "fileg_decay1_level": _clamp(128 + p.tvf.env_levels[1], 0, 255),
@@ -615,10 +625,10 @@ def convert_tone(tone: zencore.ZenCoreTone, embedded_by_id: dict[int, svz.WaveHe
             "pan_random": _clamp(p.tva.pan_random, 0, 127),
             "pan_alternate": _clamp(p.tva.pan_alternate, -64, 63),
             "pan_scaling": _clamp(p.tva.pan_keyfollow, -64, 63),
-            "ampeg_attack": _clamp(p.tva.env_times[0], 0, 127),
-            "ampeg_decay1": _clamp(p.tva.env_times[1], 0, 127),
-            "ampeg_decay2": _clamp(p.tva.env_times[2], 0, 127),
-            "ampeg_release": _clamp(p.tva.env_times[3], 0, 127),
+            "ampeg_attack": calibration.calibrate_env_time(p.tva.env_times[0], native_1c=native_1c),
+            "ampeg_decay1": calibration.calibrate_env_time(p.tva.env_times[1], native_1c=native_1c),
+            "ampeg_decay2": calibration.calibrate_env_time(p.tva.env_times[2], native_1c=native_1c),
+            "ampeg_release": calibration.calibrate_env_time(p.tva.env_times[3], native_1c=native_1c),
             "ampeg_attack_level": _clamp(p.tva.env_levels[0], 0, 127),
             "ampeg_decay1_level": _clamp(p.tva.env_levels[1], 0, 127),
             "ampeg_decay2_level": _clamp(p.tva.env_levels[2], 0, 127),
@@ -626,13 +636,19 @@ def convert_tone(tone: zencore.ZenCoreTone, embedded_by_id: dict[int, svz.WaveHe
             "eq_type": eq_type,
             # LFO1 -> Element LFO
             "elfo_wave": _LFO_WAVE_TO_ELFO.get(p.lfo1.waveform, 1),
-            "elfo_speed": _clamp(p.lfo1.rate // 2, 0, 63),
+            "elfo_speed": calibration.calibrate_lfo1_rate(p.lfo1.rate, native_1c=native_1c),
             "elfo_delay": _clamp(p.lfo1.delay_time, 0, 127),
             "elfo_fade": _clamp(p.lfo1.fade_time, 0, 127),
             "elfo_pitch_depth": _clamp(abs(p.lfo1.pitch_depth), 0, 127),
             "elfo_filter_depth": _clamp(abs(p.lfo1.tvf_depth), 0, 127),
             "elfo_amp_depth": _clamp(abs(p.lfo1.tva_depth), 0, 127),
         }
+
+        # TVA Level Bias -> Sampler 4-breakpoint amp_scaling_key/offset
+        if p.tva.bias_level:
+            el.update(calibration.tva_bias_to_amp_scaling(
+                p.tva.bias_point, p.tva.bias_direction, p.tva.bias_level
+            ))
 
         # Native Milestone 1C per-element VA / SuperSAW / Noise oscillator (>= 0.15.0)
         if native_1c:
@@ -938,13 +954,16 @@ def convert_bank(bank: zencore.SvzBank, path: str, plugins, packs: pcm.Packs | N
 def _convert_bank_inner(bank: zencore.SvzBank, path: str, plugins, store: WaveStore,
                         waves_dir: str | None, with_effects: bool, key_assign: str):
     supported_mdla = [me for me in bank.model_expansions if roland_abm.is_supported_model(me.model_id)]
-    total_non_zcor = len(bank.vtw_tones) + len(bank.piano_tones) + len(bank.ep_tones) + len(supported_mdla)
+    total_non_zcor = (
+        len(bank.drum_kits) + len(bank.sn_acoustic_tones)
+        + len(bank.vtw_tones) + len(bank.piano_tones) + len(bank.ep_tones) + len(supported_mdla)
+    )
     if bank.scenes:
         perf_name = bank.scenes[0].name
     elif len(bank.tones) == 1 and total_non_zcor == 0:
         perf_name = bank.tones[0].common.name
     elif len(bank.tones) == 0 and total_non_zcor == 1:
-        only = (bank.vtw_tones + bank.piano_tones + bank.ep_tones + supported_mdla)[0]
+        only = (bank.drum_kits + bank.sn_acoustic_tones + bank.vtw_tones + bank.piano_tones + bank.ep_tones + supported_mdla)[0]
         perf_name = only.name
     else:
         perf_name = os.path.splitext(os.path.basename(path))[0] or "Roland Bank"
@@ -975,6 +994,42 @@ def _convert_bank_inner(bank: zencore.SvzBank, path: str, plugins, store: WaveSt
                         assets[apath] = fh.read()
                 else:
                     assets[apath] = ablob
+
+    for dk in bank.drum_kits:
+        p_rep = rep.part(len(rep.parts), dk.name, "ZEN-Core Drum Kit")
+        res = roland_drums.convert_drum_kit(
+            dk, embedded_by_id, embedded_pcm, plugins, store, p_rep,
+            waves_dir=waves_dir, with_effects=with_effects, key_assign=key_assign,
+        )
+        converted_tones.append(res)
+        sdoc, sstates = _build_sound_item(res, path, len(sounds), plugins)
+        sounds.append((sdoc, sstates))
+        for apath, ablob in res["assets"]:
+            if apath not in assets:
+                if isinstance(ablob, str) and ablob.startswith(store._tmp.name):
+                    with open(ablob, "rb") as fh:
+                        assets[apath] = fh.read()
+                else:
+                    assets[apath] = ablob
+
+    for sna in bank.sn_acoustic_tones:
+        p_rep = rep.part(len(rep.parts), sna.name, f"SN-Acoustic ({sna.family})")
+        res = roland_sna.convert_sn_acoustic_tone(
+            sna, path, embedded_by_id, embedded_pcm, plugins, store, p_rep,
+            waves_dir=waves_dir, with_effects=with_effects, key_assign=key_assign,
+        )
+        converted_tones.append(res)
+        sdoc, sstates = _build_sound_item(res, path, len(sounds), plugins)
+        sounds.append((sdoc, sstates))
+        for apath, ablob in res.get("assets", ()):
+            if apath not in assets:
+                if isinstance(ablob, str) and ablob.startswith(store._tmp.name):
+                    with open(ablob, "rb") as fh:
+                        assets[apath] = fh.read()
+                else:
+                    assets[apath] = ablob
+        for apath, ablob in res.get("archive_assets", {}).items():
+            assets.setdefault(apath, ablob)
 
     for vt in bank.vtw_tones:
         p_rep = rep.part(len(rep.parts), vt.name, "VTW Organ")
@@ -1115,6 +1170,10 @@ def _convert_bank_inner(bank: zencore.SvzBank, path: str, plugins, store: WaveSt
     tags = ["Roland"]
     if bank.tones:
         tags.append("ZEN-Core")
+    if bank.drum_kits:
+        tags.append("Drums")
+    if bank.sn_acoustic_tones:
+        tags.append("SN-Acoustic")
     if bank.vtw_tones:
         tags.append("VTW")
     if bank.piano_tones:

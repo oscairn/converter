@@ -11,7 +11,7 @@ from dataclasses import dataclass
 import math
 
 from ... import effects, oscairn, report
-from . import zencore
+from . import calibration, zencore
 
 # RFC 0052 Roland effect models shipped in `org.oscairn.effects.roland`
 ROLAND_MODELS = {
@@ -182,18 +182,18 @@ def map_mfx(mfx_type: int, params: tuple[int, ...] = (), plugins=None, role: str
     name = entry[0]
 
     # --- EQ & Filters (org.oscairn.effects.eq) ---
-    if mfx_type in (1, 6):  # Equalizer, Isolator -> Three-band EQ (mode 3)
+    if mfx_type in (1, 6, 12):  # Equalizer, Isolator, 3-Band Isolator -> Three-band EQ (mode 3)
         low_g = _clamp(_p(params, 0, 0), -12, 12)
         mid_g = _clamp(_p(params, 1, 0), -12, 12)
         high_g = _clamp(_p(params, 2, 0), -12, 12)
-        low_f = _log(_p(params, 3, 40), 0, 127, 40.0, 800.0)
-        mid_f = _log(_p(params, 4, 64), 0, 127, 200.0, 6000.0)
-        high_f = _log(_p(params, 5, 88), 0, 127, 2000.0, 16000.0)
+        low_f = calibration.clamp_svf_cutoff(_log(_p(params, 3, 40), 0, 127, 40.0, 800.0))
+        mid_f = calibration.clamp_svf_cutoff(_log(_p(params, 4, 64), 0, 127, 200.0, 6000.0))
+        high_f = calibration.clamp_svf_cutoff(_log(_p(params, 5, 88), 0, 127, 2000.0, 16000.0))
         vals = [low_f, low_g, mid_f, mid_g, 1.4, high_f, high_g]
         return MappedEffect(effects.EQ, name, _text_state(effects.EQ, effects.THREE_BAND, vals),
                             [], [], role, (effects.THREE_BAND << 8) | 3, (-12.0, 12.0))
 
-    if mfx_type == 2:  # Spectrum -> Five-band EQ (mode 1)
+    if mfx_type in (2, 13, 14):  # Spectrum, 4-Band EQ, Graphic EQ -> Five-band EQ (mode 1)
         g1 = _clamp(_p(params, 0, 0), -12, 12)
         g2 = _clamp(_p(params, 1, 0), -18, 18)
         g3 = _clamp(_p(params, 2, 0), -18, 18)
@@ -205,16 +205,18 @@ def map_mfx(mfx_type: int, params: tuple[int, ...] = (), plugins=None, role: str
 
     if mfx_type in (3, 4, 7, 8, 9, 10, 11):  # Low Boost, Super Filter, Auto/Touch Wah, Humanizer, Enhancer, Exciter
         if mfx_type == 3:  # Low Boost
-            f1, g1, q1 = _log(_p(params, 0, 32), 0, 127, 50.0, 400.0), _lin(_p(params, 1, 64), 0, 127, 0.0, 12.0), 1.0
-            f2, g2, q2 = 2500.0, 0.0, 1.0
+            f1 = calibration.clamp_svf_cutoff(_log(_p(params, 0, 32), 0, 127, 50.0, 400.0))
+            g1, q1 = _lin(_p(params, 1, 64), 0, 127, 0.0, 12.0), calibration.clamp_svf_q(1.0)
+            f2, g2, q2 = 2500.0, 0.0, calibration.SVF_DEFAULT_Q
         elif mfx_type in (10, 11):  # Enhancer / Exciter
-            f1, g1, q1 = 120.0, 0.0, 0.8
-            f2, g2, q2 = _log(_p(params, 0, 88), 0, 127, 1500.0, 12000.0), _lin(_p(params, 1, 64), 0, 127, 0.0, 10.0), 1.5
+            f1, g1, q1 = 120.0, 0.0, calibration.clamp_svf_q(0.8)
+            f2 = calibration.clamp_svf_cutoff(_log(_p(params, 0, 88), 0, 127, 1500.0, 12000.0))
+            g2, q2 = _lin(_p(params, 1, 64), 0, 127, 0.0, 10.0), calibration.clamp_svf_q(1.5)
         else:  # Super Filter / Auto Wah / Touch Wah / Humanizer
-            f1 = _log(_p(params, 0, 64), 0, 127, 120.0, 8000.0)
+            f1 = calibration.clamp_svf_cutoff(_log(_p(params, 0, 64), 0, 127, 120.0, 8000.0))
             g1 = _lin(_p(params, 1, 70), 0, 127, 0.0, 12.0)
-            q1 = _lin(_p(params, 2, 48), 0, 127, 0.7, 8.0)
-            f2, g2, q2 = 4000.0, 0.0, 1.0
+            q1 = calibration.clamp_svf_q(_lin(_p(params, 2, 48), 0, 127, calibration.SVF_DEFAULT_Q, 8.0))
+            f2, g2, q2 = 4000.0, 0.0, calibration.SVF_DEFAULT_Q
         vals = [0.0, f1, g1, q1, 0.0, f2, g2, q2, 0.0]
         return MappedEffect(effects.EQ, name, _text_state(effects.EQ, effects.TWO_BAND, vals),
                             [], [], role, (effects.TWO_BAND << 8) | 1, (20.0, 20000.0))
@@ -242,10 +244,10 @@ def map_mfx(mfx_type: int, params: tuple[int, ...] = (), plugins=None, role: str
         return MappedEffect(effects.AMP_CHAIN_PLUGIN, name, st, m_assets, m_choices, role,
                             (effects.COMP_DISTORTION_SET << 8) | 0, (0.0, 100.0))
 
-    if mfx_type in (15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 77):
-        dist_mode = 0.0 if mfx_type in (21, 22, 26) else (1.0 if mfx_type in (15, 17, 20, 23, 27, 28) else 2.0)
-        speaker = 0.0 if mfx_type in (15, 16, 17, 18, 19, 27, 28, 77) else (1.0 if mfx_type in (20, 21, 22, 26) else 2.0)
-        drive = _lin(_p(params, 0, 50 if dist_mode else 20), 0, 127, 0.0, 10.0)
+    if mfx_type in (15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 77):
+        dist_mode = 0.0 if mfx_type in (21, 22, 26) else (1.0 if mfx_type in (15, 17, 20, 23, 27, 28, 29) else 2.0)
+        speaker = 0.0 if mfx_type in (15, 16, 17, 18, 19, 27, 28, 29, 77) else (1.0 if mfx_type in (20, 21, 22, 26) else 2.0)
+        drive = calibration.calibrate_mfx_drive(_p(params, 0, 50 if dist_mode else 20))
         tone = _lin(_p(params, 1, 64), 0, 127, 0.0, 10.0)
         level = _clamp(_p(params, 2, 100), 0, 127)
         presence = _lin(_p(params, 3, 64), 0, 127, 0.0, 10.0)
@@ -355,8 +357,8 @@ def map_mfx(mfx_type: int, params: tuple[int, ...] = (), plugins=None, role: str
                             [], [], role, (effects.DUAL_MODULATOR_MODE << 8) | 0, (0.0, 39.71))
 
     # --- Rotary / Tremolo / Auto-Pan / Slicer / Ring Mod ---
-    if mfx_type == 56 and plugins is not None and plugins.available(effects.ROTARY):
-        # VK Rotary -> org.oscairn.rotary + org.oscairn.rotary.roland-vk-rotary model
+    if mfx_type in (56, 58) and plugins is not None and plugins.available(effects.ROTARY):
+        # VK Rotary / Tone Wheel Rotary -> org.oscairn.rotary + org.oscairn.rotary.roland-vk-rotary model
         fast = 1.0 if _p(params, 0, 0) > 0 else 0.0
         drive = _lin(_p(params, 1, 20), 0, 127, 0.0, 1.0)
         tone = _lin(_p(params, 2, 64), 0, 127, 0.0, 1.0)
@@ -364,7 +366,7 @@ def map_mfx(mfx_type: int, params: tuple[int, ...] = (), plugins=None, role: str
         st, m_assets, m_choices = _roland_model_state("vk_rotary", 0, vals, plugins)
         return MappedEffect(effects.ROTARY, name, st, m_assets, m_choices, role, 1, (0.0, 1.0))
 
-    if mfx_type in (55, 56, 57):  # Rotary / Rotary 2 / VK Rotary fallback -> Tremolo-Rotary Rotary A
+    if mfx_type in (55, 56, 57, 58):  # Rotary / Rotary 2 / VK Rotary fallback -> Tremolo-Rotary Rotary A
         fast = 1.0 if _p(params, 0, 0) > 0 else 0.0
         vals = [fast, 0.6, 0.7, 6.2, 7.0, 3.0, 1.8, 70.0, 80.0, 0.0, 100.0, 0.0, 8000.0, 0.0, 120.0]
         return MappedEffect(effects.TREMOLO_ROTARY, name,
@@ -379,18 +381,18 @@ def map_mfx(mfx_type: int, params: tuple[int, ...] = (), plugins=None, role: str
                             _text_state(effects.TREMOLO_ROTARY, effects.AUTO_PAN_MODE, vals),
                             [], [], role, (effects.AUTO_PAN_MODE << 8) | 1, (0.0, 100.0))
 
-    if mfx_type in (61, 62, 63, 64, 65):  # Tremolo, Slicer, Stereo Tremolo, Vibrato, Ring Modulator
+    if mfx_type in (61, 62, 63, 64, 65, 66):  # Tremolo, Slicer, Stereo Tremolo, Vibrato, Ring Modulator, Slicer 2
         rate = _log(_p(params, 0, 96 if mfx_type == 65 else 48), 0, 127, 0.2, 39.7)
-        am = 0.0 if mfx_type == 64 else _lin(_p(params, 1, 100 if mfx_type in (62, 65) else 72), 0, 127, 0.0, 100.0)
+        am = 0.0 if mfx_type == 64 else _lin(_p(params, 1, 100 if mfx_type in (62, 65, 66) else 72), 0, 127, 0.0, 100.0)
         pm = _lin(_p(params, 1, 64), 0, 127, 0.0, 100.0) if mfx_type == 64 else 0.0
-        phase = 180.0 if mfx_type == 63 else 0.0
+        phase = 180.0 if mfx_type in (63, 66) else 0.0
         vals = [rate, am, pm, 100.0, 0.0, 8000.0, 0.0, 1000.0, 0.0, 1.0, phase, 0.0]
         return MappedEffect(effects.TREMOLO_ROTARY, name,
                             _text_state(effects.TREMOLO_ROTARY, effects.TREMOLO_MODE, vals),
                             [], [], role, (effects.TREMOLO_MODE << 8) | 1, (0.0, 100.0))
 
     # --- Delays (org.oscairn.effects.delay) ---
-    if mfx_type in (68, 70):  # Mono Delay, Delay -> Cross Delay (mode 2)
+    if mfx_type in (68, 70, 79):  # Mono Delay, Delay, Reverse Delay -> Cross Delay (mode 2)
         time_ms = _lin(_p(params, 0, 48), 0, 127, 10.0, 1200.0)
         fb = _clamp(_p(params, 1, 28), -63, 63)
         mix = 63.0 if wet_only else _clamp(_p(params, 2, 48) - 64, -63, 63)
@@ -398,7 +400,7 @@ def map_mfx(mfx_type: int, params: tuple[int, ...] = (), plugins=None, role: str
         return MappedEffect(effects.DELAY, name, _text_state(effects.DELAY, effects.CROSS, vals),
                             [], [], role, (effects.CROSS << 8) | 5, (-63.0, 63.0))
 
-    if mfx_type == 72 and plugins is not None:  # Tape Echo (RE-201) -> Analog Delay + org.oscairn.delay.roland-re-201-space-echo
+    if mfx_type in (72, 78) and plugins is not None:  # Tape Echo (RE-201), Tape Delay -> Analog Delay + RE-201 model
         time_ms = _lin(_p(params, 0, 48), 0, 127, 60.0, 680.0)
         inp = float(_clamp(_p(params, 1, 90), 0, 127))
         fb = float(_clamp(_p(params, 2, 56), 0, 127))
@@ -409,13 +411,13 @@ def map_mfx(mfx_type: int, params: tuple[int, ...] = (), plugins=None, role: str
         return MappedEffect(effects.DELAY, name, st, m_assets, m_choices, role,
                             (effects.ANALOG_DELAY_SET << 8) | 4, (-63.0, 63.0))
 
-    if mfx_type in (69, 71, 72):  # Mod Delay, Stereo Delay, Tape Echo (RE-201 fallback) -> L/R Delay (mode 4)
+    if mfx_type in (69, 71, 72, 78):  # Mod Delay, Stereo Delay, Tape Echo/Delay fallback -> L/R Delay (mode 4)
         time_l = _lin(_p(params, 0, 44), 0, 127, 10.0, 1200.0)
         time_r = _lin(_p(params, 1, 56), 0, 127, 10.0, 1200.0)
-        fb = _clamp(_p(params, 2, 34 if mfx_type == 72 else 28), -63, 63)
-        damp = 0.45 if mfx_type == 72 else 0.75
+        fb = _clamp(_p(params, 2, 34 if mfx_type in (72, 78) else 28), -63, 63)
+        damp = 0.45 if mfx_type in (72, 78) else 0.75
         mix = 63.0 if wet_only else _clamp(_p(params, 3, 52) - 64, -63, 63)
-        hi_shelf_gain = -4.0 if mfx_type == 72 else 0.0
+        hi_shelf_gain = -4.0 if mfx_type in (72, 78) else 0.0
         vals = [time_l, time_r, time_l, time_r, float(fb), damp, float(mix), 120.0, 0.0, 4500.0, hi_shelf_gain]
         return MappedEffect(effects.DELAY, name, _text_state(effects.DELAY, effects.LR, vals),
                             [], [], role, (effects.LR << 8) | 6, (-63.0, 63.0))
@@ -439,17 +441,24 @@ def map_mfx(mfx_type: int, params: tuple[int, ...] = (), plugins=None, role: str
                             [], [], role, (effects.TEMPO_STEREO << 8) | 5, (-63.0, 63.0))
 
     # --- Reverbs (org.oscairn.effects.reverb) ---
-    if mfx_type in (80, 84):  # Hall Reverb, SRV-2000 Hall -> Hall A (mode 3)
-        rev_time = _lin(_p(params, 0, 40), 0, 127, 0.4, 12.0)
+    if mfx_type in (80, 84, 90):  # Hall Reverb, SRV-2000 Hall, Modulation Reverb -> Hall A (mode 3)
+        rev_time = calibration.calibrate_reverb_time(_p(params, 0, 48 if mfx_type == 90 else 40), 0.4, 12.0)
         pre_delay = _lin(_p(params, 1, 16), 0, 127, 0.5, 120.0)
         hi_ratio = _lin(_p(params, 2, 80), 0, 127, 0.2, 1.0)
         vals = [rev_time, 7.0, pre_delay, 120.0, 12000.0, 18.0, hi_ratio, 1.0, 32.0]
         return MappedEffect(effects.REVERB, name, _text_state(effects.REVERB, effects.HALL_A, vals),
                             [], [], role, (effects.HALL_A << 8) | 0, (0.3, 18.0))
 
-    if mfx_type in (81, 82, 83):  # Room, Plate, Stage Reverb -> Hall B / Hall C / Stage A
-        mode = {81: effects.HALL_B, 82: effects.HALL_C, 83: effects.STAGE_A}[mfx_type]
-        rev_time = _lin(_p(params, 0, 24 if mfx_type == 81 else 36), 0, 127, 0.3, 10.0)
+    if mfx_type in (81, 82, 83, 88, 89):  # Room, Plate, Stage, Gated, Spring Reverb -> Hall B / Hall C / Stage A
+        mode = {
+            81: effects.HALL_B,
+            82: effects.HALL_C,
+            83: effects.STAGE_A,
+            88: effects.STAGE_A,
+            89: effects.HALL_C,
+        }[mfx_type]
+        default_t = 18 if mfx_type == 88 else (24 if mfx_type in (81, 89) else 36)
+        rev_time = calibration.calibrate_reverb_time(_p(params, 0, default_t), 0.3, 10.0)
         pre_delay = _lin(_p(params, 1, 12), 0, 127, 0.5, 100.0)
         hi_damp = _lin(_p(params, 2, 80), 0, 127, 0.2, 1.0)
         mix = 63.0 if wet_only else _clamp(_p(params, 3, 50) - 64, -63, 63)
