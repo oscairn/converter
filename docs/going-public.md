@@ -1,7 +1,8 @@
 # Plan: making this repository public
 
-Status: 2026-11-17. Not started. The repository is private; nothing here is to be carried out until
-the owner says so.
+Status: 2026-12-28. Steps 1-7 audited and ready in-tree (`tests/test_public_audit.py` enforces the
+naming/privacy rules and parameter-table provenance in CI). The repository remains private until the
+owner makes the open decisions below and flips visibility / cuts the first release (step 8).
 
 ## What the converter is
 

@@ -315,6 +315,80 @@ class Scenes(unittest.TestCase):
         self.assertFalse([e for e in two["parts"] if "zones" in e])
         self.assertNotIn("Scene Note Range Memorize Switch", [i["param"] for i in rep.items])
 
+    def test_multi_engine_scene_roundtrip_offsets_returns_and_super_knob_links(self):
+        fm_part = fx.part(2, "FM Lead")
+        va_part = fx.part(3, "AN Pad")
+        # Assignable Knob 1 & 2 drive Part 1 Knob 1 & Part 2 Knob 2 so the Super Knob links both
+        box(fm_part, 0, 8, 106, 10)
+        box(va_part, 0, 9, 55, 10)
+        fx.set_values(fm_part, ("p2",), "part.p2", _={"AEG Attack Time": 70, "Filter Cutoff Frequency": 68})
+        fx.set_values(va_part, ("p2",), "part.p2", _={"AEG Release Time": 60, "FEG Depth": 72})
+        # Scene 1: Mixing + AEG + Super Knob + Super Knob Links
+        fx.set_values(fm_part, ("scenes", 0), "part.scene", _={
+            "Filter Cutoff Frequency": 80, "Filter Resonance/ Width": 70, "FEG Depth": 68,
+            "AEG Attack Time": 58, "AEG Decay Time": 66, "AEG Sustain Level": 62, "AEG Release Time": 74})
+        fx.set_values(va_part, ("scenes", 0), "part.scene", _={
+            "Filter Cutoff Frequency": 54, "Filter Resonance/ Width": 68, "FEG Depth": 58,
+            "AEG Attack Time": 72, "AEG Decay Time": 60, "AEG Sustain Level": 68, "AEG Release Time": 50})
+        # Scene 2: restores neutral offsets under AEG and unlinks Knob 2
+        fx.set_values(fm_part, ("scenes", 1), "part.scene", _={"AEG Attack Time": 70})
+        perf = fx.performance(fm_part, va_part)
+        for n, dst in ((0, 226), (1, 235)):
+            fx.set_values(perf, ("common", "ctrlbox", n), "common.ctrlbox", _={
+                "Controller Set Switch": 1, "Controller Set Source": 8 + n, "Controller Set Destination": dst,
+                "Controller Set Ratio": 128 + 64})
+        fx.set_values(perf, ("common", "c1"), "common.c1", _={
+            "Assignable Knob1 Link Switch": 1, "Assignable Knob2 Link Switch": 1})
+        fx.set_values(perf, ("common", "c2"), "common.c2", _={"Reverb Return": 64, "Variation Return": 80})
+        scene(perf, 0,
+              s1={"Scene Mixing Memorize Switch": 1, "Scene AEG Memorize Switch": 1,
+                  "Scene Super Knob Memorize Switch": 1, "Scene Super Knob Link Memorize Switch": 1,
+                  "Scene Super Knob Link Switch1": 1, "Scene Super Knob Link Switch2": 1},
+              s2={"Reverb Return": 110, "Variation Return": 40, "Scene Super Knob Value": 512,
+                  "Filter Cutoff Frequency": 68, "AEG Attack Time": 66})
+        scene(perf, 1,
+              s1={"Scene AEG Memorize Switch": 1, "Scene Super Knob Link Memorize Switch": 1,
+                  "Scene Super Knob Link Switch1": 1, "Scene Super Knob Link Switch2": 0})
+        plugins = performance.Plugins(versions={va.PLUGIN_ID: "0.18.2"})
+        rep, (doc, _), _, _ = fx.convert(pfm.write(perf), "multi.pfm", Waves(None, None, []), plugins,
+                                         arp.Library(self.fac, self.usr), va_coverage=lambda _: [])
+        fm_node = doc["parts"][0]["chain"][0]
+        va_node = doc["parts"][1]["chain"][0]
+        s1_vals = {(v["node"], v["param"]): v["value"] for v in doc["scenes"][0]["values"]}
+        s2_vals = {(v["node"], v["param"]): v["value"] for v in doc["scenes"][1]["values"]}
+        # FM-X offsets: Part + Common (-128)
+        self.assertEqual(s1_vals[(fm_node, fm2.PARAMS["cutoff_offset"][0])], 80 + 68 - 128)
+        self.assertEqual(s1_vals[(fm_node, fm2.PARAMS["resonance_offset"][0])], 6)
+        self.assertEqual(s1_vals[(fm_node, fm2.PARAMS["filter_eg_depth_offset"][0])], 4)
+        self.assertEqual(s1_vals[(fm_node, fm2.PARAMS["amp_eg_attack_offset"][0])], 58 + 66 - 128)
+        self.assertEqual(s1_vals[(fm_node, fm2.PARAMS["amp_eg_release_offset"][0])], 10)
+        # Scene 2 restores FM-X attack offset to +6 (70 + 64 - 128)
+        self.assertEqual(s2_vals[(fm_node, fm2.PARAMS["amp_eg_attack_offset"][0])], 6)
+        # AN-X (VA 0.18.2+) offsets: ids 79-85
+        self.assertEqual(s1_vals[(va_node, 79)], 54 + 68 - 128)
+        self.assertEqual(s1_vals[(va_node, 80)], 4)
+        self.assertEqual(s1_vals[(va_node, 81)], -6)
+        self.assertEqual(s1_vals[(va_node, 82)], 72 + 66 - 128)
+        self.assertEqual(s1_vals[(va_node, 85)], -14)
+        # Reverb and Variation returns in Scene 1 (preserving each bus's own gain factor)
+        buses = {p["name"]: p for p in doc["parts"] if p["name"] in ("Reverb", "Variation")}
+        s1_parts = {e["part"]: e for e in doc["scenes"][0]["parts"]}
+        self.assertAlmostEqual(s1_parts[buses["Reverb"]["id"]]["level"],
+                               buses["Reverb"]["level"] * effects.return_gain(110) / effects.return_gain(64))
+        self.assertAlmostEqual(s1_parts[buses["Variation"]["id"]]["level"],
+                               buses["Variation"]["level"] * effects.return_gain(40) / effects.return_gain(80))
+        # Super Knob value and links across scenes
+        sk = next(x for x in doc["controls"] if x["name"] == "Super Knob")
+        self.assertEqual(doc["scenes"][0]["controls"], [{"control": sk["id"], "value": 512 / 1023}])
+        self.assertIn("mappings", doc["scenes"][0]["scope"])
+        self.assertIn("mappings", doc["scenes"][1]["scope"])
+        names = {x["id"]: x["name"] for x in doc["controls"]}
+        off_in = {names[t["control"]]: t["offIn"] for t in sk["targets"]}
+        self.assertEqual(off_in, {"Assign 1": [], "Assign 2": [2]})
+        # No unexpected scene drops
+        scene_drops = [i for i in rep.items if i["status"] == "dropped" and i["block"].startswith("common.scene")]
+        self.assertEqual(scene_drops, [])
+
 
 if __name__ == "__main__":
     unittest.main()
