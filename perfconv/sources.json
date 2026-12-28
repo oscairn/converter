@@ -517,6 +517,72 @@
       ],
       "not_carried": "Unrecognized preset parameter keys, non-stage-keys MIDI SysEx messages, and effect chains beyond Reverb and Chorus",
       "tests": ["tests/test_stagekeys.py"]
+    },
+    {
+      "id": "hauptwerk",
+      "aliases": ["hauptwerk-xml"],
+      "maker": "Hauptwerk",
+      "instrument": "Hauptwerk Pipe Organ Sample Sets (.Organ_Hauptwerk_xml)",
+      "status": "experimental",
+      "command": "perfconv convert --from hauptwerk",
+      "summary": "Hauptwerk pipe organ definitions (.Organ_Hauptwerk_xml) to Oscairn Classical Organ",
+      "formats": [
+        {"extension": ".Organ_Hauptwerk_xml", "container": "Hauptwerk XML + WAV", "description": "Hauptwerk organ definition (Organ, Division, WindchestGroup, Enclosure, Rank, Pipe, Stop, StopRank, Coupler, Tremulant, Combination, Sample) and pipe WAV recordings"}
+      ],
+      "contains": [
+        "Divisions & Pedalboard (Division -> Divisions)",
+        "Ranks & Pipes (Footage/HarmonicNumber, PitchTuning, Gain, Sample attack/loop/release layers)",
+        "Stops & StopRank Links (with PitchShiftSemitones)",
+        "Couplers (intermanual, octave, sub-octave, UnisonOff)",
+        "WindchestGroups, Swell Enclosures & Tremulants",
+        "General Combinations (up to 10 generals)"
+      ],
+      "converts_to": {
+        "plugins": [
+          {"id": "org.oscairn.classical-organ", "name": "Oscairn Classical Organ", "role": "Sampled or modeled pipe organ (0.6.0 schema with generals and bassCouplerMode)"}
+        ],
+        "models": ["org.oscairn.classical-organ.model"],
+        "artifacts": [".olib", ".oscairn", ".osound", ".oorgan-model", ".osp"]
+      },
+      "targets": [
+        {"source_engine": "Hauptwerk XML", "oscairn_engine": "Oscairn Classical Organ", "plugin_id": "org.oscairn.classical-organ"}
+      ],
+      "not_carried": "Display pages/console graphics, logic switches, divisional combinations, generals beyond 10, recursive coupler chaining, and wave tremulant recordings (approximated as wind tremulants)",
+      "tests": ["tests/test_hauptwerk.py"]
+    },
+    {
+      "id": "exs24",
+      "aliases": ["logic-exs"],
+      "maker": "Apple",
+      "instrument": "Logic Pro / GarageBand EXS24 (.exs)",
+      "status": "experimental",
+      "command": "perfconv convert --from exs24",
+      "summary": "Apple Logic / GarageBand EXS24 instruments (.exs) to Oscairn Sampler, Piano & EP",
+      "formats": [
+        {"extension": ".exs", "container": "EXS24 Binary (LE/BE) + WAV", "description": "EXS24 binary instrument (Instrument 0x00, Zone 0x01, Group 0x02, Sample 0x03, Parameters 0x04) and referenced WAV recordings"}
+      ],
+      "contains": [
+        "Multisample Zones (key/velocity ranges, root note, coarse/fine tune, volume, pan, sample start/end, loop start/end, one-shot)",
+        "Groups (volume, pan, polyphony, exclusive class, velocity range, filter offsets)",
+        "Global Filter & Envelopes (LP24/LP18/LP12/LP6/HP12/BP12, cutoff, resonance, Env1 filter ADSR, Env2 amp ADSR, pitch bend, glide)",
+        "WAV Audio Samples (safe relative resolution)"
+      ],
+      "converts_to": {
+        "plugins": [
+          {"id": "org.oscairn.sampler", "name": "Oscairn Sampler", "role": "Multisample instruments (--target sampler, 0.15.1)"},
+          {"id": "org.oscairn.piano", "name": "Oscairn Piano", "role": "Acoustic piano models (--target piano, .opiano-model)"},
+          {"id": "org.oscairn.ep", "name": "Oscairn EP", "role": "Electric piano models (--target ep, .oep-model)"}
+        ],
+        "models": ["org.oscairn.piano.model", "org.oscairn.ep.model"],
+        "artifacts": [".olib", ".oscairn", ".osound", ".opiano-model", ".oep-model", ".owf", ".osp"]
+      },
+      "targets": [
+        {"source_engine": "EXS24 Instrument", "oscairn_engine": "Oscairn Sampler", "plugin_id": "org.oscairn.sampler"},
+        {"source_engine": "EXS24 Acoustic Piano (--target piano)", "oscairn_engine": "Oscairn Piano", "plugin_id": "org.oscairn.piano"},
+        {"source_engine": "EXS24 Electric Piano (--target ep)", "oscairn_engine": "Oscairn EP", "plugin_id": "org.oscairn.ep"}
+      ],
+      "not_carried": "Release-triggered groups, EXS24 modulation matrix slots, round-robin group select chains, and sample paths outside the instrument/--samples folder",
+      "tests": ["tests/test_exs24.py"]
     }
   ]
 }

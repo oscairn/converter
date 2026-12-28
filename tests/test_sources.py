@@ -330,7 +330,8 @@ class StubSource(Base):
             text = out.getvalue()
             for name in ("yamaha-montage-m", "yamaha-modx-m", "yamaha-dx7", "roland-d50",
                          "piano-sfz", "piano-dspreset", "piano-sf2",
-                         "ep-sfz", "ep-dspreset", "ep-sf2", "stub-test"):
+                         "ep-sfz", "ep-dspreset", "ep-sf2",
+                         "hauptwerk", "hauptwerk-xml", "exs24", "logic-exs", "stub-test"):
                 self.assertIn(name, text)
         self.assertIn("invalid choice", self.refused("--from", "yamaha-montage"))
 
