@@ -682,6 +682,41 @@
       ],
       "not_carried": "Standalone individual-parameter (IPR) SysEx messages, non-JUNO-106/JX-8P SysEx frames, JUNO-106 HPF step 0 bass boost (mapped to Thru), JX-8P DCO-2 mixer envelope modulation, and JX-8P envelope time key follow",
       "tests": ["tests/test_roland_sysex.py"]
+    },
+    {
+      "id": "korg-kmp",
+      "aliases": ["kmp", "korg"],
+      "maker": "Korg",
+      "instrument": "Trinity / Triton / M3 / OASYS / Kronos / Nautilus / Pa-Series Multisamples (.kmp + .ksf)",
+      "status": "experimental",
+      "command": "perfconv convert --from korg-kmp",
+      "summary": "Korg Multisample (.kmp + .ksf) to Oscairn Sampler, Piano & EP",
+      "formats": [
+        {"extension": ".kmp", "container": "Korg KMP Binary (BE chunks)", "description": "Korg Multisample definition (MLT1/MSP1 header, KMP1/RLP1 per-sample key zones & relative parameters, MNM1/MNO1 24-char names)"},
+        {"extension": ".ksf", "container": "Korg KSF Binary (BE chunks)", "description": "Korg Sample File (SMP1 header with start/loop points, SMD1 8-bit/16-bit big-endian mono/stereo PCM, SMN1/SNO1 24-char names)"}
+      ],
+      "contains": [
+        "Multisample Key Zones (top key, original key, level, transpose, tune, filter cutoff, attack & decay offsets, SKIPPEDSAMPL handling)",
+        "Extended 24-Character Multisample & Sample Names (MNM1/MNO1, SMN1/SNO1)",
+        "Sample Headers & Loop Points (SMP1 default bank, 24-bit start, 32-bit 2nd start, loop start/end)",
+        "8-Bit & 16-Bit Big-Endian Mono/Stereo PCM Audio (SMD1 decoded to 16-bit WAV with safe relative .ksf resolution)"
+      ],
+      "converts_to": {
+        "plugins": [
+          {"id": "org.oscairn.sampler", "name": "Oscairn Sampler", "role": "Multisample instruments (--target sampler, 0.15.1)"},
+          {"id": "org.oscairn.piano", "name": "Oscairn Piano", "role": "Acoustic piano models (--target piano, .opiano-model)"},
+          {"id": "org.oscairn.ep", "name": "Oscairn EP", "role": "Electric piano models (--target ep, .oep-model)"}
+        ],
+        "models": ["org.oscairn.piano.model", "org.oscairn.ep.model"],
+        "artifacts": [".olib", ".oscairn", ".osound", ".opiano-model", ".oep-model", ".owf", ".osp"]
+      },
+      "targets": [
+        {"source_engine": "Korg Multisample (.kmp + .ksf)", "oscairn_engine": "Oscairn Sampler", "plugin_id": "org.oscairn.sampler"},
+        {"source_engine": "Korg Acoustic Piano Multisample (--target piano)", "oscairn_engine": "Oscairn Piano", "plugin_id": "org.oscairn.piano"},
+        {"source_engine": "Korg Electric Piano Multisample (--target ep)", "oscairn_engine": "Oscairn EP", "plugin_id": "org.oscairn.ep"}
+      ],
+      "not_carried": "Compressed KSF audio streams, Korg PCG program/combination synthesis parameters beyond KMP relative offsets, SKIPPEDSAMPL silent zones, and sample paths outside the multisample/--samples folder",
+      "tests": ["tests/test_korg_kmp.py"]
     }
   ]
 }
