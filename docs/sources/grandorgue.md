@@ -26,7 +26,7 @@ GrandOrgue pipe organ sample sets (.organ ODF) to Oscairn Classical Organ. Also 
 
 | Oscairn Plugin | Plugin ID | Role |
 | --- | --- | --- |
-| Oscairn Classical Organ | `org.oscairn.classical-organ` | Sampled or modeled pipe organ (0.7.2 schema with generals and bassCouplerMode) |
+| Oscairn Classical Organ | `org.oscairn.classical-organ` | Sampled or modeled pipe organ (0.7.4 schema with generals and bassCouplerMode) |
 
 - **Model packs / item types:** `org.oscairn.classical-organ.model`
 - **Output artifacts:** `.olib`, `.oscairn`, `.osound`, `.oorgan-model`, `.osp`

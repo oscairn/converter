@@ -23,25 +23,25 @@ MATRIARCH_PLUGIN_FILE = "oscairn-matriarch.clap"
 
 DEFAULT_VERSION = "0.1.0"  # for an engine whose build is not here, or not loadable on this machine
 RELEASED = {
-    va.PLUGIN_ID: "0.20.2",
-    pcm.PLUGIN_ID: "0.15.4",
-    fm2.PLUGIN_ID: "0.7.2",
-    ARP_PLUGIN_ID: "0.4.0",
-    organ.PLUGIN_ID: "0.3.1",  # engines whose current release is past DEFAULT_VERSION
-    PIANO_PLUGIN_ID: "0.4.2",
-    EP_PLUGIN_ID: "0.5.2",
-    CLASSICAL_ORGAN_PLUGIN_ID: "0.7.2",
-    LA_PLUGIN_ID: "0.1.6",
-    MATRIARCH_PLUGIN_ID: "0.2.3",
-    # the effect plugins as org.oscairn.effects 0.9.0 holds them
-    effects.REVERB: "0.11.4",
-    effects.EQ: "0.5.4",
-    effects.DELAY: "0.6.4",
-    effects.DYNAMICS: "0.7.4",
-    effects.TREMOLO_ROTARY: "0.6.4",
-    effects.CHORUS: "0.6.4",
-    effects.AMP_CHAIN_PLUGIN: "0.6.4",
-    effects.ROTARY: "0.5.4",
+    va.PLUGIN_ID: "0.20.4",
+    pcm.PLUGIN_ID: "0.15.6",
+    fm2.PLUGIN_ID: "0.7.4",
+    ARP_PLUGIN_ID: "0.4.1",
+    organ.PLUGIN_ID: "0.3.3",  # engines whose current release is past DEFAULT_VERSION
+    PIANO_PLUGIN_ID: "0.4.4",
+    EP_PLUGIN_ID: "0.5.4",
+    CLASSICAL_ORGAN_PLUGIN_ID: "0.7.4",
+    LA_PLUGIN_ID: "0.1.8",
+    MATRIARCH_PLUGIN_ID: "0.2.5",
+    # the effect plugins as org.oscairn.effects 0.9.2 holds them
+    effects.REVERB: "0.11.7",
+    effects.EQ: "0.5.7",
+    effects.DELAY: "0.6.7",
+    effects.DYNAMICS: "0.7.7",
+    effects.TREMOLO_ROTARY: "0.6.7",
+    effects.CHORUS: "0.6.7",
+    effects.AMP_CHAIN_PLUGIN: "0.6.7",
+    effects.ROTARY: "0.5.7",
 }
 # The plugin versions whose formats the converter writes, by series (0.x: a new minor version may
 # change them): --published takes the newest published release in its plugin's series.

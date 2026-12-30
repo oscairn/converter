@@ -227,7 +227,7 @@ class VaMappingAndArchiveTests(unittest.TestCase):
             self.assertEqual(len(extra_perfs), 0)
             va_node = pdoc["nodes"][0]
             self.assertEqual(va_node["plugin"]["id"], va.PLUGIN_ID)
-            self.assertEqual(va_node["plugin"]["version"], "0.20.2")
+            self.assertEqual(va_node["plugin"]["version"], "0.20.4")
             self.assertEqual(va_node["assets"][0]["path"], f"org.oscairn.va.model:{va.MODEL_ROLAND_JUNO_106}")
             self.assertEqual(va_node["assets"][0]["sha256"], va.MODEL_ROLAND_JUNO_106_SHA256)
             state_txt = pstates["node-1"].state.decode("utf-8")
@@ -266,7 +266,7 @@ class VaMappingAndArchiveTests(unittest.TestCase):
             self.assertEqual(len(sounds), 1)
             va_node = pdoc["nodes"][0]
             self.assertEqual(va_node["plugin"]["id"], va.PLUGIN_ID)
-            self.assertEqual(va_node["plugin"]["version"], "0.20.2")
+            self.assertEqual(va_node["plugin"]["version"], "0.20.4")
             self.assertEqual(va_node["assets"][0]["path"], f"org.oscairn.va.model:{va.MODEL_ROLAND_JX_8P}")
             self.assertEqual(va_node["assets"][0]["sha256"], va.MODEL_ROLAND_JX_8P_SHA256)
             state_txt = pstates["node-1"].state.decode("utf-8")

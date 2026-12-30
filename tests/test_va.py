@@ -139,7 +139,7 @@ class Choice(unittest.TestCase):
         for held in ("PartVolume", "PartPan", "PartNoteLimitLow"):  # the Part's level, pan and limits are Oscairn's, not the engine's
             self.assertNotIn(held, v)
         self.assertEqual(doc["parts"][0]["level"], performance.levels.part_level(90, pfm.defaults("part.p2")["Dry Level"], 20)[0])
-        self.assertEqual(doc["nodes"][0]["plugin"]["version"], "0.20.2")
+        self.assertEqual(doc["nodes"][0]["plugin"]["version"], "0.20.4")
 
     def test_a_build_with_its_own_contexts_gets_the_contexts_snapshot(self):
         _, ns, _ = convert(analog(Voltage_Drift=0), contexts=True)
@@ -331,10 +331,10 @@ class Controls(unittest.TestCase):
 class Switch(unittest.TestCase):
     def test_the_version_is_pinned_to_the_one_tested(self):
         self.assertEqual(performance.SUPPORTED[va.PLUGIN_ID], "0.20")
-        self.assertTrue(published.supported(va.PLUGIN_ID, "0.20.2"))
+        self.assertTrue(published.supported(va.PLUGIN_ID, "0.20.4"))
         self.assertFalse(published.supported(va.PLUGIN_ID, "0.8.0"))
         self.assertFalse(published.supported(va.PLUGIN_ID, "0.17.0"))
-        self.assertEqual(cli.pins(["org.oscairn.va=0.20.2"]), {va.PLUGIN_ID: "0.20.2"})
+        self.assertEqual(cli.pins(["org.oscairn.va=0.20.4"]), {va.PLUGIN_ID: "0.20.4"})
         self.assertEqual(va.TABLE["plugin"], "0.18.2")
 
     def test_va_needs_the_engines_coverage_tool_and_the_engine_switches_are_gone(self):
