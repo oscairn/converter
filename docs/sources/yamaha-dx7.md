@@ -40,7 +40,7 @@ Flags accepted by `perfconv dx7`.
 | `--limit` | no |  | convert at most this many voices |
 | `--name` | no |  | library name (default: input filename stem) |
 | `--no-checksum` | no |  | ignore SysEx checksum errors |
-| `--plugin-version` | no |  | org.oscairn.fm version to write (default: 0.6.16) |
+| `--plugin-version` | no |  | org.oscairn.fm version to write (default: 0.7.2) |
 | `-o/--out` | yes |  | output Format 4 .olib archive path |
 | `FILE` | yes |  | DX7 / Dexed .syx file (32-voice VMEM or 1-voice VCED) |
 

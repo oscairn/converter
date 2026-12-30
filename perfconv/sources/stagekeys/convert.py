@@ -20,11 +20,11 @@ from ..roland import keys as roland_keys
 from . import models, parser
 
 PIANO_PLUGIN_ID = "org.oscairn.piano"
-PIANO_PLUGIN_VERSION = "0.3.2"
+PIANO_PLUGIN_VERSION = "0.4.2"
 PIANO_MODEL_TYPE = models.PIANO_MODEL_FORMAT
 
 EP_PLUGIN_ID = "org.oscairn.ep"
-EP_PLUGIN_VERSION = "0.4.0"
+EP_PLUGIN_VERSION = "0.5.2"
 EP_MODEL_TYPE = models.EP_MODEL_FORMAT
 
 # Default CLAP parameters for org.oscairn.piano (docs/parameters.md, IDs 1..24)

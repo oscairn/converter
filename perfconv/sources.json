@@ -431,7 +431,7 @@
       ],
       "converts_to": {
         "plugins": [
-          {"id": "org.oscairn.classical-organ", "name": "Oscairn Classical Organ", "role": "Sampled or modeled pipe organ (0.6.0 schema with generals and bassCouplerMode)"}
+          {"id": "org.oscairn.classical-organ", "name": "Oscairn Classical Organ", "role": "Sampled or modeled pipe organ (0.7.2 schema with generals and bassCouplerMode)"}
         ],
         "models": ["org.oscairn.classical-organ.model"],
         "artifacts": [".olib", ".oscairn", ".osound", ".oorgan-model", ".osp"]
@@ -485,7 +485,7 @@
       "instrument": "Stage Pianos & Electric Pianos (Yamaha, Kawai, Nord, Korg, Casio, Rhodes, Wurlitzer, Clavinet, Lounge Lizard)",
       "status": "experimental",
       "command": "perfconv convert --from stage-keys",
-      "summary": "Multi-maker stage piano & electric piano models, presets & SysEx (.json, .toml, .llp, .ini, .xml, .syx) to Oscairn Piano 0.3.2 & EP 0.4.0",
+      "summary": "Multi-maker stage piano & electric piano models, presets & SysEx (.json, .toml, .llp, .ini, .xml, .syx) to Oscairn Piano 0.4.2 & EP 0.5.2",
       "formats": [
         {"extension": ".json", "container": "Open Stage Keys / RFC 0052 JSON", "description": "Multi-maker acoustic piano & EP voicing tables and preset banks, or direct .opiano-model / .oep-model JSON"},
         {"extension": ".toml", "container": "Open Stage Keys TOML", "description": "TOML multi-maker acoustic piano & EP voicing and preset bank definition"},
@@ -503,8 +503,8 @@
       ],
       "converts_to": {
         "plugins": [
-          {"id": "org.oscairn.piano", "name": "Oscairn Piano", "role": "Modeled acoustic pianos (0.3.2, 24-parameter OSCS v1 state)"},
-          {"id": "org.oscairn.ep", "name": "Oscairn EP", "role": "Modeled tine, reed & clavinet electric pianos (0.4.0, 26-parameter OSCS v1 state)"},
+          {"id": "org.oscairn.piano", "name": "Oscairn Piano", "role": "Modeled acoustic pianos (0.4.2, 24-parameter OSCS v1 state)"},
+          {"id": "org.oscairn.ep", "name": "Oscairn EP", "role": "Modeled tine, reed & clavinet electric pianos (0.5.2, 26-parameter OSCS v1 state)"},
           {"id": "org.oscairn.effects.reverb", "name": "Oscairn FX Reverb", "role": "Optional stage reverb"},
           {"id": "org.oscairn.effects.chorus", "name": "Oscairn FX Chorus", "role": "Optional stereo chorus"}
         ],
@@ -539,7 +539,7 @@
       ],
       "converts_to": {
         "plugins": [
-          {"id": "org.oscairn.classical-organ", "name": "Oscairn Classical Organ", "role": "Sampled or modeled pipe organ (0.6.0 schema with generals and bassCouplerMode)"}
+          {"id": "org.oscairn.classical-organ", "name": "Oscairn Classical Organ", "role": "Sampled or modeled pipe organ (0.7.2 schema with generals and bassCouplerMode)"}
         ],
         "models": ["org.oscairn.classical-organ.model"],
         "artifacts": [".olib", ".oscairn", ".osound", ".oorgan-model", ".osp"]
@@ -569,7 +569,7 @@
       ],
       "converts_to": {
         "plugins": [
-          {"id": "org.oscairn.sampler", "name": "Oscairn Sampler", "role": "Multisample instruments (--target sampler, 0.15.1)"},
+          {"id": "org.oscairn.sampler", "name": "Oscairn Sampler", "role": "Multisample instruments (--target sampler, 0.15.4)"},
           {"id": "org.oscairn.piano", "name": "Oscairn Piano", "role": "Acoustic piano models (--target piano, .opiano-model)"},
           {"id": "org.oscairn.ep", "name": "Oscairn EP", "role": "Electric piano models (--target ep, .oep-model)"}
         ],
@@ -638,7 +638,7 @@
       ],
       "converts_to": {
         "plugins": [
-          {"id": "org.oscairn.sampler", "name": "Oscairn Sampler", "role": "General-purpose multisample & drum instruments (0.15.1)"}
+          {"id": "org.oscairn.sampler", "name": "Oscairn Sampler", "role": "General-purpose multisample & drum instruments (0.15.4)"}
         ],
         "models": [],
         "artifacts": [".olib", ".oscairn", ".osound", ".owf", ".osp"]
@@ -656,7 +656,7 @@
       "instrument": "JUNO-106 & JX-8P (Classic Analog SysEx)",
       "status": "experimental",
       "command": "perfconv convert --from roland-analog-syx",
-      "summary": "Classic Roland Analog SysEx (JUNO-106 & JX-8P .syx) to Oscairn VA 0.20.0",
+      "summary": "Classic Roland Analog SysEx (JUNO-106 & JX-8P .syx) to Oscairn VA 0.20.2",
       "formats": [
         {"extension": ".syx", "container": "MIDI SysEx (1984 JUNO-106)", "description": "Single patch or multi-patch bank (F0 41 30/31/32 <ch> [patch] <18 data bytes> F7)"},
         {"extension": ".syx", "container": "MIDI SysEx (1985 JX-8P)", "description": "Single patch or multi-patch bank (F0 41 35/36 <ch> 21 20 01 [patch] <59 data bytes> F7)"}
@@ -667,7 +667,7 @@
       ],
       "converts_to": {
         "plugins": [
-          {"id": "org.oscairn.va", "name": "Oscairn VA", "role": "JUNO-106 & JX-8P analog synthesis patches (0.20.0)"},
+          {"id": "org.oscairn.va", "name": "Oscairn VA", "role": "JUNO-106 & JX-8P analog synthesis patches (0.20.2)"},
           {"id": "org.oscairn.effects.chorus", "name": "Oscairn FX Chorus", "role": "BBD Chorus I/II when enabled"}
         ],
         "models": [
@@ -703,7 +703,7 @@
       ],
       "converts_to": {
         "plugins": [
-          {"id": "org.oscairn.sampler", "name": "Oscairn Sampler", "role": "Multisample instruments (--target sampler, 0.15.1)"},
+          {"id": "org.oscairn.sampler", "name": "Oscairn Sampler", "role": "Multisample instruments (--target sampler, 0.15.4)"},
           {"id": "org.oscairn.piano", "name": "Oscairn Piano", "role": "Acoustic piano models (--target piano, .opiano-model)"},
           {"id": "org.oscairn.ep", "name": "Oscairn EP", "role": "Electric piano models (--target ep, .oep-model)"}
         ],

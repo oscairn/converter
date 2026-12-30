@@ -10,7 +10,7 @@ import unittest
 import zipfile
 from unittest import mock
 
-from perfconv import cli, oscairn, pfm, sourcedocs, sources
+from perfconv import cli, oscairn, performance, pfm, sourcedocs, sources
 from perfconv.oscairn import _platform as real_platform
 from perfconv.sources import Prepared, Source, yamaha
 from tests import fixtures as fx
@@ -27,7 +27,8 @@ class Base(unittest.TestCase):
         self.src = os.path.join(self.tmp.name, "src")
         os.makedirs(self.src)
         fx.stand_in_engines(self)
-        for p in (mock.patch("perfconv.clapinfo.descriptors", declared), mock.patch("perfconv.oscairn._platform", lambda: "macos-arm64")):
+        for p in (mock.patch("perfconv.clapinfo.descriptors", declared), mock.patch("perfconv.oscairn._platform", lambda: "macos-arm64"),
+                  mock.patch.dict(performance.SUPPORTED, {"org.oscairn.fm": "0.6"})):
             p.start()
             self.addCleanup(p.stop)
 

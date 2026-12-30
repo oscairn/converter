@@ -236,7 +236,7 @@ class Documents(unittest.TestCase):
         from perfconv import performance
         self.assertEqual({p: performance.Plugins().pooled(p) for p in ("org.oscairn.fm", "org.oscairn.sampler", "org.oscairn.va")},
                          {"org.oscairn.fm": False, "org.oscairn.sampler": False, "org.oscairn.va": False})
-        self.assertEqual(performance.Plugins().version("org.oscairn.va"), "0.18.2")
+        self.assertEqual(performance.Plugins().version("org.oscairn.va"), "0.20.2")
 
     def test_part_inputs_carry_the_voice_budget_fields(self):
         # Oscairn requires them (RFC 0018 step 2); 0 and 0 are the behaviour before them

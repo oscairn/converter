@@ -111,7 +111,8 @@ class Published(unittest.TestCase):
         os.makedirs(self.src)
         fx.stand_in_engines(self)
         for p in (mock.patch("perfconv.clapinfo.descriptors", declared),
-                  mock.patch("perfconv.oscairn._platform", lambda: "macos-arm64")):
+                  mock.patch("perfconv.oscairn._platform", lambda: "macos-arm64"),
+                  mock.patch.dict(performance.SUPPORTED, {fm2.PLUGIN_ID: "0.6"})):
             p.start()
             self.addCleanup(p.stop)
 
@@ -642,7 +643,8 @@ class Format4(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         for p in (mock.patch("perfconv.clapinfo.descriptors", declared),
-                  mock.patch("perfconv.oscairn._platform", lambda: "macos-arm64")):
+                  mock.patch("perfconv.oscairn._platform", lambda: "macos-arm64"),
+                  mock.patch.dict(performance.SUPPORTED, {fm2.PLUGIN_ID: "0.6"})):
             p.start()
             self.addCleanup(p.stop)
 

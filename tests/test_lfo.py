@@ -10,7 +10,7 @@ from tests.test_controls import box, drive
 from tests.test_effects import ins
 
 LEVEL = effects.PRESENCE_SET << 8 | 2  # Presence's Parameter 3, 0-120 in steps of 0.1 dB from -6: the one the law was measured on
-VERSIONS = {effects.PACKAGE_ID: "0.7.5"}
+VERSIONS = {effects.PACKAGE_ID: "0.7.5", fm2.PLUGIN_ID: "0.6.16"}
 
 
 def presence(engine=2, slot=1, destination=2, depth=48, raw=60, p1=(), **values):
