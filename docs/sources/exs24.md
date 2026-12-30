@@ -24,7 +24,7 @@ Apple Logic / GarageBand EXS24 instruments (.exs) to Oscairn Sampler, Piano & EP
 
 | Oscairn Plugin | Plugin ID | Role |
 | --- | --- | --- |
-| Oscairn Sampler | `org.oscairn.sampler` | Multisample instruments (--target sampler, 0.15.1) |
+| Oscairn Sampler | `org.oscairn.sampler` | Multisample instruments (--target sampler, 0.15.4) |
 | Oscairn Piano | `org.oscairn.piano` | Acoustic piano models (--target piano, .opiano-model) |
 | Oscairn EP | `org.oscairn.ep` | Electric piano models (--target ep, .oep-model) |
 

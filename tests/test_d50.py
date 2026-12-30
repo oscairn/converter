@@ -287,7 +287,7 @@ class ArchiveAndCLI(unittest.TestCase):
         for version in (None, "9.9.9"):
             d50.convert_syx(path, path + ".olib", plugin_version=version)
             manifest, _ = oscairn.read_archive(path + ".olib")
-            self.assertEqual(manifest["dependencies"], {"packages": [{"id": "org.oscairn.la", "version": version or "0.1.2"}]})
+            self.assertEqual(manifest["dependencies"], {"packages": [{"id": "org.oscairn.la", "version": version or "0.1.6"}]})
 
     def test_an_incomplete_patch_is_skipped_with_a_warning(self):
         bank = encode_patch(name="Whole") + encode_patch(name="Cut")

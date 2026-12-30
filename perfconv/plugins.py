@@ -16,38 +16,46 @@ EP_PLUGIN_ID = "org.oscairn.ep"
 EP_PLUGIN_FILE = "oscairn-ep.clap"
 CLASSICAL_ORGAN_PLUGIN_ID = "org.oscairn.classical-organ"
 CLASSICAL_ORGAN_PLUGIN_FILE = "oscairn-classical-organ.clap"
+LA_PLUGIN_ID = "org.oscairn.la"
+LA_PLUGIN_FILE = "oscairn-la.clap"
+MATRIARCH_PLUGIN_ID = "org.oscairn.matriarch"
+MATRIARCH_PLUGIN_FILE = "oscairn-matriarch.clap"
 
 DEFAULT_VERSION = "0.1.0"  # for an engine whose build is not here, or not loadable on this machine
 RELEASED = {
-    va.PLUGIN_ID: "0.18.2",
-    pcm.PLUGIN_ID: "0.13.4",
-    fm2.PLUGIN_ID: "0.6.16",
-    ARP_PLUGIN_ID: "0.3.2",
-    organ.PLUGIN_ID: "0.2.6",  # engines whose current release is past DEFAULT_VERSION
-    PIANO_PLUGIN_ID: "0.4.0",
-    EP_PLUGIN_ID: "0.4.0",
-    CLASSICAL_ORGAN_PLUGIN_ID: "0.6.0",
-    # the effect plugins as org.oscairn.effects 0.7.4 holds them
-    effects.REVERB: "0.11.1",
-    effects.EQ: "0.5.1",
-    effects.DELAY: "0.6.1",
-    effects.DYNAMICS: "0.7.1",
-    effects.TREMOLO_ROTARY: "0.6.1",
-    effects.CHORUS: "0.6.1",
-    effects.AMP_CHAIN_PLUGIN: "0.6.1",
-    effects.ROTARY: "0.5.1",
+    va.PLUGIN_ID: "0.20.2",
+    pcm.PLUGIN_ID: "0.15.4",
+    fm2.PLUGIN_ID: "0.7.2",
+    ARP_PLUGIN_ID: "0.4.0",
+    organ.PLUGIN_ID: "0.3.1",  # engines whose current release is past DEFAULT_VERSION
+    PIANO_PLUGIN_ID: "0.4.2",
+    EP_PLUGIN_ID: "0.5.2",
+    CLASSICAL_ORGAN_PLUGIN_ID: "0.7.2",
+    LA_PLUGIN_ID: "0.1.6",
+    MATRIARCH_PLUGIN_ID: "0.2.3",
+    # the effect plugins as org.oscairn.effects 0.9.0 holds them
+    effects.REVERB: "0.11.4",
+    effects.EQ: "0.5.4",
+    effects.DELAY: "0.6.4",
+    effects.DYNAMICS: "0.7.4",
+    effects.TREMOLO_ROTARY: "0.6.4",
+    effects.CHORUS: "0.6.4",
+    effects.AMP_CHAIN_PLUGIN: "0.6.4",
+    effects.ROTARY: "0.5.4",
 }
 # The plugin versions whose formats the converter writes, by series (0.x: a new minor version may
 # change them): --published takes the newest published release in its plugin's series.
 SUPPORTED = {
-    ARP_PLUGIN_ID: "0.3",
-    va.PLUGIN_ID: "0.18.2",
-    pcm.PLUGIN_ID: "0.13",
-    fm2.PLUGIN_ID: "0.6",
-    organ.PLUGIN_ID: "0.2",
+    ARP_PLUGIN_ID: "0.4",
+    va.PLUGIN_ID: "0.20",
+    pcm.PLUGIN_ID: "0.15",
+    fm2.PLUGIN_ID: "0.7",
+    organ.PLUGIN_ID: "0.3",
     PIANO_PLUGIN_ID: "0.4",
-    EP_PLUGIN_ID: "0.4",
-    CLASSICAL_ORGAN_PLUGIN_ID: "0.6",
+    EP_PLUGIN_ID: "0.5",
+    CLASSICAL_ORGAN_PLUGIN_ID: "0.7",
+    LA_PLUGIN_ID: "0.1",
+    MATRIARCH_PLUGIN_ID: "0.2",
     effects.EQ: "0.5",
     effects.DELAY: "0.6",
     effects.DYNAMICS: effects.DYNAMICS_SERIES,
@@ -66,6 +74,8 @@ PLUGIN_FILES = {
     PIANO_PLUGIN_ID: PIANO_PLUGIN_FILE,
     EP_PLUGIN_ID: EP_PLUGIN_FILE,
     CLASSICAL_ORGAN_PLUGIN_ID: CLASSICAL_ORGAN_PLUGIN_FILE,
+    LA_PLUGIN_ID: LA_PLUGIN_FILE,
+    MATRIARCH_PLUGIN_ID: MATRIARCH_PLUGIN_FILE,
     effects.EQ: effects.PLUGIN_FILE,
     effects.DELAY: effects.PLUGIN_FILE,
     effects.DYNAMICS: effects.PLUGIN_FILE,
@@ -83,6 +93,8 @@ ENGINE_NAMES = {
     PIANO_PLUGIN_ID: "Oscairn Piano",
     EP_PLUGIN_ID: "Oscairn EP",
     CLASSICAL_ORGAN_PLUGIN_ID: "Oscairn Classical Organ",
+    LA_PLUGIN_ID: "Oscairn LA",
+    MATRIARCH_PLUGIN_ID: "Oscairn Matriarch",
 }
 
 

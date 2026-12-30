@@ -139,7 +139,7 @@ class Choice(unittest.TestCase):
         for held in ("PartVolume", "PartPan", "PartNoteLimitLow"):  # the Part's level, pan and limits are Oscairn's, not the engine's
             self.assertNotIn(held, v)
         self.assertEqual(doc["parts"][0]["level"], performance.levels.part_level(90, pfm.defaults("part.p2")["Dry Level"], 20)[0])
-        self.assertEqual(doc["nodes"][0]["plugin"]["version"], "0.18.2")
+        self.assertEqual(doc["nodes"][0]["plugin"]["version"], "0.20.2")
 
     def test_a_build_with_its_own_contexts_gets_the_contexts_snapshot(self):
         _, ns, _ = convert(analog(Voltage_Drift=0), contexts=True)
@@ -174,7 +174,7 @@ class Choice(unittest.TestCase):
         self.assertEqual([g["fix"] for g in gaps], ["clamped to 144, the range its law was measured over", "box 2 switched off"])
 
     def test_a_box_on_an_envelope_follower_plays_on_an_input_no_lane_uses(self):
-        for src, reads in ((21, 21), (22, 18), (37, 18), (39, None)):  # tests/test_motion.py has what drives it
+        for src, reads in ((21, 21), (22, 22), (37, 37), (39, None)):  # tests/test_motion.py has what drives it
             p = analog(Voltage_Drift=0)
             fx.set_values(p, ("ctrlbox", 2), "part.ctrlbox", _={"Controller Set Switch": 1, "Controller Set Source": src,
                                                                 "Controller Set Destination": 131, "Controller Set Polarity": 1})
@@ -330,11 +330,11 @@ class Controls(unittest.TestCase):
 
 class Switch(unittest.TestCase):
     def test_the_version_is_pinned_to_the_one_tested(self):
-        self.assertEqual(performance.SUPPORTED[va.PLUGIN_ID], "0.18.2")
-        self.assertTrue(published.supported(va.PLUGIN_ID, "0.18.2"))
+        self.assertEqual(performance.SUPPORTED[va.PLUGIN_ID], "0.20")
+        self.assertTrue(published.supported(va.PLUGIN_ID, "0.20.2"))
         self.assertFalse(published.supported(va.PLUGIN_ID, "0.8.0"))
         self.assertFalse(published.supported(va.PLUGIN_ID, "0.17.0"))
-        self.assertEqual(cli.pins(["org.oscairn.va=0.18.2"]), {va.PLUGIN_ID: "0.18.2"})
+        self.assertEqual(cli.pins(["org.oscairn.va=0.20.2"]), {va.PLUGIN_ID: "0.20.2"})
         self.assertEqual(va.TABLE["plugin"], "0.18.2")
 
     def test_va_needs_the_engines_coverage_tool_and_the_engine_switches_are_gone(self):

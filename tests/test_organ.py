@@ -170,7 +170,7 @@ class Convert(unittest.TestCase):
         rep, doc, states = self.convert(perf, drawbar_organ=True)
         self.assertEqual(rep.parts[0]["target"], "Oscairn Organ")
         node = next(n for n in doc["nodes"] if n["plugin"]["id"] == organ.PLUGIN_ID)
-        self.assertEqual(node["plugin"]["version"], "0.2.6")
+        self.assertEqual(node["plugin"]["version"], "0.3.1")
         self.assertEqual(node.get("assets", []), [])  # the built-in voicing model: nothing to install
         _, v, _, _, _ = words(states[node["key"]].state)
         self.assertEqual(v[:3], [8, 0, 4])
@@ -182,7 +182,7 @@ class Convert(unittest.TestCase):
         self.assertNotIn(organ.PLUGIN_ID, [n["plugin"]["id"] for n in doc["nodes"]])
 
     def test_supported_series_and_plugin_file(self):
-        self.assertEqual(performance.SUPPORTED[organ.PLUGIN_ID], "0.2")
+        self.assertEqual(performance.SUPPORTED[organ.PLUGIN_ID], "0.3")
         self.assertEqual(performance.PLUGIN_FILES[organ.PLUGIN_ID], "oscairn-organ.clap")
         self.assertEqual(performance.ENGINE_NAMES[organ.PLUGIN_ID], "Oscairn Organ")
 

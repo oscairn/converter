@@ -23,7 +23,7 @@ from ... import oscairn
 
 PLUGIN_ID = "org.oscairn.la"
 PLUGIN_FILE = "oscairn-la.clap"
-PLUGIN_VERSION = "0.1.2"
+PLUGIN_VERSION = "0.1.6"
 
 STATE_MAGIC = b"OSCS"
 STATE_FORMAT = 1

@@ -248,7 +248,7 @@ class RolandConvertUnitTests(unittest.TestCase):
             ("WAVE", svz.pack_wave_header(wave_hdr, _sine_pcm16(512, 440.0))),
         ])
         bank = zencore.parse_svz(raw, "grand.svz")
-        plugins = plugin_catalog.Plugins()
+        plugins = plugin_catalog.Plugins(versions={pcm.PLUGIN_ID: "0.13.4"})
         waves_dir = self._write_waves_dir()
 
         rep, (doc, states), sounds, assets = roland_convert.convert_bank(
@@ -308,7 +308,7 @@ class RolandConvertUnitTests(unittest.TestCase):
         tone = _bridged_va_and_1c_tone()
         raw = svz.pack_svz([("ZCOR", zencore.pack_zcor(tone))])
         bank = zencore.parse_svz(raw, "hybrid.svz")
-        plugins = plugin_catalog.Plugins()
+        plugins = plugin_catalog.Plugins(versions={pcm.PLUGIN_ID: "0.13.4"})
 
         rep, (doc, _), sounds, assets = roland_convert.convert_bank(
             bank, os.path.join(self.tmp.name, "hybrid.svz"), plugins,
