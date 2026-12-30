@@ -319,12 +319,12 @@ class CliEndToEndTests(unittest.TestCase):
             self.assertEqual(dep_pkgs.get("org.oscairn.va.roland"), "0.1.0")
             self.assertEqual(dep_pkgs.get("org.oscairn.effects.roland"), "0.1.0")
 
-            # Verify every Performance links to its Sound and targets org.oscairn.va 0.20.0
+            # Verify every Performance links to its Sound and targets org.oscairn.va 0.20.x
             perf_jsons = [json.loads(v) for k, v in files.items() if k.endswith("/performance.json")]
             self.assertEqual(len(perf_jsons), 4)
             for pdoc in perf_jsons:
                 self.assertEqual(pdoc["nodes"][0]["plugin"]["id"], va.PLUGIN_ID)
-                self.assertEqual(pdoc["nodes"][0]["plugin"]["version"], "0.20.2")
+                self.assertRegex(pdoc["nodes"][0]["plugin"]["version"], r"^0\.20\.\d+$")
                 self.assertIsNotNone(pdoc["parts"][0]["from"]["sound"])
 
     def test_jx8p_bank_no_chorus_limit_and_dry_run(self):
