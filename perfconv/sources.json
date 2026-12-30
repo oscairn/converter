@@ -82,7 +82,8 @@
       "targets": [
         {"source_engine": "DX7 6-op FM", "oscairn_engine": "Oscairn FM", "plugin_id": "org.oscairn.fm"}
       ],
-      "not_carried": "Function parameters outside VCED/VMEM",
+      "not_carried": "Function parameters outside VCED/VMEM (use --mono for monophonic mode); fixed-mode frequency quantized to 1/128-octave steps; LFO pitch mod depth quantized to engine steps; operator key-on phase reset off continues the voice slot's phase rather than free-running",
+      "provenance": "Anyone may run `perfconv dx7` on their own `.syx` files for personal use. Converting a patch does not change who it belongs to: distributed Oscairn packs may only ship patches whose authors released them openly under an explicit license (such as CC0 / public domain, or a separate GPL package with upstream notice) or original patches created by the project — never Yamaha ROM/factory cartridges or collections of unknown origin.",
       "tests": ["tests/test_dx7.py"]
     },
     {

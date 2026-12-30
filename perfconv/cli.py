@@ -107,6 +107,7 @@ def build_parser(source, target=None):
     dx.add_argument("--name", help="library name (default: input filename stem)")
     dx.add_argument("--limit", type=int, help="convert at most this many voices")
     dx.add_argument("--no-checksum", action="store_true", help="ignore SysEx checksum errors")
+    dx.add_argument("--mono", action="store_true", help="write voices in monophonic mode (mono_poly=0; default: polyphonic)")
     dx.add_argument("--plugin-version", help=f"org.oscairn.fm version to write (default: {performance.RELEASED['org.oscairn.fm']})")
     d5.add_argument("file", help="Roland D-50 .syx file (single edit-buffer patch or 64-patch bank dump)")
     d5.add_argument("-o", "--out", required=True, help="output Format 4 .olib archive path")
@@ -218,9 +219,10 @@ def _main(argv=None):
 
 
 def _convert_syx(module, args):
+    extra = {"mono": True} if getattr(args, "mono", False) else {}
     try:
         return module.convert_syx(args.file, args.out, name=args.name, limit=args.limit,
-                                  verify_checksum=not args.no_checksum, plugin_version=args.plugin_version)
+                                  verify_checksum=not args.no_checksum, plugin_version=args.plugin_version, **extra)
     except (OSError, ValueError) as e:  # a file that cannot be read or written, or is not such a dump
         if os.environ.get("PERFCONV_TRACE"):
             traceback.print_exc()

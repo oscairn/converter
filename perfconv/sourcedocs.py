@@ -119,8 +119,10 @@ def render_catalog_source(entry, subparser):
            f"- **Status:** `{entry['status']}`",
            f"- **CLI:** `python3 -m {entry['command']} ...`", ""]
     out += _catalog_sections(entry)
-    out += ["## What it loses / approximations", "", entry["not_carried"] + ".", "",
-            "## CLI flags", "", f"Flags accepted by `{entry['command']}`.", "",
+    out += ["## What it loses / approximations", "", entry["not_carried"] + ".", ""]
+    if entry.get("provenance"):
+        out += ["## Patch provenance & licensing", "", entry["provenance"], ""]
+    out += ["## CLI flags", "", f"Flags accepted by `{entry['command']}`.", "",
             "| Flag | Required | Default | What |", "| --- | --- | --- | --- |"]
     out += [f"| `{f}` | {r} | {d} | {h} |" for f, r, d, h, _ in sorted(rows)]
     out.append("")
