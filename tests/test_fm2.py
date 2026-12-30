@@ -49,7 +49,7 @@ class Mapping(unittest.TestCase):
 
     def test_the_table_is_the_released_plugins(self):
         self.assertEqual((fm2.TABLE["commit"], fm2.TABLE["plugin_version"]), ("8302e06", "0.6.16"))
-        self.assertEqual(performance.RELEASED[fm2.PLUGIN_ID], "0.7.2")
+        self.assertEqual(performance.RELEASED[fm2.PLUGIN_ID], "0.7.4")
 
     def test_the_part_converted_at_its_defaults_sounds_as_the_stored_defaults(self):
         values, sec = convert(fx.part(2))

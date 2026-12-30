@@ -22,7 +22,7 @@ from ... import oscairn, report
 from . import models, parser
 
 ORGAN_PLUGIN_ID = "org.oscairn.organ"
-ORGAN_PLUGIN_VERSION = "0.3.1"
+ORGAN_PLUGIN_VERSION = "0.3.3"
 ORGAN_VOICING_TYPE = models.VOICING_FORMAT
 
 STATE_MAGIC = b"ORG1"

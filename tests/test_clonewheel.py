@@ -13,7 +13,7 @@ from perfconv.sources.clonewheel import convert as cw_convert, models, parser
 
 def _plugins():
     return plugin_catalog.Plugins(versions={
-        cw_convert.ORGAN_PLUGIN_ID: "0.3.1",
+        cw_convert.ORGAN_PLUGIN_ID: "0.3.3",
     })
 
 
@@ -239,7 +239,7 @@ class JsonTomlSyxConversionTest(unittest.TestCase):
             _plugins(),
         )
         self.assertIsNone(rep.error)
-        self.assertEqual(pdoc["nodes"][0]["plugin"]["version"], "0.3.1")
+        self.assertEqual(pdoc["nodes"][0]["plugin"]["version"], "0.3.3")
         v_rel = next(k for k in assets if k.endswith("/voicing.json"))
         vdoc = json.loads(assets[v_rel].decode("utf-8"))
         models.validate_voicing_doc(vdoc)
@@ -379,7 +379,7 @@ class CliEndToEndTest(unittest.TestCase):
             perf_entry = next(name for name in files if name.endswith("/performance.json"))
             pdoc = json.loads(files[perf_entry].decode("utf-8"))
             self.assertEqual(pdoc["nodes"][0]["plugin"]["id"], "org.oscairn.organ")
-            self.assertEqual(pdoc["nodes"][0]["plugin"]["version"], "0.3.1")
+            self.assertEqual(pdoc["nodes"][0]["plugin"]["version"], "0.3.3")
             self.assertEqual(pdoc["nodes"][0]["itemChoices"][0]["sha256"], vsha)
 
             state_entry = next(name for name in files if name.endswith("/state/state.clap") and "Performances/" in name)

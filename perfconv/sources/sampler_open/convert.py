@@ -32,7 +32,7 @@ from ..piano import sfz as piano_sfz
 from ..yamaha import waves
 
 SAMPLER_PLUGIN_ID = pcm.PLUGIN_ID
-SAMPLER_DEFAULT_VERSION = "0.15.4"
+SAMPLER_DEFAULT_VERSION = "0.15.6"
 MAX_SAMPLE_BYTES = 128 << 20
 MAX_ELEMENTS = 73
 

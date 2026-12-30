@@ -170,7 +170,7 @@ class Convert(unittest.TestCase):
         rep, doc, states = self.convert(perf, drawbar_organ=True)
         self.assertEqual(rep.parts[0]["target"], "Oscairn Organ")
         node = next(n for n in doc["nodes"] if n["plugin"]["id"] == organ.PLUGIN_ID)
-        self.assertEqual(node["plugin"]["version"], "0.3.1")
+        self.assertEqual(node["plugin"]["version"], "0.3.3")
         self.assertEqual(node.get("assets", []), [])  # the built-in voicing model: nothing to install
         _, v, _, _, _ = words(states[node["key"]].state)
         self.assertEqual(v[:3], [8, 0, 4])

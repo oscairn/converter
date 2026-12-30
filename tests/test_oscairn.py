@@ -86,7 +86,7 @@ class Documents(unittest.TestCase):
             {"library": "", "path": "org.oscairn.effects.rotary-model:yamaha-vcm-classic", "sha256": h1, "optional": True},
             {"library": "", "path": "org.oscairn.effects.rotary-model:yamaha-vcm-classic", "sha256": h1, "optional": True},
         ]
-        n = oscairn.node("node-1", "Organ", "org.oscairn.organ", "0.2.3", "/x/oscairn-organ.clap", assets=assets)
+        n = oscairn.node("node-1", "Organ", "org.oscairn.organ", "0.2.5", "/x/oscairn-organ.clap", assets=assets)
         expected = {"items": [
             {"type": "org.oscairn.effects.rotary-model", "id": "yamaha-vcm-classic", "sha256": h1},
             {"type": "org.oscairn.organ.voicing", "id": "b3-classic", "sha256": h2},
@@ -128,7 +128,7 @@ class Documents(unittest.TestCase):
                                  assets=[oscairn.model_asset("org.oscairn.effects.reverb-model", "org.oscairn.reverb.yamaha-spx-hall", h1)],
                                  item_choices=[{"picker": "model", "value": 0, "type": "org.oscairn.effects.reverb-model",
                                                 "id": "org.oscairn.reverb.yamaha-spx-hall", "sha256": h1}])
-        n2 = oscairn.effect_node("node-2", "Dly", "org.oscairn.effects.delay", "0.3.1", "/x/fx.clap",
+        n2 = oscairn.effect_node("node-2", "Dly", "org.oscairn.effects.delay", "0.3.3", "/x/fx.clap",
                                  item_choices=[{"picker": "model", "value": 1, "type": "org.oscairn.effects.delay-model",
                                                 "id": "org.oscairn.delay.yamaha-delay-lr", "sha256": h2}])
         self.assertEqual(oscairn.item_dependencies([n1, n2]), {"items": [
@@ -236,7 +236,7 @@ class Documents(unittest.TestCase):
         from perfconv import performance
         self.assertEqual({p: performance.Plugins().pooled(p) for p in ("org.oscairn.fm", "org.oscairn.sampler", "org.oscairn.va")},
                          {"org.oscairn.fm": False, "org.oscairn.sampler": False, "org.oscairn.va": False})
-        self.assertEqual(performance.Plugins().version("org.oscairn.va"), "0.20.2")
+        self.assertEqual(performance.Plugins().version("org.oscairn.va"), "0.20.4")
 
     def test_part_inputs_carry_the_voice_budget_fields(self):
         # Oscairn requires them (RFC 0018 step 2); 0 and 0 are the behaviour before them

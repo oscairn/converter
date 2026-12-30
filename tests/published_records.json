@@ -4,180 +4,180 @@
  "releases": [
   {
    "id": "org.oscairn.fm",
-   "release": "0.7.2",
+   "release": "0.7.4",
    "channel": "stable",
    "yanked": null,
    "kind": "plugin",
    "plugins": [
     [
      "org.oscairn.fm",
-     "0.7.2"
+     "0.7.4"
     ]
    ]
   },
   {
    "id": "org.oscairn.sampler",
-   "release": "0.15.4",
+   "release": "0.15.6",
    "channel": "stable",
    "yanked": null,
    "kind": "plugin",
    "plugins": [
     [
      "org.oscairn.sampler",
-     "0.15.4"
+     "0.15.6"
     ]
    ]
   },
   {
    "id": "org.oscairn.va",
-   "release": "0.20.2",
+   "release": "0.20.4",
    "channel": "stable",
    "yanked": null,
    "kind": "plugin",
    "plugins": [
     [
      "org.oscairn.va",
-     "0.20.2"
+     "0.20.4"
     ]
    ]
   },
   {
    "id": "org.oscairn.arpeggiator",
-   "release": "0.4.0",
+   "release": "0.4.1",
    "channel": "stable",
    "yanked": null,
    "kind": "plugin",
    "plugins": [
     [
      "org.oscairn.arpeggiator",
-     "0.4.0"
+     "0.4.1"
     ]
    ]
   },
   {
    "id": "org.oscairn.organ",
-   "release": "0.3.1",
+   "release": "0.3.3",
    "channel": "stable",
    "yanked": null,
    "kind": "plugin",
    "plugins": [
     [
      "org.oscairn.organ",
-     "0.3.1"
+     "0.3.3"
     ]
    ]
   },
   {
    "id": "org.oscairn.piano",
-   "release": "0.4.2",
+   "release": "0.4.4",
    "channel": "stable",
    "yanked": null,
    "kind": "plugin",
    "plugins": [
     [
      "org.oscairn.piano",
-     "0.4.2"
+     "0.4.4"
     ]
    ]
   },
   {
    "id": "org.oscairn.ep",
-   "release": "0.5.2",
+   "release": "0.5.4",
    "channel": "stable",
    "yanked": null,
    "kind": "plugin",
    "plugins": [
     [
      "org.oscairn.ep",
-     "0.5.2"
+     "0.5.4"
     ]
    ]
   },
   {
    "id": "org.oscairn.classical-organ",
-   "release": "0.7.2",
+   "release": "0.7.4",
    "channel": "stable",
    "yanked": null,
    "kind": "plugin",
    "plugins": [
     [
      "org.oscairn.classical-organ",
-     "0.7.2"
+     "0.7.4"
     ]
    ]
   },
   {
    "id": "org.oscairn.la",
-   "release": "0.1.6",
+   "release": "0.1.8",
    "channel": "stable",
    "yanked": null,
    "kind": "plugin",
    "plugins": [
     [
      "org.oscairn.la",
-     "0.1.6"
+     "0.1.8"
     ]
    ]
   },
   {
    "id": "org.oscairn.matriarch",
-   "release": "0.2.3",
+   "release": "0.2.5",
    "channel": "stable",
    "yanked": null,
    "kind": "plugin",
    "plugins": [
     [
      "org.oscairn.matriarch",
-     "0.2.3"
+     "0.2.5"
     ]
    ]
   },
   {
    "id": "org.oscairn.effects",
-   "release": "0.9.0",
+   "release": "0.9.2",
    "channel": "stable",
    "yanked": null,
    "kind": "plugin",
    "plugins": [
     [
      "org.oscairn.effects.reverb",
-     "0.11.4"
+     "0.11.7"
     ],
     [
      "org.oscairn.effects.eq",
-     "0.5.4"
+     "0.5.7"
     ],
     [
      "org.oscairn.effects.delay",
-     "0.6.4"
+     "0.6.7"
     ],
     [
      "org.oscairn.effects.dynamics",
-     "0.7.4"
+     "0.7.7"
     ],
     [
      "org.oscairn.effects.tremolo-rotary",
-     "0.6.4"
+     "0.6.7"
     ],
     [
      "org.oscairn.effects.chorus",
-     "0.6.4"
+     "0.6.7"
     ],
     [
      "org.oscairn.effects.amp-chain",
-     "0.6.4"
-    ],
-    [
-     "org.oscairn.effects.vocoder",
-     "0.1.5"
+     "0.6.7"
     ],
     [
      "org.oscairn.delay",
-     "0.5.4"
+     "0.5.7"
     ],
     [
      "org.oscairn.rotary",
-     "0.5.4"
+     "0.5.7"
+    ],
+    [
+     "org.oscairn.effects.vocoder",
+     "0.1.8"
     ]
    ]
   },

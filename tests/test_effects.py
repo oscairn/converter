@@ -1309,7 +1309,7 @@ class RotarySpeakerABAndVersionGating(unittest.TestCase):
         vcm_perf = VcmRotary().perf(t=0x06 * 128 + 0x42)
         rep39, doc39, _ = self.convert(vcm_perf, "0.3.9")
         self.assertNotIn(effects.ROTARY, [n["plugin"]["id"] for n in doc39["nodes"]])
-        for ver in ("0.4.1", "0.4.2"):
+        for ver in ("0.4.1", "0.4.4"):
             _, doc, states = self.convert(vcm_perf, ver)
             (key,) = [n["key"] for n in doc["nodes"] if n["plugin"]["id"] == effects.ROTARY]
             self.assertEqual(oscs(states[key].state)[0], 4)
@@ -1319,7 +1319,7 @@ class RotarySpeakerABAndVersionGating(unittest.TestCase):
         raw = list(self.RS1_DEFAULT)
         raw[11], raw[13] = 61, 69
         rs1_perf = self.ins_perf(effects.ROTARY_SPEAKER_1, raw)
-        for ver in ("0.3.9", "0.4.1", "0.4.2", "0.7.5"):
+        for ver in ("0.3.9", "0.4.1", "0.4.4", "0.7.5"):
             rep, doc, states = self.convert(rs1_perf, ver)
             self.assertNotIn(effects.ROTARY, [n["plugin"]["id"] for n in doc["nodes"]])
             (key,) = [n["key"] for n in doc["nodes"] if n["plugin"]["id"] == effects.TREMOLO_ROTARY]
@@ -1333,7 +1333,7 @@ class RotarySpeakerABAndVersionGating(unittest.TestCase):
         for ver in ("0.3.9", "0.4.1"):
             _, doc, _ = self.convert(rs2_perf, ver)
             self.assertNotIn(effects.ROTARY, [n["plugin"]["id"] for n in doc["nodes"]])
-        _, doc42, states42 = self.convert(rs2_perf, "0.4.2")
+        _, doc42, states42 = self.convert(rs2_perf, "0.4.4")
         (key,) = [n["key"] for n in doc42["nodes"] if n["plugin"]["id"] == effects.ROTARY]
         self.assertEqual(oscs(states42[key].state)[0], 4)
         self.assertEqual(oscs(states42[key].state)[1][1], 6.0)
@@ -1352,7 +1352,7 @@ class RotarySpeakerABAndVersionGating(unittest.TestCase):
         raw2 = list(self.RS2_DEFAULT)
         raw2[1] = 40  # Drive 0.4
         perf2 = self.ins_perf(effects.ROTARY_SPEAKER_2, raw2, boxes=((1, 1, 64, False), (8, 2, 32, True)), knob=1023)
-        _, doc2, states2 = self.convert(perf2, "0.4.2")
+        _, doc2, states2 = self.convert(perf2, "0.4.4")
         (key2,) = [n["key"] for n in doc2["nodes"] if n["plugin"]["id"] == effects.ROTARY]
         by_name = {c["name"]: c["targets"][0] for c in doc2["controls"]}
         self.assertEqual((by_name["Mod Wheel"]["node"], by_name["Mod Wheel"]["param"]), (key2, 24))
@@ -1365,7 +1365,7 @@ class RotarySpeakerABAndVersionGating(unittest.TestCase):
         # 32, and -60 from fast is slow from 69
         for stored, ratio, turns in ((0, 64, 64), (0, 60, 69), (0, 127, 32), (1, -60, 69)):
             raw = [stored, *self.RS2_DEFAULT[1:]]
-            _, doc, states = self.convert(self.ins_perf(effects.ROTARY_SPEAKER_2, raw, boxes=((1, 1, ratio, False),)), "0.4.2")
+            _, doc, states = self.convert(self.ins_perf(effects.ROTARY_SPEAKER_2, raw, boxes=((1, 1, ratio, False),)), "0.4.4")
             ((t,),) = [c["targets"] for c in doc["controls"] if c["name"] == "Mod Wheel"]
             self.assertEqual((t["param"], t["base"]), (24, stored))
             fast = [math.floor(min(1, max(0, stored + (t["end"] - 0.5) * x)) + 0.5) for x in t["curve"]["points"]]
@@ -1380,7 +1380,7 @@ class RotarySpeakerABAndVersionGating(unittest.TestCase):
         fx.set_values(perf["common"], ("mfx",), "common.mfx", _={
             "Master Effect Type": effects.ROTARY_SPEAKER_2,
             **{f"Master Effect Parameter {n}": v for n, v in enumerate(self.RS2_DEFAULT, 1)}})
-        _, doc, states = self.convert(perf, "0.4.2")
+        _, doc, states = self.convert(perf, "0.4.4")
         rotaries = {n["role"]: n["key"] for n in doc["nodes"] if n["plugin"]["id"] in (effects.ROTARY, effects.TREMOLO_ROTARY)}
         self.assertEqual(set(rotaries), {"variation", "master-effect"})
         self.assertEqual(effects.plugin_of(states[rotaries["variation"]].state), effects.TREMOLO_ROTARY)
@@ -1703,7 +1703,7 @@ class TypesWithoutAMode(unittest.TestCase):
     def test_a_060_rotary_beside_an_older_delay_does_not_open_them(self):
         class Mixed(performance.Plugins):
             def package_version(self, plugin_id):
-                return "0.5.2" if plugin_id == effects.DELAY else "0.6.0"
+                return "0.5.4" if plugin_id == effects.DELAY else "0.6.0"
         _, (doc, _), _, _ = fx.convert(pfm.write(self.insertion(effects.ANALOG_DELAY_RETRO, self.AD)), "x.pfm",
                                        Waves(None, None, []), Mixed())
         self.assertFalse([n for n in doc["nodes"] if n.get("role") == "insertion-a"])
@@ -1820,7 +1820,7 @@ class ReverbsWithoutAMode(unittest.TestCase):
 
     def test_before_060_they_stay_not_built(self):
         for t, (raw, _, _, model, _, name, _) in self.CASES.items():
-            for version in (None, "0.4.5", "0.5.0", "0.5.2", "0.5.9"):
+            for version in (None, "0.4.5", "0.5.0", "0.5.4", "0.5.9"):
                 for kind in self.ROLE:
                     with self.subTest(name, version=version, kind=kind):
                         rep, doc, states, _ = self.convert(self.block(kind, t, raw), version)
@@ -1832,7 +1832,7 @@ class ReverbsWithoutAMode(unittest.TestCase):
     def test_a_060_package_beside_an_older_reverb_does_not_open_them(self):
         class Mixed(performance.Plugins):
             def package_version(self, plugin_id):
-                return "0.5.2" if plugin_id == effects.REVERB else "0.6.0"
+                return "0.5.4" if plugin_id == effects.REVERB else "0.6.0"
         _, (doc, _), _, _ = fx.convert(pfm.write(self.insertion(effects.SPX_ROOM, self.CASES[effects.SPX_ROOM][0])), "x.pfm",
                                        Waves(None, None, []), Mixed())
         self.assertIsNone(self.node(doc, "Insertion"))
@@ -1976,7 +1976,7 @@ class FlangersAndPhasers(unittest.TestCase):
     def test_a_060_package_beside_an_older_chorus_does_not_open_them(self):
         class Mixed(performance.Plugins):
             def package_version(self, plugin_id):
-                return "0.5.2" if plugin_id == effects.CHORUS else "0.6.0"
+                return "0.5.4" if plugin_id == effects.CHORUS else "0.6.0"
         for t, (raw, *_) in self.CASES.items():
             _, (doc, _), _, _ = fx.convert(pfm.write(self.insertion(t, raw)), "x.pfm", Waves(None, None, []), Mixed())
             self.assertIsNone(self.node(doc, "insertion-a"))
@@ -2107,7 +2107,7 @@ class LoFiEnhancerAndPitchChange(unittest.TestCase):
         for t, (raw, plugin, *_) in self.CASES.items():
             class Mixed(performance.Plugins):
                 def package_version(self, plugin_id, old=plugin):
-                    return "0.5.2" if plugin_id == old else "0.6.0"
+                    return "0.5.4" if plugin_id == old else "0.6.0"
             _, (doc, _), _, _ = fx.convert(pfm.write(self.insertion(t, raw)), "x.pfm", Waves(None, None, []), Mixed())
             self.assertIsNone(self.node(doc))
 
@@ -2360,7 +2360,7 @@ class ControlFilterTechModulationAndDistortionDelay(unittest.TestCase):
         for t, (raw, plugin, *_) in self.CASES.items():
             class Mixed(performance.Plugins):
                 def package_version(self, plugin_id, old=plugin):
-                    return "0.5.2" if plugin_id == old else "0.6.0"
+                    return "0.5.4" if plugin_id == old else "0.6.0"
             _, (doc, _), _, _ = fx.convert(pfm.write(self.insertion(t, raw)), "x.pfm", Waves(None, None, []), Mixed())
             self.assertIsNone(self.node(doc))
 
@@ -2482,7 +2482,7 @@ class TypesFrom061(unittest.TestCase):
 
     def test_before_061_they_stay_not_built(self):
         for t, (raw, *_, model, _, _, name) in self.CASES.items():
-            for version in (None, "0.4.5", "0.5.2", "0.6", "0.6.0"):
+            for version in (None, "0.4.5", "0.5.4", "0.6", "0.6.0"):
                 for perf in (self.insertion(t, raw, box=1), self.bus("Variation", t, raw), self.bus("Master Effect", t, raw)):
                     with self.subTest(name, version=version):
                         rep, doc, _, _ = self.convert(perf, version)
@@ -2641,7 +2641,7 @@ class EarlyReflectionAndDynamicsFrom070(unittest.TestCase):
         for t, (raw, *_, model, _, _, name) in self.CASES.items():
             self.assertNotIn(t, effects.type_models_enabled("0.6.9"))
             self.assertIn(t, effects.type_models_enabled("0.7.0"))
-            for version in (None, "0.5.2", "0.6.0", "0.6.1", "0.6.9"):
+            for version in (None, "0.5.4", "0.6.0", "0.6.1", "0.6.9"):
                 for perf in (self.insertion(t, raw, box=1), self.bus("Variation", t, raw), self.bus("Master Effect", t, raw)):
                     with self.subTest(name, version=version):
                         rep, doc, _, _ = self.convert(perf, version)
@@ -2808,7 +2808,7 @@ class FiltersAndWahsFrom070(unittest.TestCase):
 
     def test_before_070_they_stay_not_built(self):
         for t, (raw, _, _, model, _, _, name) in self.CASES.items():
-            for version in (None, "0.5.2", "0.6.0", "0.6.1", "0.6.99"):
+            for version in (None, "0.5.4", "0.6.0", "0.6.1", "0.6.99"):
                 for perf in (self.insertion(t, raw, box=2), self.bus("Variation", t, raw), self.bus("Master Effect", t, raw)):
                     with self.subTest(name, version=version):
                         rep, doc, _, _ = self.convert(perf, version)
@@ -2996,7 +2996,7 @@ class AmplifiersAndDistortionsFrom070(unittest.TestCase):
         for t, (raw, _, _, model, _, _, name) in self.CASES.items():
             if t == effects.AMP_CHAIN:  # below
                 continue
-            for version in (None, "0.5.2", "0.6.0", "0.6.1", "0.6.99"):
+            for version in (None, "0.5.4", "0.6.0", "0.6.1", "0.6.99"):
                 for perf in (self.insertion(t, raw, box=2), self.bus("Variation", t, raw), self.bus("Master Effect", t, raw)):
                     with self.subTest(name, version=version):
                         rep, doc, _, _ = self.convert(perf, version)
@@ -3008,7 +3008,7 @@ class AmplifiersAndDistortionsFrom070(unittest.TestCase):
 
     def test_multi_fx_before_070_is_the_mode_it_was(self):
         t, full = effects.AMP_CHAIN, self.CASES[effects.AMP_CHAIN][3]
-        for version in (None, "0.5.2", "0.6.0", "0.6.1", "0.6.99"):
+        for version in (None, "0.5.4", "0.6.0", "0.6.1", "0.6.99"):
             with self.subTest(version=version):
                 rep, doc, states, _ = self.convert(self.insertion(t, self.OLD_MULTI_FX), version)
                 self.assertNotIn(full, [i["id"] for i in doc["dependencies"].get("items", [])])
@@ -3217,7 +3217,7 @@ class RingModulatorsAndSpiralsFrom070(unittest.TestCase):
 
     def test_before_070_they_stay_not_built(self):
         for t, (raw, _, _, _, model, _, _, name) in self.CASES.items():
-            for version in (None, "0.5.2", "0.6.0", "0.6.1", "0.6.99"):
+            for version in (None, "0.5.4", "0.6.0", "0.6.1", "0.6.99"):
                 for perf in (self.insertion(t, raw, box=1), self.bus("Variation", t, raw), self.bus("Master Effect", t, raw)):
                     with self.subTest(name, version=version):
                         rep, doc, _, _ = self.convert(perf, version)
@@ -3388,7 +3388,7 @@ class BeatRepeatsSliceAndVinylBreakFrom070(unittest.TestCase):
 
     def test_before_070_they_stay_not_built(self):
         for t, (raw, _, _, _, model, _, _, name) in self.CASES.items():
-            for version in (None, "0.5.2", "0.6.0", "0.6.1", "0.6.99"):
+            for version in (None, "0.5.4", "0.6.0", "0.6.1", "0.6.99"):
                 for perf in (self.insertion(t, raw, box=1), self.bus("Variation", t, raw), self.bus("Master Effect", t, raw)):
                     with self.subTest(name, version=version):
                         rep, doc, _, _ = self.convert(perf, version)
@@ -3517,7 +3517,7 @@ class DamperResonanceAndSpxHallFeedback(unittest.TestCase):
     convert, insertion, bus = TypesWithoutAMode.convert, TypesWithoutAMode.insertion, TypesWithoutAMode.bus
     HALL = [20, 10, 63, 4, 49, 0, 0, 0, 0, 64, 29, 3, 64, 8, 70, 0]
     MODEL, SHA = "org.oscairn.reverb.yamaha-damper-resonance", "19a0dec5f79f4f401adf3c9dfc2fb9825cf98ab07cd59c66a45089fe2cfc973f"
-    OLDER = (None, "0.4.5", "0.5.0", "0.5.2", "0.5.9")
+    OLDER = (None, "0.4.5", "0.5.0", "0.5.4", "0.5.9")
 
     def damper(self, control=0, mix=35, **kw):
         return self.insertion(effects.DAMPER_RESONANCE, [0] * 9 + [mix] + [0] * 5 + [control], **kw)

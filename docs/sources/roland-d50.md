@@ -41,7 +41,7 @@ Flags accepted by `perfconv d50`.
 | `--limit` | no |  | convert at most this many patches |
 | `--name` | no |  | library name (default: input filename stem) |
 | `--no-checksum` | no |  | ignore SysEx checksum errors |
-| `--plugin-version` | no |  | org.oscairn.la version to write (default: 0.1.6) |
+| `--plugin-version` | no |  | org.oscairn.la version to write (default: 0.1.8) |
 | `-o/--out` | yes |  | output Format 4 .olib archive path |
 | `FILE` | yes |  | Roland D-50 .syx file (single edit-buffer patch or 64-patch bank dump) |
 

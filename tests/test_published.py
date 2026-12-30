@@ -816,7 +816,7 @@ class Format4(unittest.TestCase):
                 make_model_ver("org.oscairn.fm.yamaha", "0.3.0-beta.1", [("org.oscairn.fm.model", "org.oscairn.fm.yamaha-fm-x")], channel="beta"),
             ]},
             {"id": "org.oscairn.effects.yamaha", "publisher": pub_info, "versions": [
-                make_model_ver("org.oscairn.effects.yamaha", "0.4.2", [("org.oscairn.effects.reverb-model", "org.oscairn.reverb.yamaha-rev-x-hall")]),
+                make_model_ver("org.oscairn.effects.yamaha", "0.4.4", [("org.oscairn.effects.reverb-model", "org.oscairn.reverb.yamaha-rev-x-hall")]),
             ]},
             {"id": "org.oscairn.effects.roland", "publisher": pub_info, "versions": [
                 make_model_ver("org.oscairn.effects.roland", "0.1.0", [("org.oscairn.effects.chorus-model", "org.oscairn.chorus.roland-ce-1")]),
@@ -838,7 +838,7 @@ class Format4(unittest.TestCase):
             ("org.oscairn.va.model", "org.oscairn.va.yamaha-an-x", sha),  # not in this repo -> static fallback
         })
         self.assertEqual(deps, [
-            {"id": "org.oscairn.effects.yamaha", "version": "0.4.2"},
+            {"id": "org.oscairn.effects.yamaha", "version": "0.4.4"},
             {"id": "org.oscairn.fm.yamaha", "version": "0.2.0"},
             {"id": "org.oscairn.organ.roland", "version": "0.1.2"},
             {"id": "org.oscairn.va.yamaha", "version": oscairn.MODEL_PACKAGES["org.oscairn.va.yamaha"]},
@@ -873,7 +873,7 @@ class Format4(unittest.TestCase):
                                              dependencies=web_plugins.dependencies, release="2")
             self.assertEqual(manifest["release"], "2")
             self.assertEqual(manifest["dependencies"], {"packages": [
-                {"id": "org.oscairn.effects.yamaha", "version": "0.4.2", "repository": web},
+                {"id": "org.oscairn.effects.yamaha", "version": "0.4.4", "repository": web},
                 {"id": "org.oscairn.fm.yamaha", "version": "0.2.0", "repository": web},
                 {"id": "org.oscairn.va.yamaha", "version": oscairn.MODEL_PACKAGES["org.oscairn.va.yamaha"]},
             ]})

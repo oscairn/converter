@@ -86,7 +86,7 @@ class StageKeysSource(Source):
     aliases = ("piano-ep", "stage-piano")
     status = "experimental"
     needs_target_tools = False
-    summary = "Multi-maker stage piano & electric piano models, presets & SysEx (.json, .toml, .llp, .ini, .xml, .syx) to Oscairn Piano 0.4.2 & EP 0.5.2"
+    summary = "Multi-maker stage piano & electric piano models, presets & SysEx (.json, .toml, .llp, .ini, .xml, .syx) to Oscairn Piano 0.4.4 & EP 0.5.4"
     content = {"PATH": "a .json, .toml, .llp, .ini, .xml, or .syx stage-keys file, or a folder of them (repeatable)"}
     default_content = "."
     converts = (
