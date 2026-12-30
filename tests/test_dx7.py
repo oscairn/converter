@@ -184,6 +184,81 @@ class Parsing(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unrecognized"):
             dx7.parse_syx(b"not a sysex file")
 
+    def test_hostile_malformed_and_truncated_sysex_rejected(self):
+        vced = make_vced_payload()
+        vced_syx = wrap_vced_syx(vced)
+        vmem_syx = wrap_vmem_syx([vced] * 32)
+
+        # Truncated VCED and VMEM dumps (with or without F7 terminator)
+        for bad in (
+            b"\xF0",
+            b"\xF0\xF7",
+            b"\xF0\x43\x00\x00\x01\x1B\x00\xF7",
+            vced_syx[:100] + b"\xF7",
+            vced_syx[:-2] + b"\xF7",
+            vmem_syx[:2000] + b"\xF7",
+            vmem_syx[:-2] + b"\xF7",
+        ):
+            with self.subTest(truncated_len=len(bad)), self.assertRaises(ValueError):
+                dx7.parse_syx(bad)
+
+        # Header byte-count mismatch against actual payload length
+        bad_count = bytearray(vced_syx)
+        bad_count[5] = 0x1A  # 154 instead of 155
+        with self.assertRaisesRegex(ValueError, "size"):
+            dx7.parse_syx(bytes(bad_count))
+
+        # Non-7-bit byte-count or checksum bytes
+        hi_count = bytearray(vced_syx)
+        hi_count[4] |= 0x80
+        with self.assertRaisesRegex(ValueError, "7-bit"):
+            dx7.parse_syx(bytes(hi_count))
+
+        hi_cksum = bytearray(vced_syx)
+        hi_cksum[-2] |= 0x80
+        with self.assertRaisesRegex(ValueError, "7-bit"):
+            dx7.parse_syx(bytes(hi_cksum))
+
+        # Nested 0xF0 inside a SysEx frame
+        nested = bytearray(vced_syx)
+        nested[10] = 0xF0
+        with self.assertRaisesRegex(ValueError, "nested"):
+            dx7.parse_syx(bytes(nested))
+
+        # Unsupported Yamaha sub-status (>= 0x10)
+        bad_sub = bytearray(vced_syx)
+        bad_sub[2] = 0x10
+        with self.assertRaisesRegex(ValueError, "sub-status"):
+            dx7.parse_syx(bytes(bad_sub))
+
+        # Trailing garbage after a valid SysEx frame
+        with self.assertRaisesRegex(ValueError, "unexpected byte"):
+            dx7.parse_syx(vced_syx + b"\x00")
+
+        # Oversized buffer rejected before parsing
+        with self.assertRaisesRegex(ValueError, "too large"):
+            dx7.parse_syx(b"\xF0" + b"\x00" * dx7.MAX_SYX_SIZE)
+
+    def test_hostile_out_of_range_bytes_and_names_are_clamped_and_sanitized(self):
+        # Every byte 0xFF (bit 7 set, values above DX7 maxima) must clamp cleanly with no crash
+        wild = bytes([0xFF] * dx7.VCED_PAYLOAD_SIZE)
+        v = dx7.parse_vced(wild)
+        self.assertEqual(v.name, "Init Voice")
+        self.assertTrue(1 <= v.algorithm <= 32)
+        self.assertTrue(0 <= v.lfo_wave <= 5)
+        self.assertTrue(0 <= v.transpose <= 48)
+        for op in v.operators:
+            self.assertTrue(0 <= op.output_level <= 99)
+            self.assertTrue(0 <= op.detune <= 14)
+        params = dx7.to_fm_params(v)
+        self.assertTrue(fm2.sound_text(params).startswith("fm-sound/1\n"))
+
+        # Path-traversal / control characters in voice name
+        evil = make_vced_payload(name="../evil\x00\x01 ")
+        v_evil = dx7.parse_vced(evil)
+        self.assertNotIn("\x00", v_evil.name)
+        self.assertNotIn("\x01", v_evil.name)
+
 
 class Mapping(unittest.TestCase):
     def test_all_32_algorithms_map_cleanly_and_silence_unused_ops(self):
@@ -274,11 +349,36 @@ class Mapping(unittest.TestCase):
         self.assertEqual((params["pitch_eg_time_attack"], params["pitch_eg_time_decay1"],
                           params["pitch_eg_time_decay2"], params["pitch_eg_time_release"]), (0, 29, 59, 89))
 
-        # Voice LFO & Part
+        # Voice LFO & Part (PMD=33 -> lfo_pitch_depth=17, half of FM-X's 2x six-op depth)
         self.assertEqual((params["lfo_speed_range"], params["lfo_wave"], params["lfo_speed"],
                           params["lfo_delay"], params["lfo_key_on_reset"],
-                          params["lfo_pitch_depth"], params["lfo_amp_depth"]), (0, 2, 62, 25, 1, 33, 44))
-        self.assertEqual((params["note_shift"], params["portamento"], params["feedback"]), (-12, 0, 5))
+                          params["lfo_pitch_depth"], params["lfo_amp_depth"]), (0, 2, 62, 25, 1, 17, 44))
+        self.assertEqual((params["note_shift"], params["portamento"], params["mono_poly"], params["feedback"]), (-12, 0, 1, 5))
+
+    def test_lfo_pmd_halves_fmx_double_depth(self):
+        # org.oscairn.fm voice LFO pitch swing is 2x DX7 (±2400c vs ±1200c at depth 99, PMS 7)
+        self.assertEqual(dx7.lfo_pmd_to_fmx(0), 0)
+        self.assertEqual(dx7.lfo_pmd_to_fmx(1), 1)   # nonzero stays nonzero
+        self.assertEqual(dx7.lfo_pmd_to_fmx(50), 25)  # exact half (600c)
+        self.assertEqual(dx7.lfo_pmd_to_fmx(99), 50)  # exact half (1200c: 50*165//64 == 128 == 256/2)
+        prev = 0
+        for pmd in range(100):
+            mapped = dx7.lfo_pmd_to_fmx(pmd)
+            self.assertGreaterEqual(mapped, prev)
+            self.assertLessEqual(mapped, 50)
+            prev = mapped
+            dx7_units = 256 if pmd >= 99 else (pmd * 165) // 64
+            fmx_units = 256 if mapped >= 99 else (mapped * 165) // 64
+            # Within 15 cents at max PMS=7 across all 0..99
+            dx7_cents = dx7_units * 256 * 1200.0 / 65536.0
+            fmx_cents = fmx_units * 256 * 1200.0 / 32768.0
+            self.assertLess(abs(fmx_cents - dx7_cents), 15.0, f"pmd={pmd}")
+
+    def test_mono_mode_parameter_and_cli(self):
+        v = dx7.parse_vced(make_vced_payload(algorithm=1))
+        self.assertEqual(dx7.to_fm_params(v)["mono_poly"], 1)
+        self.assertEqual(dx7.to_fm_params(v, mono=True)["mono_poly"], 0)
+        self.assertIn("mono_poly=0", fm2.sound_text(dx7.to_fm_params(v, mono=True)))
 
 
 class ArchiveAndCLI(unittest.TestCase):
@@ -343,19 +443,26 @@ class ArchiveAndCLI(unittest.TestCase):
         self.assertEqual(manifest["version"], 4)
         self.assertEqual(len(manifest["parts"][0]["items"]), 8)  # 4 sounds + 4 performances
 
-        # Single VCED file through CLI
+        # Single VCED file through CLI with --mono
         vced_path = os.path.join(self.tmp.name, "solo.syx")
         vced_out = os.path.join(self.tmp.name, "solo.olib")
         with open(vced_path, "wb") as f:
             f.write(wrap_vced_syx(make_vced_payload(name="SOLO LEAD ", algorithm=18)))
         with contextlib.redirect_stdout(io.StringIO()):
-            rc = cli.main(["dx7", vced_path, "-o", vced_out])
+            rc = cli.main(["dx7", vced_path, "-o", vced_out, "--mono"])
         self.assertEqual(rc, 0)
         manifest, files = oscairn.read_archive(vced_out)
         self.assertEqual(len(manifest["parts"][0]["items"]), 2)
         s_path = manifest["parts"][0]["items"][0]["path"]
         state = files[s_path + "/nodes/node-1/state/state.clap"].decode("utf-8")
         self.assertIn("algorithm=26", state)  # DX7 alg 18 -> FM-X routing 26
+        self.assertIn("mono_poly=0", state)
+
+        # Non-positive --limit is rejected cleanly
+        for bad_limit in ("0", "-2"):
+            with self.assertRaises(SystemExit) as e:
+                cli.main(["dx7", vced_path, "-o", vced_out, "--limit", bad_limit])
+            self.assertIn("limit must be positive", str(e.exception.code))
 
     def test_cli_dx7_input_errors_are_one_line(self):
         bad = os.path.join(self.tmp.name, "bad.syx")

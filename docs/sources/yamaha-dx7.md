@@ -29,7 +29,11 @@ Yamaha DX7 / Dexed SysEx voice and bank dumps (.syx).
 
 ## What it loses / approximations
 
-Function parameters outside VCED/VMEM.
+Function parameters outside VCED/VMEM (use --mono for monophonic mode); fixed-mode frequency quantized to 1/128-octave steps; LFO pitch mod depth quantized to engine steps; operator key-on phase reset off continues the voice slot's phase rather than free-running.
+
+## Patch provenance & licensing
+
+Anyone may run `perfconv dx7` on their own `.syx` files for personal use. Converting a patch does not change who it belongs to: distributed Oscairn packs may only ship patches whose authors released them openly under an explicit license (such as CC0 / public domain, or a separate GPL package with upstream notice) or original patches created by the project — never Yamaha ROM/factory cartridges or collections of unknown origin.
 
 ## CLI flags
 
@@ -38,6 +42,7 @@ Flags accepted by `perfconv dx7`.
 | Flag | Required | Default | What |
 | --- | --- | --- | --- |
 | `--limit` | no |  | convert at most this many voices |
+| `--mono` | no |  | write voices in monophonic mode (mono_poly=0; default: polyphonic) |
 | `--name` | no |  | library name (default: input filename stem) |
 | `--no-checksum` | no |  | ignore SysEx checksum errors |
 | `--plugin-version` | no |  | org.oscairn.fm version to write (default: 0.7.2) |

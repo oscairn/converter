@@ -25,6 +25,7 @@ VMEM_VOICE_SIZE = 128
 VMEM_VOICES = 32
 VMEM_PAYLOAD_SIZE = VMEM_VOICE_SIZE * VMEM_VOICES  # 4096
 VMEM_SYSEX_SIZE = 4104
+MAX_SYX_SIZE = 16 * 1024 * 1024  # 16 MiB cap against hostile/corrupt inputs
 
 # DX7 algorithm (1..32) -> (org.oscairn.fm routing 1..88, (fm_op_for_dx1, ..., fm_op_for_dx6)).
 # Verified by graph isomorphism (edges, carriers, feedback source/target) against org.oscairn.fm's
@@ -248,14 +249,20 @@ def parse_vmem(payload):
 def _parse_sysex_message(msg, *, verify_checksum=True):
     if len(msg) < 8 or msg[0] != 0xF0 or msg[-1] != 0xF7:
         raise ValueError(f"invalid DX7 SysEx framing (length {len(msg)})")
+    if 0xF0 in msg[1:-1]:
+        raise ValueError("nested SysEx start byte 0xF0 inside DX7 SysEx message")
     if msg[1] != 0x43:
         raise ValueError(f"not a Yamaha SysEx dump (manufacturer 0x{msg[1]:02X}, expected 0x43)")
     if (msg[2] & 0xF0) != 0x00:
         raise ValueError(f"unsupported Yamaha SysEx sub-status 0x{msg[2]:02X} (expected 0x00..0x0F)")
+    if msg[4] >= 0x80 or msg[5] >= 0x80:
+        raise ValueError(f"invalid DX7 SysEx byte-count bytes 0x{msg[4]:02X} 0x{msg[5]:02X} (must be 7-bit)")
     fmt = msg[3]
-    byte_count = ((msg[4] & 0x7F) << 7) | (msg[5] & 0x7F)
+    byte_count = (msg[4] << 7) | msg[5]
     payload = msg[6:-2]
     cksum = msg[-2]
+    if cksum >= 0x80:
+        raise ValueError(f"invalid DX7 SysEx checksum byte 0x{cksum:02X} (must be 7-bit)")
     if fmt == 0x09:
         if byte_count != VMEM_PAYLOAD_SIZE or len(payload) != VMEM_PAYLOAD_SIZE:
             raise ValueError(
@@ -272,7 +279,7 @@ def _parse_sysex_message(msg, *, verify_checksum=True):
         raise ValueError(f"unsupported DX7 SysEx format 0x{fmt:02X} (expected 0x09 VMEM or 0x00 VCED)")
     if verify_checksum:
         expected = checksum(payload)
-        if (cksum & 0x7F) != expected:
+        if cksum != expected:
             raise ValueError(f"DX7 SysEx checksum mismatch: got 0x{cksum:02X}, expected 0x{expected:02X}")
     return parse_vmem(payload) if fmt == 0x09 else [parse_vced(payload)]
 
@@ -288,6 +295,8 @@ def parse_syx(data, *, verify_checksum=True):
     """
     if not data:
         raise ValueError("empty DX7 SysEx data")
+    if len(data) > MAX_SYX_SIZE:
+        raise ValueError(f"DX7 SysEx data too large ({len(data)} bytes, limit {MAX_SYX_SIZE})")
     if data[0] == 0xF0:
         voices = []
         pos = 0
@@ -328,7 +337,23 @@ def fixed_freq_to_fmx(coarse, fine):
     return int(fmx_coarse), int(fmx_fine)
 
 
-def to_fm_params(voice):
+def lfo_pmd_to_fmx(pmd):
+    """Convert DX7 LFO Pitch Mod Depth (0..99) to org.oscairn.fm `lfo_pitch_depth` (0..99).
+
+    org.oscairn.fm's voice LFO pitch swing is twice the six-operator DX7's (±2400 cents vs
+    ±1200 cents at depth 99, offset 7; see `laws::lfo_pitch_cents`), so the DX7 depth maps
+    to the engine depth whose swing units `(256 if d >= 99 else d * 165 // 64)` are closest
+    to half of the DX7's. Nonzero DX7 depths stay nonzero (>= 1).
+    """
+    pmd = _clamp(int(pmd), 0, 99)
+    if pmd == 0:
+        return 0
+    dx7_units = 256 if pmd >= 99 else (pmd * 165) // 64
+    target = dx7_units / 2.0
+    return min(range(1, 100), key=lambda d: abs((256 if d >= 99 else (d * 165) // 64) - target))
+
+
+def to_fm_params(voice, *, mono=False):
     """Map a decoded DX7 `Voice` to `{param_name: int}` for `org.oscairn.fm` (`fm2.PARAMS`)."""
     fmx_alg, op_map = ALGORITHM_MAP[voice.algorithm]
     values = {
@@ -352,11 +377,12 @@ def to_fm_params(voice):
         "lfo_speed": voice.lfo_speed,
         "lfo_delay": voice.lfo_delay,
         "lfo_key_on_reset": voice.lfo_sync,
-        "lfo_pitch_depth": voice.lfo_pmd,
+        "lfo_pitch_depth": lfo_pmd_to_fmx(voice.lfo_pmd),
         "lfo_amp_depth": voice.lfo_amd,
-        # Part settings: DX7 transpose 0..48 (24 = C3 = 0 semitones); portamento off.
+        # Part settings: DX7 transpose 0..48 (24 = C3 = 0 semitones); portamento off; poly default.
         "note_shift": voice.transpose - 24,
         "portamento": 0,
+        "mono_poly": 0 if mono else 1,
     }
     used_ops = set(op_map)
     for fm_op in range(1, fm2.OPS + 1):
@@ -402,11 +428,11 @@ def to_fm_params(voice):
     return values
 
 
-def voice_to_items(voice, source_id, index, *, plugin_version=None, plugin_hint=None):
+def voice_to_items(voice, source_id, index, *, plugin_version=None, plugin_hint=None, mono=False):
     """Build `((sound_doc, sound_states), (perf_doc, perf_states))` for one DX7 `Voice`."""
     version = plugin_version or plugin_catalog.RELEASED[fm2.PLUGIN_ID]
     hint = plugin_hint or fm2.PLUGIN_FILE
-    values = to_fm_params(voice)
+    values = to_fm_params(voice, mono=mono)
     text = fm2.sound_text(values)
     state_bytes = fm2.state(text, voice.name, version=version)
     ns = oscairn.NodeState(fm2.PLUGIN_ID, state_bytes, pool=False, name=voice.name)
@@ -429,11 +455,15 @@ def voice_to_items(voice, source_id, index, *, plugin_version=None, plugin_hint=
 
 
 def convert_syx(syx_path, out_path, *, name=None, limit=None, verify_checksum=True,
-                plugin_version=None, plugin_hint=None):
+                plugin_version=None, plugin_hint=None, mono=False):
     """Convert a DX7 / Dexed `.syx` file into a Format 4 `.olib` archive of `org.oscairn.fm`
     Sounds and 1-to-1 Performances. Returns a summary dict."""
+    if limit is not None and limit <= 0:
+        raise ValueError(f"limit must be positive, got {limit}")
     with open(syx_path, "rb") as f:
-        data = f.read()
+        data = f.read(MAX_SYX_SIZE + 1)
+    if len(data) > MAX_SYX_SIZE:
+        raise ValueError(f"{syx_path}: file exceeds {MAX_SYX_SIZE}-byte limit")
     voices = parse_syx(data, verify_checksum=verify_checksum)
     if limit is not None:
         voices = voices[:limit]
@@ -452,7 +482,7 @@ def convert_syx(syx_path, out_path, *, name=None, limit=None, verify_checksum=Tr
         items = []
         for idx, voice in enumerate(voices):
             (s_doc, s_states), (p_doc, p_states) = voice_to_items(
-                voice, source_id, idx, plugin_version=plugin_version, plugin_hint=plugin_hint,
+                voice, source_id, idx, plugin_version=plugin_version, plugin_hint=plugin_hint, mono=mono,
             )
             s_folder = oscairn.folder_name(s_doc["info"]["name"], s_doc["info"]["id"], ".osound")
             oscairn.write_item(os.path.join(staging, "Sounds", s_folder), s_doc, s_states, "sound.json")

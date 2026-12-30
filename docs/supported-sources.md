@@ -81,7 +81,7 @@ Run `python3 -m perfconv sources` (or `python3 -m perfconv --list-sources`) to p
 | Source | Status | Known Approximations / Not Carried | Tests |
 | --- | --- | --- | --- |
 | [`yamaha-montage-m`](sources/yamaha-montage-m.md) | `supported` | Library and user archive files (.Y2L, .Y2U, .X8L, .X8U), favorites, and per-part engine gaps reported in report.json | `tests/test_convert.py`, `tests/test_sources.py` |
-| [`yamaha-dx7`](sources/yamaha-dx7.md) | `supported` | Function parameters outside VCED/VMEM | `tests/test_dx7.py` |
+| [`yamaha-dx7`](sources/yamaha-dx7.md) | `supported` | Function parameters outside VCED/VMEM (use --mono for monophonic mode); fixed-mode frequency quantized to 1/128-octave steps; LFO pitch mod depth quantized to engine steps; operator key-on phase reset off continues the voice slot's phase rather than free-running | `tests/test_dx7.py` |
 | [`roland-d50`](sources/roland-d50.md) | `supported` | Incomplete dumps are skipped and reported | `tests/test_d50.py` |
 | [`piano-sfz`](sources/piano-sfz.md) | `supported` | Release samples, alternate pedal layer, round robins, extra microphones, samples over 128 MiB decoded | `tests/test_piano_sfz.py` |
 | [`piano-dspreset`](sources/piano-dspreset.md) | `supported` | UI, MIDI, modulators, effects, release triggers, round robins, disabled groups, alternate pedal layer | `tests/test_piano_dspreset.py` |
