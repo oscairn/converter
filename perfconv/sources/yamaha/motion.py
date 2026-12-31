@@ -39,8 +39,9 @@ SMOOTHING_S = {0: 0.0, 1: .0024, 16: .010, 24: .0196, 32: .0296, 40: .0397, 48: 
 ATTACK_MS = (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14, 16, 18, 20, 23, 26, 30, 35, 40)
 PART_SYNCS, COMMON_SYNCS = ("off", "tempo", "beat", "arp", "lane 1"), ("off", "tempo", "beat", "lane 1")  # the Super Knob's: the first three
 
-# What drives a control: its name, its value when nothing plays, and whether it ever moves (a lane or a followed Part that is off does not).
-Modulator = namedtuple("Modulator", "label rest live")
+# What drives a control: its name, its value when nothing plays, whether it ever moves (a lane or a followed Part that is off does not),
+# and its saved control value (0.5 for a bipolar lane so disabling/bypassing the node settles at center rather than 0.0).
+Modulator = namedtuple("Modulator", "label rest live value", defaults=(0.0,))
 # The Arp/Motion Seq FX values that reach a lane: the Part's and the Performance's offsets, summed, and their unit multiplies.
 Fx = namedtuple("Fx", "amplitude smooth shape random swing unit arp_unit")
 
@@ -205,7 +206,7 @@ def lanes(raw, prefix, names, syncs, tempo, fx, selects, arp=False):
 
 def modulators(lanes, on, followers):
     """{box source: Modulator} of the lanes (`on`: whether the switches above their own are; a node says 0 with them off) with the `followers`'."""
-    return {**{src: Modulator(x.label, x.rest() if on or not x.live else 0.0, x.live) for src, x in lanes.items()}, **followers}
+    return {**{src: Modulator(x.label, x.rest() if on or not x.live else 0.0, x.live, x.rest()) for src, x in lanes.items()}, **followers}
 
 
 def engine_part(p, param):

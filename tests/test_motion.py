@@ -177,6 +177,16 @@ class PartLane(unittest.TestCase):
         self.assertEqual(len(lanes(doc)), 1)
         self.assertEqual([t["kind"] for t in control(doc, "Motion Lane 1")["targets"]], ["partLevel", "parameter"])
 
+    def test_bipolar_lane_control_starts_at_center_and_unipolar_at_zero(self):
+        off = lambda c: fx.set_values(c, ("c1",), "common.c1", Motion_Seq_Master_Switch=0)
+        for polarity, common, want in ((0, None, 0.0), (1, None, 0.5), (1, off, 0.5)):
+            with self.subTest(polarity=polarity, master_on=common is None):
+                _, doc, states, sounds = convert(moved(polarity=polarity), common=common)
+                (lane,) = lanes(doc)
+                self.assertEqual(params(states[lane])[0][motion.POLARITY], polarity)
+                self.assertEqual(control(doc, "Motion Lane 1")["value"], want)
+                self.assertEqual(control(sounds[0][0], "Motion Lane 1")["value"], want)
+
 
 class Settings(unittest.TestCase):
     def played(self, **lane):
@@ -405,6 +415,14 @@ class CommonLanes(unittest.TestCase):
         rep, doc, _, _ = convert(fx.part(2), common=self.common(part_switch=0))
         self.assertEqual((lanes(doc), names(doc)), ([], []))
         self.assertEqual(notes(rep.items, "dropped", "common.ctrlbox[1]"), [])
+
+    def test_bipolar_common_lane_control_starts_at_center_and_unipolar_at_zero(self):
+        for polarity, want in ((0, 0.0), (1, 0.5)):
+            with self.subTest(polarity=polarity):
+                _, doc, states, _ = convert(fx.part(2), common=self.common(polarity=polarity))
+                (lane,) = lanes(doc)
+                self.assertEqual(params(states[lane])[0][motion.POLARITY], polarity)
+                self.assertEqual(control(doc, "Common Motion Lane 1")["value"], want)
 
 
 class SuperKnob(unittest.TestCase):
