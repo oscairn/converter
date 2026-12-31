@@ -513,7 +513,7 @@ class Part:
             return self.controls[physical], rest
         if src in self.modulators:
             m = self.modulators[src]
-            return self.controls.setdefault(m.label, {"name": m.label, "value": 0.0, "targets": [], **({"source": m.label} if m.live else {})}), m.rest
+            return self.controls.setdefault(m.label, {"name": m.label, "value": m.value if m.live else m.rest, "targets": [], **({"source": m.label} if m.live else {})}), m.rest
         return None, None
 
     def engine_target(self, src, param):
@@ -872,7 +872,7 @@ def common(section, c, c1, c2, parts, first_id, selected=0, file_parts=(), fx=No
         n, first = src - KNOB_FIRST + 1, first_id + len(out) + (1 if linked else 0)
         if src in modulators:
             m = modulators[src]
-            out.append({"id": first, "part": 0, "name": m.label, **({"value": 0.0, "source": {"node": m.label, "lane": 0}} if m.live else {"value": m.rest}),
+            out.append({"id": first, "part": 0, "name": m.label, **({"value": m.value, "source": {"node": m.label, "lane": 0}} if m.live else {"value": m.rest}),
                         "targets": driven[src]})
             continue
         physical, name, value = (f"knob:{n}", f"Assign {n}", ctrl.peek(f"Assignable Knob {n} Value") / 1023) if n in knobs else (
