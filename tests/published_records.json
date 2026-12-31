@@ -4,40 +4,40 @@
  "releases": [
   {
    "id": "org.oscairn.fm",
-   "release": "0.7.4",
+   "release": "0.8.0",
    "channel": "stable",
    "yanked": null,
    "kind": "plugin",
    "plugins": [
     [
      "org.oscairn.fm",
-     "0.7.4"
+     "0.8.0"
     ]
    ]
   },
   {
    "id": "org.oscairn.sampler",
-   "release": "0.15.6",
+   "release": "0.16.0",
    "channel": "stable",
    "yanked": null,
    "kind": "plugin",
    "plugins": [
     [
      "org.oscairn.sampler",
-     "0.15.6"
+     "0.16.0"
     ]
    ]
   },
   {
    "id": "org.oscairn.va",
-   "release": "0.20.4",
+   "release": "0.21.0",
    "channel": "stable",
    "yanked": null,
    "kind": "plugin",
    "plugins": [
     [
      "org.oscairn.va",
-     "0.20.4"
+     "0.21.0"
     ]
    ]
   },

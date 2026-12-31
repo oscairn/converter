@@ -82,7 +82,7 @@ class RolandAnalogSysexSource(Source):
     aliases = ("juno106", "jx8p")
     status = "experimental"
     needs_target_tools = False
-    summary = "Classic Roland Analog SysEx (JUNO-106 & JX-8P .syx) to Oscairn VA 0.20.4"
+    summary = "Classic Roland Analog SysEx (JUNO-106 & JX-8P .syx) to Oscairn VA 0.21.0"
     content = {"PATH": "a JUNO-106 or JX-8P .syx file, or a folder of them (repeatable)"}
     default_content = "."
     converts = (

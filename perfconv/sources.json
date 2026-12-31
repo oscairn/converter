@@ -570,7 +570,7 @@
       ],
       "converts_to": {
         "plugins": [
-          {"id": "org.oscairn.sampler", "name": "Oscairn Sampler", "role": "Multisample instruments (--target sampler, 0.15.6)"},
+          {"id": "org.oscairn.sampler", "name": "Oscairn Sampler", "role": "Multisample instruments (--target sampler, 0.16.0)"},
           {"id": "org.oscairn.piano", "name": "Oscairn Piano", "role": "Acoustic piano models (--target piano, .opiano-model)"},
           {"id": "org.oscairn.ep", "name": "Oscairn EP", "role": "Electric piano models (--target ep, .oep-model)"}
         ],
@@ -639,7 +639,7 @@
       ],
       "converts_to": {
         "plugins": [
-          {"id": "org.oscairn.sampler", "name": "Oscairn Sampler", "role": "General-purpose multisample & drum instruments (0.15.6)"}
+          {"id": "org.oscairn.sampler", "name": "Oscairn Sampler", "role": "General-purpose multisample & drum instruments (0.16.0)"}
         ],
         "models": [],
         "artifacts": [".olib", ".oscairn", ".osound", ".owf", ".osp"]
@@ -657,7 +657,7 @@
       "instrument": "JUNO-106 & JX-8P (Classic Analog SysEx)",
       "status": "experimental",
       "command": "perfconv convert --from roland-analog-syx",
-      "summary": "Classic Roland Analog SysEx (JUNO-106 & JX-8P .syx) to Oscairn VA 0.20.4",
+      "summary": "Classic Roland Analog SysEx (JUNO-106 & JX-8P .syx) to Oscairn VA 0.21.0",
       "formats": [
         {"extension": ".syx", "container": "MIDI SysEx (1984 JUNO-106)", "description": "Single patch or multi-patch bank (F0 41 30/31/32 <ch> [patch] <18 data bytes> F7)"},
         {"extension": ".syx", "container": "MIDI SysEx (1985 JX-8P)", "description": "Single patch or multi-patch bank (F0 41 35/36 <ch> 21 20 01 [patch] <59 data bytes> F7)"}
@@ -668,7 +668,7 @@
       ],
       "converts_to": {
         "plugins": [
-          {"id": "org.oscairn.va", "name": "Oscairn VA", "role": "JUNO-106 & JX-8P analog synthesis patches (0.20.4)"},
+          {"id": "org.oscairn.va", "name": "Oscairn VA", "role": "JUNO-106 & JX-8P analog synthesis patches (0.21.0)"},
           {"id": "org.oscairn.effects.chorus", "name": "Oscairn FX Chorus", "role": "BBD Chorus I/II when enabled"}
         ],
         "models": [
@@ -704,7 +704,7 @@
       ],
       "converts_to": {
         "plugins": [
-          {"id": "org.oscairn.sampler", "name": "Oscairn Sampler", "role": "Multisample instruments (--target sampler, 0.15.6)"},
+          {"id": "org.oscairn.sampler", "name": "Oscairn Sampler", "role": "Multisample instruments (--target sampler, 0.16.0)"},
           {"id": "org.oscairn.piano", "name": "Oscairn Piano", "role": "Acoustic piano models (--target piano, .opiano-model)"},
           {"id": "org.oscairn.ep", "name": "Oscairn EP", "role": "Electric piano models (--target ep, .oep-model)"}
         ],
