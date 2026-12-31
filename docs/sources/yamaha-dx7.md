@@ -45,7 +45,7 @@ Flags accepted by `perfconv dx7`.
 | `--mono` | no |  | write voices in monophonic mode (mono_poly=0; default: polyphonic) |
 | `--name` | no |  | library name (default: input filename stem) |
 | `--no-checksum` | no |  | ignore SysEx checksum errors |
-| `--plugin-version` | no |  | org.oscairn.fm version to write (default: 0.7.4) |
+| `--plugin-version` | no |  | org.oscairn.fm version to write (default: 0.8.0) |
 | `-o/--out` | yes |  | output Format 4 .olib archive path |
 | `FILE` | yes |  | DX7 / Dexed .syx file (32-voice VMEM or 1-voice VCED) |
 

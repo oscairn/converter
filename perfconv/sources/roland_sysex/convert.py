@@ -19,7 +19,7 @@ from ..roland import abm as roland_abm
 from . import parser
 
 VA_PLUGIN_ID = va.PLUGIN_ID
-VA_PLUGIN_VERSION = "0.20.4"
+VA_PLUGIN_VERSION = "0.21.0"
 
 _JUNO_RANGE_OCT = {16: -1, 8: 0, 4: 1}
 _JX8P_RANGE_OCT = {0: -1, 1: 0, 2: 1, 3: 2}

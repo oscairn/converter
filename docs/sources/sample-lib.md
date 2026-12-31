@@ -28,7 +28,7 @@ General-purpose SFZ, SoundFont 2 & DecentSampler libraries (.sfz, .sf2, .dsprese
 
 | Oscairn Plugin | Plugin ID | Role |
 | --- | --- | --- |
-| Oscairn Sampler | `org.oscairn.sampler` | General-purpose multisample & drum instruments (0.15.6) |
+| Oscairn Sampler | `org.oscairn.sampler` | General-purpose multisample & drum instruments (0.16.0) |
 
 - **Output artifacts:** `.olib`, `.oscairn`, `.osound`, `.owf`, `.osp`
 
